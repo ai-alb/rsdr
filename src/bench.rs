@@ -33,16 +33,19 @@ pub enum Kind {
     Vello,
     /// Compute `vello`, each shape encoded once and only moved / zoomed after.
     Reuse,
+    /// `Reuse` that reads the overflow flag back and redraws with `vello_gpu` if it is set.
+    Check,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 3] = [Kind::Gpu, Kind::Vello, Kind::Reuse];
+    pub const ALL: [Kind; 4] = [Kind::Gpu, Kind::Vello, Kind::Reuse, Kind::Check];
 
     pub fn name(self) -> &'static str {
         match self {
             Kind::Gpu => "vello_gpu",
             Kind::Vello => "vello",
             Kind::Reuse => "vello reuse",
+            Kind::Check => "reuse check",
         }
     }
 }
@@ -62,6 +65,8 @@ pub struct Sample {
     pub gpu: f32,
     /// Time since the previous frame.
     pub interval: f32,
+    /// Compute `vello` overflow bits, `Kind::Check` only. Not 0: the frame was redrawn with `vello_gpu`.
+    pub failed: u32,
 }
 
 impl Sample {
@@ -88,7 +93,8 @@ impl Bench {
             "{header}\ngrid = heavy shapes (count = shapes). path = one huge filled + outlined path (count = curve segments).\n\
              Median ms of {SAMPLES} frames ({SLOW_SAMPLES} if over {SLOW_MS:.0} ms). worst = longest frame interval.\n\
              lost = part of the vello_gpu picture missing.\n\
-             renderer    load   count  zoom  |  shown |   cull  scene  render    cpu    gpu | interval  worst |    ink   lost\n"
+             reuse check: failed = overflow bits, not 0 = redrawn with vello_gpu (both times counted).\n\
+             renderer    load   count  zoom  |  shown |   cull  scene  render    cpu    gpu | interval  worst |    ink   lost failed\n"
         );
         Self {
             case: 0,
@@ -160,7 +166,7 @@ impl Bench {
         };
         let worst = self.samples.iter().map(|s| s.interval).fold(0.0, f32::max);
         let row = format!(
-            "{:<11} {:<4} {:>7}  {:>3.0}%  | {:>6} | {:>6.2} {:>6.2} {:>7.2} {:>6.2} {:>6.2} | {:>8.1} {worst:>6.1} | {:>6} {:>6}\n",
+            "{:<11} {:<4} {:>7}  {:>3.0}%  | {:>6} | {:>6.2} {:>6.2} {:>7.2} {:>6.2} {:>6.2} | {:>8.1} {worst:>6.1} | {:>6} {:>6} {:>6}\n",
             kind.name(),
             load_name(content.load),
             content.count,
@@ -178,6 +184,7 @@ impl Bench {
                 None if kind == Kind::Gpu => "ref".into(),
                 None => "?".into(),
             },
+            if kind == Kind::Check { format!("{:#x}", self.samples[0].failed) } else { "-".into() },
         );
         self.report.push_str(&row);
         self.samples.clear();

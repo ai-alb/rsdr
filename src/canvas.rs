@@ -62,6 +62,21 @@ impl Canvas {
         self.times = match kind {
             Kind::Gpu => self.draw_gpu(rs, view),
             Kind::Vello | Kind::Reuse => self.draw_vello(rs, kind, view),
+            Kind::Check => {
+                let first = self.draw_vello(rs, kind, view);
+                if first.failed == 0 {
+                    first
+                } else {
+                    let again = self.draw_gpu(rs, view);
+                    Sample {
+                        cull: first.cull + again.cull,
+                        scene: first.scene + again.scene,
+                        render: first.render + again.render,
+                        failed: first.failed,
+                        ..again
+                    }
+                }
+            }
         };
         if wait {
             let start = Instant::now();
@@ -121,7 +136,7 @@ impl Canvas {
         let simple = is_simple(view);
         for &i in &shown {
             let items = self.elements[i].items(simple);
-            if kind == Kind::Reuse {
+            if kind != Kind::Vello {
                 let piece = self.pieces[i][usize::from(simple)].get_or_insert_with(|| {
                     let mut scene = vello::Scene::new();
                     encode(&mut scene, Affine::IDENTITY, items);
@@ -139,10 +154,20 @@ impl Canvas {
             height: t.size.1.into(),
             antialiasing_method: vello::AaConfig::Area,
         };
-        if let Err(e) = renderer.render_to_texture(&rs.device, &rs.queue, &self.frame, &t.view, &params) {
+        let mut failed = 0;
+        if kind == Kind::Check {
+            // waits for the GPU between its two halves, to read the counters
+            #[allow(deprecated)]
+            let job = renderer.render_to_texture_async(&rs.device, &rs.queue, &self.frame, &t.view, &params, vello::low_level::DebugLayers::none());
+            match vello::util::block_on_wgpu(&rs.device, job) {
+                // no counters = cannot tell, so treat as failed
+                Ok(counters) => failed = counters.map_or(u32::MAX, |c| c.failed),
+                Err(e) => panic!("render failed: {e}"),
+            }
+        } else if let Err(e) = renderer.render_to_texture(&rs.device, &rs.queue, &self.frame, &t.view, &params) {
             panic!("render failed: {e}");
         }
-        Sample { cull: (culled - start).as_secs_f32() * 1000.0, scene: (built - culled).as_secs_f32() * 1000.0, render: millis(built), shown: shown.len(), ..Default::default() }
+        Sample { cull: (culled - start).as_secs_f32() * 1000.0, scene: (built - culled).as_secs_f32() * 1000.0, render: millis(built), shown: shown.len(), failed, ..Default::default() }
     }
 
     /// The red channel of every canvas pixel. Compute `vello` has fixed GPU buffers and can

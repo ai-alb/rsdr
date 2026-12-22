@@ -67,6 +67,7 @@ impl eframe::App for App {
                             Kind::Gpu => "Paths prepared on the CPU",
                             Kind::Vello => "Paths prepared on the GPU",
                             Kind::Reuse => "Prepared on the GPU, shapes encoded once",
+                            Kind::Check => "Same, checks for overflow and falls back to vello_gpu",
                         };
                         if ui.selectable_label(self.kind == kind, kind.name()).on_hover_text(tip).clicked() {
                             self.kind = kind;
@@ -112,6 +113,9 @@ impl eframe::App for App {
                 ),
             };
             ui.label(state);
+            if self.bench.is_none() && self.canvas.times.failed != 0 {
+                ui.label(format!("Overflow (flag {:#x}): drawn with vello_gpu", self.canvas.times.failed));
+            }
             if !self.note.is_empty() {
                 ui.label(&self.note);
             }
