@@ -7,7 +7,7 @@ use vello_common::kurbo::{Affine, Rect, Stroke};
 use vello_common::peniko::Color;
 
 use crate::bench::{Kind, Sample};
-use crate::shapes::{shapes, Item, Paint, Rgb};
+use crate::shapes::{elements, is_simple, visible, Element, Item, Paint, Rgb};
 
 struct Target {
     texture: wgpu::Texture,
@@ -26,8 +26,11 @@ pub struct Canvas {
     /// Compute `vello`: built on first use (compiles shaders).
     vello: Option<vello::Renderer>,
     frame: vello::Scene,
-    /// Shapes encoded once in drawing coordinates, for `Kind::Reuse`.
-    cache: Option<((usize, bool), vello::Scene)>,
+    /// The test drawing, built once per count and style.
+    elements: Vec<Element>,
+    loaded: Option<(usize, bool)>,
+    /// For `Kind::Reuse`: each element encoded once, full and simple form.
+    pieces: Vec<[Option<vello::Scene>; 2]>,
     /// Times of the last drawn frame (`interval` is left at 0).
     pub times: Sample,
 }
@@ -51,9 +54,14 @@ impl Canvas {
         if clear && kind != Kind::Gpu {
             self.clear(rs);
         }
+        if self.loaded != Some((count, heavy)) {
+            self.elements = elements(count, heavy);
+            self.pieces = std::iter::repeat_with(Default::default).take(count).collect();
+            self.loaded = Some((count, heavy));
+        }
         self.times = match kind {
-            Kind::Gpu => self.draw_gpu(rs, view, count, heavy),
-            Kind::Vello | Kind::Reuse => self.draw_vello(rs, kind, view, count, heavy),
+            Kind::Gpu => self.draw_gpu(rs, view),
+            Kind::Vello | Kind::Reuse => self.draw_vello(rs, kind, view),
         };
         if wait {
             let start = Instant::now();
@@ -76,12 +84,13 @@ impl Canvas {
         );
     }
 
-    fn draw_gpu(&mut self, rs: &RenderState, view: Affine, count: usize, heavy: bool) -> Sample {
+    fn draw_gpu(&mut self, rs: &RenderState, view: Affine) -> Sample {
         let Some(t) = self.target.as_mut() else { return Sample::default() };
         let start = Instant::now();
-        let items = shapes(count, heavy);
-        let shaped = Instant::now();
-        build(&mut t.scene, view, &items);
+        let shown = visible(&self.elements, view, t.size.0.into(), t.size.1.into());
+        let culled = Instant::now();
+        let simple = is_simple(view);
+        build(&mut t.scene, view, shown.iter().flat_map(|&i| self.elements[i].items(simple)));
         let built = Instant::now();
         let mut encoder = rs.device.create_command_encoder(&Default::default());
         let done = t.renderer.render(
@@ -96,33 +105,32 @@ impl Canvas {
         if let Err(e) = done {
             panic!("render failed: {e:?}");
         }
-        Sample { shapes: (shaped - start).as_secs_f32() * 1000.0, scene: (built - shaped).as_secs_f32() * 1000.0, render: millis(built), ..Default::default() }
+        Sample { cull: (culled - start).as_secs_f32() * 1000.0, scene: (built - culled).as_secs_f32() * 1000.0, render: millis(built), shown: shown.len(), ..Default::default() }
     }
 
-    fn draw_vello(&mut self, rs: &RenderState, kind: Kind, view: Affine, count: usize, heavy: bool) -> Sample {
+    fn draw_vello(&mut self, rs: &RenderState, kind: Kind, view: Affine) -> Sample {
         let Some(t) = self.target.as_ref() else { return Sample::default() };
         let renderer = self.vello.get_or_insert_with(|| {
             let options = vello::RendererOptions { antialiasing_support: vello::AaSupport::area_only(), ..Default::default() };
             vello::Renderer::new(&rs.device, options).unwrap_or_else(|e| panic!("vello could not start: {e}"))
         });
         let start = Instant::now();
-        let mut shaped = start;
         self.frame.reset();
-        if kind == Kind::Reuse {
-            if self.cache.as_ref().map_or(true, |c| c.0 != (count, heavy)) {
-                let items = shapes(count, heavy);
-                shaped = Instant::now();
-                let mut scene = vello::Scene::new();
-                encode(&mut scene, Affine::IDENTITY, &items);
-                self.cache = Some(((count, heavy), scene));
+        let shown = visible(&self.elements, view, t.size.0.into(), t.size.1.into());
+        let culled = Instant::now();
+        let simple = is_simple(view);
+        for &i in &shown {
+            let items = self.elements[i].items(simple);
+            if kind == Kind::Reuse {
+                let piece = self.pieces[i][usize::from(simple)].get_or_insert_with(|| {
+                    let mut scene = vello::Scene::new();
+                    encode(&mut scene, Affine::IDENTITY, items);
+                    scene
+                });
+                self.frame.append(piece, Some(view));
+            } else {
+                encode(&mut self.frame, view, items);
             }
-            if let Some((_, scene)) = &self.cache {
-                self.frame.append(scene, Some(view));
-            }
-        } else {
-            let items = shapes(count, heavy);
-            shaped = Instant::now();
-            encode(&mut self.frame, view, &items);
         }
         let built = Instant::now();
         let params = vello::RenderParams {
@@ -134,7 +142,7 @@ impl Canvas {
         if let Err(e) = renderer.render_to_texture(&rs.device, &rs.queue, &self.frame, &t.view, &params) {
             panic!("render failed: {e}");
         }
-        Sample { shapes: (shaped - start).as_secs_f32() * 1000.0, scene: (built - shaped).as_secs_f32() * 1000.0, render: millis(built), ..Default::default() }
+        Sample { cull: (culled - start).as_secs_f32() * 1000.0, scene: (built - culled).as_secs_f32() * 1000.0, render: millis(built), shown: shown.len(), ..Default::default() }
     }
 
     /// The red channel of every canvas pixel. Compute `vello` has fixed GPU buffers and can
@@ -217,8 +225,8 @@ fn new_target(rs: &RenderState, size: (u16, u16)) -> Target {
     Target { texture, renderer, resources, scene: vello_gpu::Scene::new(size.0, size.1), view, id, size }
 }
 
-/// Everything is sent each time (no culling yet).
-fn build(scene: &mut vello_gpu::Scene, view: Affine, items: &[Item]) {
+/// The caller passes only what is on screen.
+fn build<'a>(scene: &mut vello_gpu::Scene, view: Affine, items: impl Iterator<Item = &'a Item>) {
     scene.reset();
     scene.set_transform(Affine::IDENTITY);
     scene.set_paint(Color::from_rgb8(255, 255, 255));

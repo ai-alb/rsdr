@@ -1,8 +1,9 @@
 //! Benchmark sweep: every renderer, shape count and zoom, then one text report.
 //! No `egui` here, so it can be tested on its own.
 
-pub const COUNTS: [usize; 4] = [1_000, 5_000, 10_000, 20_000];
-pub const ZOOMS: [f64; 3] = [0.1, 1.1, 8.0];
+pub const COUNTS: [usize; 5] = [1_000, 5_000, 10_000, 20_000, 50_000];
+/// 25 % is just above the size where shapes turn simple: the most full-detail shapes on screen.
+pub const ZOOMS: [f64; 4] = [0.1, 0.25, 1.1, 8.0];
 const WARMUP: usize = 5;
 const SAMPLES: usize = 30;
 /// Slow cases (frames longer than `SLOW_MS`) stop at this many samples.
@@ -20,7 +21,7 @@ pub enum Kind {
     Gpu,
     /// Compute `vello`: paths prepared on the GPU.
     Vello,
-    /// Compute `vello`, shapes encoded once and only moved / zoomed after.
+    /// Compute `vello`, each shape encoded once and only moved / zoomed after.
     Reuse,
 }
 
@@ -39,8 +40,10 @@ impl Kind {
 /// One frame, all in milliseconds.
 #[derive(Clone, Copy, Default)]
 pub struct Sample {
-    /// Building the shape paths.
-    pub shapes: f32,
+    /// Finding the shapes on screen.
+    pub cull: f32,
+    /// How many were on screen.
+    pub shown: usize,
     /// Handing the paths to the renderer's scene.
     pub scene: f32,
     /// Encoding and submitting the GPU work.
@@ -53,7 +56,7 @@ pub struct Sample {
 
 impl Sample {
     pub fn cpu(&self) -> f32 {
-        self.shapes + self.scene + self.render
+        self.cull + self.scene + self.render
     }
 }
 
@@ -72,10 +75,10 @@ pub struct Bench {
 impl Bench {
     pub fn new(header: String) -> Self {
         let report = format!(
-            "{header}\nHeavy shapes: hachure + double outline.\n\
+            "{header}\nHeavy shapes: hachure + double outline. Off-screen skipped, tiny ones simple.\n\
              Median ms of {SAMPLES} frames ({SLOW_SAMPLES} if over {SLOW_MS:.0} ms). worst = longest frame interval.\n\
              lost = part of the vello_gpu picture missing.\n\
-             renderer    shapes  zoom  | shapes  scene  render    cpu    gpu | interval  worst |    ink   lost\n"
+             renderer    shapes  zoom  |  shown |   cull  scene  render    cpu    gpu | interval  worst |    ink   lost\n"
         );
         Self {
             case: 0,
@@ -149,10 +152,11 @@ impl Bench {
         };
         let worst = self.samples.iter().map(|s| s.interval).fold(0.0, f32::max);
         let row = format!(
-            "{:<11} {count:>6}  {:>3.0}%  | {:>6.2} {:>6.2} {:>7.2} {:>6.2} {:>6.2} | {:>8.1} {worst:>6.1} | {:>6} {:>6}\n",
+            "{:<11} {count:>6}  {:>3.0}%  | {:>6} | {:>6.2} {:>6.2} {:>7.2} {:>6.2} {:>6.2} | {:>8.1} {worst:>6.1} | {:>6} {:>6}\n",
             kind.name(),
             zoom * 100.0,
-            median(|s| s.shapes),
+            self.samples[0].shown,
+            median(|s| s.cull),
             median(|s| s.scene),
             median(|s| s.render),
             median(Sample::cpu),

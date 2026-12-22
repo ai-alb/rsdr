@@ -82,7 +82,7 @@ impl eframe::App for App {
                 });
                 ui.separator();
                 let run = egui::Button::new("Run benchmark");
-                if ui.add_enabled(!running, run).on_hover_text("Measure heavy shapes at all sizes and zooms, copy the report").clicked() {
+                if ui.add_enabled(!running, run).on_hover_text("Measure heavy shapes at all sizes and zooms, copy the report (a few minutes)").clicked() {
                     match frame.wgpu_render_state() {
                         Some(rs) => {
                             self.bench = Some(Bench::new(gpu_line(rs)));

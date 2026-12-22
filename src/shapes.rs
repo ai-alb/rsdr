@@ -1,8 +1,9 @@
 //! Test shapes for the benchmark: a grid of rectangles and ellipses, plain or heavy.
 //! Heavy = two wobbly outlines plus hachure fill, roughly the load of the hand-drawn look.
+//! Each element also has a simple form for when it is tiny on screen.
 //! No `egui` here, so it can be tested on its own.
 
-use vello_common::kurbo::{BezPath, Ellipse, Point, Rect, Shape, Vec2};
+use vello_common::kurbo::{Affine, BezPath, Ellipse, Point, Rect, Shape, Vec2};
 
 pub type Rgb = [u8; 3];
 
@@ -10,6 +11,10 @@ const FILL: Rgb = [165, 216, 255];
 const HATCH: Rgb = [74, 158, 237];
 const LINE: Rgb = [30, 30, 30];
 const GAP: f64 = 8.0;
+const WIDTH: f64 = 70.0;
+const HEIGHT: f64 = 50.0;
+/// A shape narrower than this many pixels is drawn in its simple form.
+const SIMPLE_BELOW: f64 = 16.0;
 
 #[derive(Clone, Copy)]
 pub enum Paint {
@@ -23,33 +28,72 @@ pub struct Item {
     pub color: Rgb,
 }
 
-pub fn shapes(count: usize, heavy: bool) -> Vec<Item> {
-    let columns = (count as f64).sqrt().ceil() as usize;
-    let mut items = Vec::with_capacity(count * 2);
-    for i in 0..count {
-        let x = (i % columns) as f64 * 90.0 + 20.0;
-        let y = (i / columns) as f64 * 70.0 + 20.0;
-        let r = Rect::new(x, y, x + 70.0, y + 50.0);
-        let round = i % 2 == 1;
-        if heavy {
-            let mut rng = Rng::new(i as u64);
-            items.push(Item { path: hachure(r, round, &mut rng), paint: Paint::Stroke(1.5), color: HATCH });
-            let mut outline = BezPath::new();
-            for _ in 0..2 {
-                if round {
-                    wobbly_ellipse(&mut outline, r, &mut rng);
-                } else {
-                    wobbly_rect(&mut outline, r, &mut rng);
-                }
-            }
-            items.push(Item { path: outline, paint: Paint::Stroke(2.0), color: LINE });
+pub struct Element {
+    /// Drawing coordinates, including wobble and line width.
+    bounds: Rect,
+    full: Vec<Item>,
+    /// Flat fill and plain outline. Empty if `full` is already that.
+    simple: Vec<Item>,
+}
+
+impl Element {
+    pub fn items(&self, simple: bool) -> &[Item] {
+        if simple && !self.simple.is_empty() {
+            &self.simple
         } else {
-            let path = if round { Ellipse::from_rect(r).to_path(0.1) } else { r.to_path(0.1) };
-            items.push(Item { path: path.clone(), paint: Paint::Fill, color: FILL });
-            items.push(Item { path, paint: Paint::Stroke(2.0), color: LINE });
+            &self.full
         }
     }
-    items
+}
+
+pub fn elements(count: usize, heavy: bool) -> Vec<Element> {
+    let columns = (count as f64).sqrt().ceil() as usize;
+    (0..count)
+        .map(|i| {
+            let x = (i % columns) as f64 * 90.0 + 20.0;
+            let y = (i / columns) as f64 * 70.0 + 20.0;
+            let r = Rect::new(x, y, x + WIDTH, y + HEIGHT);
+            let round = i % 2 == 1;
+            let path = if round { Ellipse::from_rect(r).to_path(0.1) } else { r.to_path(0.1) };
+            let plain = vec![
+                Item { path: path.clone(), paint: Paint::Fill, color: FILL },
+                Item { path, paint: Paint::Stroke(2.0), color: LINE },
+            ];
+            let (full, simple) = if heavy { (rough(r, round, i), plain) } else { (plain, Vec::new()) };
+            let bounds = full.iter().fold(r, |all, item| all.union(item.path.bounding_box())).inflate(2.0, 2.0);
+            Element { bounds, full, simple }
+        })
+        .collect()
+}
+
+fn rough(r: Rect, round: bool, seed: usize) -> Vec<Item> {
+    let mut rng = Rng::new(seed as u64);
+    let hatch = Item { path: hachure(r, round, &mut rng), paint: Paint::Stroke(1.5), color: HATCH };
+    let mut outline = BezPath::new();
+    for _ in 0..2 {
+        if round {
+            wobbly_ellipse(&mut outline, r, &mut rng);
+        } else {
+            wobbly_rect(&mut outline, r, &mut rng);
+        }
+    }
+    vec![hatch, Item { path: outline, paint: Paint::Stroke(2.0), color: LINE }]
+}
+
+/// Indices of the elements that touch a canvas of `width` x `height` pixels, in drawing order.
+pub fn visible(elements: &[Element], view: Affine, width: f64, height: f64) -> Vec<usize> {
+    let area = view.inverse().transform_rect_bbox(Rect::new(0.0, 0.0, width, height));
+    elements
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| e.bounds.x1 >= area.x0 && e.bounds.x0 <= area.x1 && e.bounds.y1 >= area.y0 && e.bounds.y0 <= area.y1)
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// Whether shapes are so small at this view that the simple form is enough.
+pub fn is_simple(view: Affine) -> bool {
+    WIDTH * view.as_coeffs()[0] < SIMPLE_BELOW
 }
 
 /// Small fixed-seed generator (xorshift), so every run and every renderer gets the same shapes.
