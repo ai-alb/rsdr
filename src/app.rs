@@ -1,6 +1,9 @@
-use eframe::egui;
+use std::time::Instant;
+
+use eframe::{egui, egui_wgpu::RenderState};
 use vello_common::kurbo::{Affine, Vec2};
 
+use crate::bench::Bench;
 use crate::canvas::Canvas;
 
 pub struct App {
@@ -8,42 +11,85 @@ pub struct App {
     view: Affine,
     count: usize,
     continuous: bool,
+    bench: Option<Bench>,
+    /// Outcome of the last benchmark, shown in the status bar.
+    note: String,
+    last_frame: Instant,
 }
 
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
         cc.egui_ctx.set_theme(egui::Theme::Light);
-        Self { canvas: Canvas::default(), view: Affine::IDENTITY, count: 1_000, continuous: false }
+        Self {
+            canvas: Canvas::default(),
+            view: Affine::IDENTITY,
+            count: 1_000,
+            continuous: false,
+            bench: None,
+            note: String::new(),
+            last_frame: Instant::now(),
+        }
     }
 }
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        let now = Instant::now();
+        let interval = (now - self.last_frame).as_secs_f32() * 1000.0;
+        self.last_frame = now;
+        let running = self.bench.is_some();
         egui::Panel::top("bar").show(ui, |ui| {
             ui.horizontal(|ui| {
-                ui.label("Shapes");
-                for (n, name) in [(1_000, "1k"), (10_000, "10k"), (50_000, "50k")] {
-                    if ui.selectable_label(self.count == n, name).on_hover_text("Number of test shapes").clicked() {
-                        self.count = n;
+                ui.add_enabled_ui(!running, |ui| {
+                    ui.label("Shapes");
+                    for (n, name) in [(1_000, "1k"), (10_000, "10k"), (50_000, "50k")] {
+                        if ui.selectable_label(self.count == n, name).on_hover_text("Number of test shapes").clicked() {
+                            self.count = n;
+                        }
+                    }
+                    ui.separator();
+                    ui.label("Redraw");
+                    if ui.selectable_label(!self.continuous, "On change").on_hover_text("Draw only when the view changes").clicked() {
+                        self.continuous = false;
+                    }
+                    if ui.selectable_label(self.continuous, "Always").on_hover_text("Draw every frame to measure speed").clicked() {
+                        self.continuous = true;
+                    }
+                });
+                ui.separator();
+                let run = egui::Button::new("Run benchmark");
+                if ui.add_enabled(!running, run).on_hover_text("Measure all sizes and zooms, copy the report").clicked() {
+                    match frame.wgpu_render_state() {
+                        Some(rs) => {
+                            self.bench = Some(Bench::new(gpu_line(rs)));
+                            self.note.clear();
+                        }
+                        None => self.note = "Benchmark not started: no graphics device".into(),
                     }
                 }
-                ui.separator();
-                ui.label("Redraw");
-                if ui.selectable_label(!self.continuous, "On change").on_hover_text("Draw only when the view changes").clicked() {
-                    self.continuous = false;
-                }
-                if ui.selectable_label(self.continuous, "Always").on_hover_text("Draw every frame to measure speed").clicked() {
-                    self.continuous = true;
+                if ui.add_enabled(running, egui::Button::new("Stop")).on_hover_text("Cancel the benchmark").clicked() {
+                    self.bench = None;
+                    self.note = "Benchmark stopped".into();
                 }
             });
         });
         egui::Panel::bottom("status").show(ui, |ui| {
             let dt = ui.input(|i| i.unstable_dt) * 1000.0;
-            ui.label(format!(
-                "Zoom {:.0} %   |   canvas CPU {:.2} ms   |   frame interval {dt:.1} ms",
-                self.view.as_coeffs()[0] * 100.0,
-                self.canvas.cpu_ms
-            ));
+            let state = match &self.bench {
+                Some(b) => {
+                    let (current, total) = b.progress();
+                    format!("Benchmark {current} of {total}: keep this window in front, do not touch it")
+                }
+                None => format!(
+                    "Zoom {:.0} %   |   canvas CPU {:.2} ms   |   frame interval {dt:.1} ms",
+                    self.view.as_coeffs()[0] * 100.0,
+                    self.canvas.times.cpu()
+                ),
+            };
+            ui.label(state);
+            if !self.note.is_empty() {
+                ui.label(&self.note);
+            }
         });
         egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
             let (rect, resp) = ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
@@ -65,15 +111,62 @@ impl eframe::App for App {
             if let Some(rs) = frame.wgpu_render_state() {
                 let w = (rect.width() as f64 * ppp).round().clamp(1.0, 8192.0) as u16;
                 let h = (rect.height() as f64 * ppp).round().clamp(1.0, 8192.0) as u16;
-                let view = Affine::scale(ppp) * self.view;
-                if let Some(id) = self.canvas.draw(rs, (w, h), view, self.count, self.continuous) {
+                // a running benchmark sets its own count and zoom and draws every frame
+                let (count, view, always) = match &self.bench {
+                    Some(b) => {
+                        let (count, zoom) = b.case();
+                        (count, Affine::scale(zoom), true)
+                    }
+                    None => (self.count, self.view, self.continuous),
+                };
+                let drawn = self.canvas.draw(rs, (w, h), Affine::scale(ppp) * view, count, always);
+                if let Some(id) = drawn {
                     let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
                     ui.painter().image(id, rect, uv, egui::Color32::WHITE);
                 }
+                if let Some(bench) = &mut self.bench {
+                    let mut sample = self.canvas.times;
+                    sample.interval = interval;
+                    if drawn.is_some() {
+                        if let Some(report) = bench.push(sample) {
+                            let report = format!("{report}canvas {w} x {h} px, scale {ppp:.2}\n");
+                            ui.ctx().copy_text(report.clone());
+                            self.note = save(&report);
+                            self.bench = None;
+                            // one more frame, so the status bar and canvas leave the benchmark
+                            ui.ctx().request_repaint();
+                        }
+                    }
+                }
             }
         });
-        if self.continuous {
+        if self.continuous || self.bench.is_some() {
             ui.ctx().request_repaint();
         }
+    }
+}
+
+fn gpu_line(rs: &RenderState) -> String {
+    let info = rs.adapter.get_info();
+    format!(
+        "rsdraw {} benchmark\nGPU: {} ({:?}, {:?}), driver {} {}",
+        include_str!("../VERSION").trim(),
+        info.name,
+        info.device_type,
+        info.backend,
+        info.driver,
+        info.driver_info
+    )
+}
+
+/// Write the report next to the exe. Returns the line for the status bar.
+fn save(report: &str) -> String {
+    let written = std::env::current_exe().and_then(|exe| {
+        let path = exe.with_file_name("benchmark.txt");
+        std::fs::write(&path, report).map(|()| path)
+    });
+    match written {
+        Ok(path) => format!("Report copied to clipboard and saved to {}", path.display()),
+        Err(e) => format!("Report copied to clipboard. Saving benchmark.txt failed: {e}"),
     }
 }
