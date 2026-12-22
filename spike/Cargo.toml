@@ -6,7 +6,11 @@ edition = "2021"
 [workspace]
 
 [dependencies]
-vello = { version = "=0.12.1", default-features = false, features = ["wgpu", "debug_layers"] }
+vello = { version = "=0.12.1", default-features = false, features = ["wgpu"] }
 vello_common = { version = "=0.5.0", default-features = false, features = ["std"] }
 wgpu = "30"
 pollster = "0.4"
+
+# Local copy with one patch: see `render_to_texture_async_internal` in its `lib.rs`.
+[patch.crates-io]
+vello = { path = "../vendor/vello" }
