@@ -1,10 +1,17 @@
 //! Benchmark sweep: every renderer, shape count and zoom, then one text report.
 //! No `egui` here, so it can be tested on its own.
 
-pub const COUNTS: [usize; 3] = [1_000, 10_000, 50_000];
+pub const COUNTS: [usize; 4] = [1_000, 5_000, 10_000, 20_000];
 pub const ZOOMS: [f64; 3] = [0.1, 1.1, 8.0];
 const WARMUP: usize = 5;
 const SAMPLES: usize = 30;
+/// Slow cases (frames longer than `SLOW_MS`) stop at this many samples.
+const SLOW_SAMPLES: usize = 10;
+const SLOW_MS: f32 = 200.0;
+/// Red channel values: below `INKED` a pixel is clearly drawn, above `BLANK` clearly empty.
+/// The gap between them ignores edge smoothing differences between renderers.
+const INKED: u8 = 160;
+const BLANK: u8 = 230;
 const CASES: usize = Kind::ALL.len() * COUNTS.len() * ZOOMS.len();
 
 #[derive(Clone, Copy, PartialEq)]
@@ -56,15 +63,29 @@ pub struct Bench {
     samples: Vec<Sample>,
     report: String,
     ink: Option<f32>,
+    /// Percent of the `vello_gpu` drawn pixels missing from this case.
+    lost: Option<f32>,
+    /// `vello_gpu` pictures per count and zoom: the reference.
+    reference: Vec<Option<Vec<u8>>>,
 }
 
 impl Bench {
     pub fn new(header: String) -> Self {
         let report = format!(
-            "{header}\nMedian ms of {SAMPLES} frames. worst = longest frame interval.\n\
-             renderer    shapes  zoom  | shapes  scene  render    cpu    gpu | interval  worst |  ink\n"
+            "{header}\nHeavy shapes: hachure + double outline.\n\
+             Median ms of {SAMPLES} frames ({SLOW_SAMPLES} if over {SLOW_MS:.0} ms). worst = longest frame interval.\n\
+             lost = part of the vello_gpu picture missing.\n\
+             renderer    shapes  zoom  | shapes  scene  render    cpu    gpu | interval  worst |    ink   lost\n"
         );
-        Self { case: 0, frame: 0, samples: Vec::with_capacity(SAMPLES), report, ink: None }
+        Self {
+            case: 0,
+            frame: 0,
+            samples: Vec::with_capacity(SAMPLES),
+            report,
+            ink: None,
+            lost: None,
+            reference: vec![None; COUNTS.len() * ZOOMS.len()],
+        }
     }
 
     /// Renderer, shape count and zoom to draw now.
@@ -79,13 +100,34 @@ impl Bench {
         (self.case + 1, CASES)
     }
 
-    /// True on the first frame of a case (a warm-up frame), where the drawn area is measured.
-    pub fn wants_ink(&self) -> bool {
+    /// The rows finished so far.
+    pub fn report(&self) -> &str {
+        &self.report
+    }
+
+    /// True on the first frame of a case (a warm-up frame), where the picture is checked.
+    pub fn wants_pixels(&self) -> bool {
         self.frame == 0
     }
 
-    pub fn set_ink(&mut self, ink: Option<f32>) {
-        self.ink = ink;
+    /// The red channel of the picture just drawn for the current case.
+    pub fn set_pixels(&mut self, pixels: Option<Vec<u8>>) {
+        let (kind, _, _) = self.case();
+        let slot = self.case % (COUNTS.len() * ZOOMS.len());
+        self.ink = pixels.as_ref().map(|p| percent(p.iter().filter(|&&v| v < BLANK).count(), p.len()));
+        if kind == Kind::Gpu {
+            self.lost = None;
+            self.reference[slot] = pixels;
+        } else {
+            self.lost = match (&self.reference[slot], &pixels) {
+                (Some(want), Some(got)) if want.len() == got.len() => {
+                    let drawn = want.iter().filter(|&&v| v < INKED).count();
+                    let missing = want.iter().zip(got).filter(|(&w, &g)| w < INKED && g > BLANK).count();
+                    Some(percent(missing, drawn))
+                }
+                _ => None,
+            };
+        }
     }
 
     /// Record the frame just drawn. Returns the report after the last case.
@@ -95,7 +137,8 @@ impl Bench {
             return None;
         }
         self.samples.push(sample);
-        if self.samples.len() < SAMPLES {
+        let slow = self.samples.len() >= SLOW_SAMPLES && sample.interval > SLOW_MS;
+        if self.samples.len() < SAMPLES && !slow {
             return None;
         }
         let (kind, count, zoom) = self.case();
@@ -106,7 +149,7 @@ impl Bench {
         };
         let worst = self.samples.iter().map(|s| s.interval).fold(0.0, f32::max);
         let row = format!(
-            "{:<11} {count:>6}  {:>3.0}%  | {:>6.2} {:>6.2} {:>7.2} {:>6.2} {:>6.2} | {:>8.1} {worst:>6.1} | {}\n",
+            "{:<11} {count:>6}  {:>3.0}%  | {:>6.2} {:>6.2} {:>7.2} {:>6.2} {:>6.2} | {:>8.1} {worst:>6.1} | {:>6} {:>6}\n",
             kind.name(),
             zoom * 100.0,
             median(|s| s.shapes),
@@ -116,11 +159,24 @@ impl Bench {
             median(|s| s.gpu),
             median(|s| s.interval),
             self.ink.map_or("?".into(), |v| format!("{v:.1}%")),
+            match self.lost {
+                Some(v) => format!("{v:.1}%"),
+                None if kind == Kind::Gpu => "ref".into(),
+                None => "?".into(),
+            },
         );
         self.report.push_str(&row);
         self.samples.clear();
         self.frame = 0;
         self.case += 1;
         (self.case == CASES).then(|| std::mem::take(&mut self.report))
+    }
+}
+
+fn percent(part: usize, whole: usize) -> f32 {
+    if whole == 0 {
+        0.0
+    } else {
+        part as f32 * 100.0 / whole as f32
     }
 }

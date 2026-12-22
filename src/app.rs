@@ -10,6 +10,7 @@ pub struct App {
     canvas: Canvas,
     view: Affine,
     count: usize,
+    heavy: bool,
     kind: Kind,
     continuous: bool,
     bench: Option<Bench>,
@@ -25,6 +26,7 @@ impl App {
             canvas: Canvas::default(),
             view: Affine::IDENTITY,
             count: 1_000,
+            heavy: true,
             kind: Kind::Gpu,
             continuous: false,
             bench: None,
@@ -44,10 +46,18 @@ impl eframe::App for App {
             ui.horizontal(|ui| {
                 ui.add_enabled_ui(!running, |ui| {
                     ui.label("Shapes");
-                    for (n, name) in [(1_000, "1k"), (10_000, "10k"), (50_000, "50k")] {
+                    for (n, name) in [(1_000, "1k"), (5_000, "5k"), (10_000, "10k"), (20_000, "20k"), (50_000, "50k")] {
                         if ui.selectable_label(self.count == n, name).on_hover_text("Number of test shapes").clicked() {
                             self.count = n;
                         }
+                    }
+                    ui.separator();
+                    ui.label("Style");
+                    if ui.selectable_label(!self.heavy, "Plain").on_hover_text("Solid fill, single outline").clicked() {
+                        self.heavy = false;
+                    }
+                    if ui.selectable_label(self.heavy, "Heavy").on_hover_text("Hachure fill, double outline").clicked() {
+                        self.heavy = true;
                     }
                     ui.separator();
                     ui.label("Renderer");
@@ -72,7 +82,7 @@ impl eframe::App for App {
                 });
                 ui.separator();
                 let run = egui::Button::new("Run benchmark");
-                if ui.add_enabled(!running, run).on_hover_text("Measure all sizes and zooms, copy the report").clicked() {
+                if ui.add_enabled(!running, run).on_hover_text("Measure heavy shapes at all sizes and zooms, copy the report").clicked() {
                     match frame.wgpu_render_state() {
                         Some(rs) => {
                             self.bench = Some(Bench::new(gpu_line(rs)));
@@ -126,14 +136,16 @@ impl eframe::App for App {
                 let w = (rect.width() as f64 * ppp).round().clamp(1.0, 8192.0) as u16;
                 let h = (rect.height() as f64 * ppp).round().clamp(1.0, 8192.0) as u16;
                 // a running benchmark sets its own count and zoom and draws every frame
-                let (kind, count, view, always) = match &self.bench {
+                let (kind, count, view, heavy, always) = match &self.bench {
                     Some(b) => {
                         let (kind, count, zoom) = b.case();
-                        (kind, count, Affine::scale(zoom), true)
+                        (kind, count, Affine::scale(zoom), true, true)
                     }
-                    None => (self.kind, self.count, self.view, self.continuous),
+                    None => (self.kind, self.count, self.view, self.heavy, self.continuous),
                 };
-                let drawn = self.canvas.draw(rs, (w, h), kind, Affine::scale(ppp) * view, count, always, self.bench.is_some());
+                // clearing costs an upload, so a benchmark does it only on the frame it checks
+                let clear = self.bench.as_ref().map_or(true, |b| b.wants_pixels());
+                let drawn = self.canvas.draw(rs, (w, h), kind, Affine::scale(ppp) * view, count, heavy, always, self.bench.is_some(), clear);
                 if let Some(id) = drawn {
                     let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
                     ui.painter().image(id, rect, uv, egui::Color32::WHITE);
@@ -142,9 +154,10 @@ impl eframe::App for App {
                     let mut sample = self.canvas.times;
                     sample.interval = interval;
                     if drawn.is_some() {
-                        if bench.wants_ink() {
-                            bench.set_ink(self.canvas.ink(rs));
+                        if bench.wants_pixels() {
+                            bench.set_pixels(self.canvas.pixels(rs));
                         }
+                        let running_case = bench.progress().0;
                         if let Some(report) = bench.push(sample) {
                             let report = format!("{report}canvas {w} x {h} px, scale {ppp:.2}\n");
                             ui.ctx().copy_text(report.clone());
@@ -152,6 +165,12 @@ impl eframe::App for App {
                             self.bench = None;
                             // one more frame, so the status bar and canvas leave the benchmark
                             ui.ctx().request_repaint();
+                        } else if bench.progress().0 != running_case {
+                            // keep the finished rows on disk, in case a heavier case ends the app
+                            let saved = save(bench.report());
+                            if saved.contains("failed") {
+                                self.note = saved;
+                            }
                         }
                     }
                 }

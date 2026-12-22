@@ -17,7 +17,7 @@ jobs:
       # AMD Zen only. With --target below the flags reach the program only, not build scripts, which run on the runner (any CPU)
       RUSTFLAGS: -C target-feature=+crt-static -C target-cpu=znver1
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: v1

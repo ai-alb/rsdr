@@ -3,10 +3,11 @@
 use std::time::Instant;
 
 use eframe::{egui, egui_wgpu::RenderState, wgpu};
-use vello_common::kurbo::{Affine, BezPath, Ellipse, Rect, Shape, Stroke};
+use vello_common::kurbo::{Affine, Rect, Stroke};
 use vello_common::peniko::Color;
 
 use crate::bench::{Kind, Sample};
+use crate::shapes::{shapes, Item, Paint, Rgb};
 
 struct Target {
     texture: wgpu::Texture,
@@ -21,19 +22,21 @@ struct Target {
 #[derive(Default)]
 pub struct Canvas {
     target: Option<Target>,
-    last: Option<(Kind, Affine, usize)>,
+    last: Option<(Kind, Affine, usize, bool)>,
     /// Compute `vello`: built on first use (compiles shaders).
     vello: Option<vello::Renderer>,
     frame: vello::Scene,
     /// Shapes encoded once in drawing coordinates, for `Kind::Reuse`.
-    cache: Option<(usize, vello::Scene)>,
+    cache: Option<((usize, bool), vello::Scene)>,
     /// Times of the last drawn frame (`interval` is left at 0).
     pub times: Sample,
 }
 
 impl Canvas {
     /// `wait`: also time how long the GPU takes to finish (benchmark only, it stalls the frame).
-    pub fn draw(&mut self, rs: &RenderState, size: (u16, u16), kind: Kind, view: Affine, count: usize, always: bool, wait: bool) -> Option<egui::TextureId> {
+    /// `clear`: wipe the canvas before compute `vello`, so a frame it fails to draw shows as blank.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw(&mut self, rs: &RenderState, size: (u16, u16), kind: Kind, view: Affine, count: usize, heavy: bool, always: bool, wait: bool, clear: bool) -> Option<egui::TextureId> {
         if self.target.as_ref().map_or(true, |t| t.size != size) {
             if let Some(old) = self.target.take() {
                 rs.renderer.write().free_texture(&old.id);
@@ -42,28 +45,43 @@ impl Canvas {
             self.last = None;
         }
         let id = self.target.as_ref()?.id;
-        if !always && self.last == Some((kind, view, count)) {
+        if !always && self.last == Some((kind, view, count, heavy)) {
             return Some(id);
         }
+        if clear && kind != Kind::Gpu {
+            self.clear(rs);
+        }
         self.times = match kind {
-            Kind::Gpu => self.draw_gpu(rs, view, count),
-            Kind::Vello | Kind::Reuse => self.draw_vello(rs, kind, view, count),
+            Kind::Gpu => self.draw_gpu(rs, view, count, heavy),
+            Kind::Vello | Kind::Reuse => self.draw_vello(rs, kind, view, count, heavy),
         };
         if wait {
             let start = Instant::now();
             finish(rs);
             self.times.gpu = millis(start);
         }
-        self.last = Some((kind, view, count));
+        self.last = Some((kind, view, count, heavy));
         Some(id)
     }
 
-    fn draw_gpu(&mut self, rs: &RenderState, view: Affine, count: usize) -> Sample {
+    fn clear(&self, rs: &RenderState) {
+        let Some(t) = self.target.as_ref() else { return };
+        let (width, height) = (u32::from(t.size.0), u32::from(t.size.1));
+        let white = vec![255u8; width as usize * height as usize * 4];
+        rs.queue.write_texture(
+            t.texture.as_image_copy(),
+            &white,
+            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(width * 4), rows_per_image: None },
+            t.texture.size(),
+        );
+    }
+
+    fn draw_gpu(&mut self, rs: &RenderState, view: Affine, count: usize, heavy: bool) -> Sample {
         let Some(t) = self.target.as_mut() else { return Sample::default() };
         let start = Instant::now();
-        let paths = shapes(count);
+        let items = shapes(count, heavy);
         let shaped = Instant::now();
-        build(&mut t.scene, view, &paths);
+        build(&mut t.scene, view, &items);
         let built = Instant::now();
         let mut encoder = rs.device.create_command_encoder(&Default::default());
         let done = t.renderer.render(
@@ -81,7 +99,7 @@ impl Canvas {
         Sample { shapes: (shaped - start).as_secs_f32() * 1000.0, scene: (built - shaped).as_secs_f32() * 1000.0, render: millis(built), ..Default::default() }
     }
 
-    fn draw_vello(&mut self, rs: &RenderState, kind: Kind, view: Affine, count: usize) -> Sample {
+    fn draw_vello(&mut self, rs: &RenderState, kind: Kind, view: Affine, count: usize, heavy: bool) -> Sample {
         let Some(t) = self.target.as_ref() else { return Sample::default() };
         let renderer = self.vello.get_or_insert_with(|| {
             let options = vello::RendererOptions { antialiasing_support: vello::AaSupport::area_only(), ..Default::default() };
@@ -91,20 +109,20 @@ impl Canvas {
         let mut shaped = start;
         self.frame.reset();
         if kind == Kind::Reuse {
-            if self.cache.as_ref().map_or(true, |c| c.0 != count) {
-                let paths = shapes(count);
+            if self.cache.as_ref().map_or(true, |c| c.0 != (count, heavy)) {
+                let items = shapes(count, heavy);
                 shaped = Instant::now();
                 let mut scene = vello::Scene::new();
-                encode(&mut scene, Affine::IDENTITY, &paths);
-                self.cache = Some((count, scene));
+                encode(&mut scene, Affine::IDENTITY, &items);
+                self.cache = Some(((count, heavy), scene));
             }
             if let Some((_, scene)) = &self.cache {
                 self.frame.append(scene, Some(view));
             }
         } else {
-            let paths = shapes(count);
+            let items = shapes(count, heavy);
             shaped = Instant::now();
-            encode(&mut self.frame, view, &paths);
+            encode(&mut self.frame, view, &items);
         }
         let built = Instant::now();
         let params = vello::RenderParams {
@@ -119,9 +137,9 @@ impl Canvas {
         Sample { shapes: (shaped - start).as_secs_f32() * 1000.0, scene: (built - shaped).as_secs_f32() * 1000.0, render: millis(built), ..Default::default() }
     }
 
-    /// Percent of canvas pixels that are not background. Compute `vello` has fixed GPU buffers and
-    /// can silently leave shapes out, so the report shows how much each renderer really drew.
-    pub fn ink(&self, rs: &RenderState) -> Option<f32> {
+    /// The red channel of every canvas pixel. Compute `vello` has fixed GPU buffers and can
+    /// silently leave shapes out, so the benchmark compares what each renderer really drew.
+    pub fn pixels(&self, rs: &RenderState) -> Option<Vec<u8>> {
         let t = self.target.as_ref()?;
         let (width, height) = (u32::from(t.size.0), u32::from(t.size.1));
         let row = (width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
@@ -144,11 +162,11 @@ impl Canvas {
         buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
         finish(rs);
         let data = buffer.slice(..).get_mapped_range().ok()?;
-        let inked: usize = data
+        let pixels = data
             .chunks_exact(row as usize)
-            .map(|line| line[..width as usize * 4].chunks_exact(4).filter(|p| p[..3] != [255, 255, 255]).count())
-            .sum();
-        Some(inked as f32 * 100.0 / (width as f32 * height as f32))
+            .flat_map(|line| line[..width as usize * 4].chunks_exact(4).map(|p| p[0]))
+            .collect();
+        Some(pixels)
     }
 }
 
@@ -163,11 +181,16 @@ fn finish(rs: &RenderState) {
     }
 }
 
-fn encode(scene: &mut vello::Scene, view: Affine, paths: &[BezPath]) {
-    let stroke = Stroke::new(2.0);
-    for path in paths {
-        scene.fill(vello::peniko::Fill::NonZero, view, Color::from_rgb8(165, 216, 255), None, path);
-        scene.stroke(&stroke, view, Color::from_rgb8(30, 30, 30), None, path);
+fn color(c: Rgb) -> Color {
+    Color::from_rgb8(c[0], c[1], c[2])
+}
+
+fn encode(scene: &mut vello::Scene, view: Affine, items: &[Item]) {
+    for item in items {
+        match item.paint {
+            Paint::Fill => scene.fill(vello::peniko::Fill::NonZero, view, color(item.color), None, &item.path),
+            Paint::Stroke(width) => scene.stroke(&Stroke::new(width), view, color(item.color), None, &item.path),
+        }
     }
 }
 
@@ -183,7 +206,8 @@ fn new_target(rs: &RenderState, size: (u16, u16)) -> Target {
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT
             | wgpu::TextureUsages::STORAGE_BINDING
             | wgpu::TextureUsages::TEXTURE_BINDING
-            | wgpu::TextureUsages::COPY_SRC,
+            | wgpu::TextureUsages::COPY_SRC
+            | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
     });
     let view = texture.create_view(&Default::default());
@@ -193,31 +217,21 @@ fn new_target(rs: &RenderState, size: (u16, u16)) -> Target {
     Target { texture, renderer, resources, scene: vello_gpu::Scene::new(size.0, size.1), view, id, size }
 }
 
-/// A grid of rectangles and ellipses.
-fn shapes(count: usize) -> Vec<BezPath> {
-    let columns = (count as f64).sqrt().ceil() as usize;
-    (0..count)
-        .map(|i| {
-            let x = (i % columns) as f64 * 90.0 + 20.0;
-            let y = (i / columns) as f64 * 70.0 + 20.0;
-            let r = Rect::new(x, y, x + 70.0, y + 50.0);
-            if i % 2 == 0 { r.to_path(0.1) } else { Ellipse::from_rect(r).to_path(0.1) }
-        })
-        .collect()
-}
-
-/// Filled and outlined. Everything is sent each time (no culling yet).
-fn build(scene: &mut vello_gpu::Scene, view: Affine, paths: &[BezPath]) {
+/// Everything is sent each time (no culling yet).
+fn build(scene: &mut vello_gpu::Scene, view: Affine, items: &[Item]) {
     scene.reset();
     scene.set_transform(Affine::IDENTITY);
     scene.set_paint(Color::from_rgb8(255, 255, 255));
     scene.fill_rect(&Rect::new(0.0, 0.0, 8192.0, 8192.0));
     scene.set_transform(view);
-    scene.set_stroke(Stroke::new(2.0));
-    for path in paths {
-        scene.set_paint(Color::from_rgb8(165, 216, 255));
-        scene.fill_path(path);
-        scene.set_paint(Color::from_rgb8(30, 30, 30));
-        scene.stroke_path(path);
+    for item in items {
+        scene.set_paint(color(item.color));
+        match item.paint {
+            Paint::Fill => scene.fill_path(&item.path),
+            Paint::Stroke(width) => {
+                scene.set_stroke(Stroke::new(width));
+                scene.stroke_path(&item.path);
+            }
+        }
     }
 }
