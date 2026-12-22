@@ -1,0 +1,35 @@
+name: spike
+on:
+  push:
+    branches: [spike]
+permissions:
+  contents: write
+jobs:
+  counters:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+      - name: Software GPU
+        run: sudo apt-get update -q && sudo apt-get install -y -q mesa-vulkan-drivers
+      - name: Run
+        shell: bash
+        env:
+          CARGO_TERM_COLOR: never
+        run: |
+          rustup update stable --no-self-update
+          cargo run --release --locked --manifest-path spike/Cargo.toml 2>&1 | tee spike.log
+      - name: Publish result (file spike.log on branch buildlog)
+        if: always()
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          url="https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git clone -q --depth 1 --branch buildlog "$url" "$RUNNER_TEMP/bl"
+          cp spike.log "$RUNNER_TEMP/bl/spike.log"
+          cd "$RUNNER_TEMP/bl"
+          git config user.name "build"
+          git config user.email "build@example.com"
+          git add spike.log
+          git commit -qm "spike log for $GITHUB_SHA"
+          git push -q origin buildlog

@@ -1,0 +1,12 @@
+[package]
+name = "spike"
+version = "0.0.0"
+edition = "2021"
+
+[workspace]
+
+[dependencies]
+vello = { version = "=0.12.1", default-features = false, features = ["wgpu", "debug_layers"] }
+vello_common = { version = "=0.5.0", default-features = false, features = ["std"] }
+wgpu = "30"
+pollster = "0.4"
