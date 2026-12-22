@@ -7,7 +7,7 @@ use vello_common::kurbo::{Affine, Rect, Stroke};
 use vello_common::peniko::Color;
 
 use crate::bench::{Kind, Sample};
-use crate::shapes::{elements, is_simple, visible, Element, Item, Paint, Rgb};
+use crate::shapes::{elements, is_simple, visible, Content, Element, Item, Paint, Rgb};
 
 struct Target {
     texture: wgpu::Texture,
@@ -22,13 +22,13 @@ struct Target {
 #[derive(Default)]
 pub struct Canvas {
     target: Option<Target>,
-    last: Option<(Kind, Affine, usize, bool)>,
+    last: Option<(Kind, Affine, Content)>,
     /// Compute `vello`: built on first use (compiles shaders).
     vello: Option<vello::Renderer>,
     frame: vello::Scene,
-    /// The test drawing, built once per count and style.
+    /// The test drawing, built once per content.
     elements: Vec<Element>,
-    loaded: Option<(usize, bool)>,
+    loaded: Option<Content>,
     /// For `Kind::Reuse`: each element encoded once, full and simple form.
     pieces: Vec<[Option<vello::Scene>; 2]>,
     /// Times of the last drawn frame (`interval` is left at 0).
@@ -39,7 +39,7 @@ impl Canvas {
     /// `wait`: also time how long the GPU takes to finish (benchmark only, it stalls the frame).
     /// `clear`: wipe the canvas before compute `vello`, so a frame it fails to draw shows as blank.
     #[allow(clippy::too_many_arguments)]
-    pub fn draw(&mut self, rs: &RenderState, size: (u16, u16), kind: Kind, view: Affine, count: usize, heavy: bool, always: bool, wait: bool, clear: bool) -> Option<egui::TextureId> {
+    pub fn draw(&mut self, rs: &RenderState, size: (u16, u16), kind: Kind, view: Affine, content: Content, always: bool, wait: bool, clear: bool) -> Option<egui::TextureId> {
         if self.target.as_ref().map_or(true, |t| t.size != size) {
             if let Some(old) = self.target.take() {
                 rs.renderer.write().free_texture(&old.id);
@@ -48,16 +48,16 @@ impl Canvas {
             self.last = None;
         }
         let id = self.target.as_ref()?.id;
-        if !always && self.last == Some((kind, view, count, heavy)) {
+        if !always && self.last == Some((kind, view, content)) {
             return Some(id);
         }
         if clear && kind != Kind::Gpu {
             self.clear(rs);
         }
-        if self.loaded != Some((count, heavy)) {
-            self.elements = elements(count, heavy);
-            self.pieces = std::iter::repeat_with(Default::default).take(count).collect();
-            self.loaded = Some((count, heavy));
+        if self.loaded != Some(content) {
+            self.elements = elements(content);
+            self.pieces = std::iter::repeat_with(Default::default).take(self.elements.len()).collect();
+            self.loaded = Some(content);
         }
         self.times = match kind {
             Kind::Gpu => self.draw_gpu(rs, view),
@@ -68,7 +68,7 @@ impl Canvas {
             finish(rs);
             self.times.gpu = millis(start);
         }
-        self.last = Some((kind, view, count, heavy));
+        self.last = Some((kind, view, content));
         Some(id)
     }
 

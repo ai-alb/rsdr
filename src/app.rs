@@ -3,8 +3,9 @@ use std::time::Instant;
 use eframe::{egui, egui_wgpu::RenderState};
 use vello_common::kurbo::{Affine, Vec2};
 
-use crate::bench::{Bench, Kind};
+use crate::bench::{Bench, Kind, CANVAS};
 use crate::canvas::Canvas;
+use crate::shapes::{Content, Load};
 
 pub struct App {
     canvas: Canvas,
@@ -82,7 +83,7 @@ impl eframe::App for App {
                 });
                 ui.separator();
                 let run = egui::Button::new("Run benchmark");
-                if ui.add_enabled(!running, run).on_hover_text("Measure heavy shapes at all sizes and zooms, copy the report (a few minutes)").clicked() {
+                if ui.add_enabled(!running, run).on_hover_text("Measure many shapes and one huge path on a 4K canvas, copy the report (several minutes)").clicked() {
                     match frame.wgpu_render_state() {
                         Some(rs) => {
                             self.bench = Some(Bench::new(gpu_line(rs)));
@@ -135,17 +136,20 @@ impl eframe::App for App {
             if let Some(rs) = frame.wgpu_render_state() {
                 let w = (rect.width() as f64 * ppp).round().clamp(1.0, 8192.0) as u16;
                 let h = (rect.height() as f64 * ppp).round().clamp(1.0, 8192.0) as u16;
-                // a running benchmark sets its own count and zoom and draws every frame
-                let (kind, count, view, heavy, always) = match &self.bench {
+                // a running benchmark sets its own canvas, content and zoom and draws every frame
+                let (size, kind, content, view, always) = match &self.bench {
                     Some(b) => {
-                        let (kind, count, zoom) = b.case();
-                        (kind, count, Affine::scale(zoom), true, true)
+                        let (kind, content, zoom) = b.case();
+                        (CANVAS, kind, content, Affine::scale(zoom), true)
                     }
-                    None => (self.kind, self.count, self.view, self.heavy, self.continuous),
+                    None => {
+                        let content = Content { load: Load::Grid, count: self.count, heavy: self.heavy };
+                        ((w, h), self.kind, content, Affine::scale(ppp) * self.view, self.continuous)
+                    }
                 };
                 // clearing costs an upload, so a benchmark does it only on the frame it checks
                 let clear = self.bench.as_ref().map_or(true, |b| b.wants_pixels());
-                let drawn = self.canvas.draw(rs, (w, h), kind, Affine::scale(ppp) * view, count, heavy, always, self.bench.is_some(), clear);
+                let drawn = self.canvas.draw(rs, size, kind, view, content, always, self.bench.is_some(), clear);
                 if let Some(id) = drawn {
                     let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
                     ui.painter().image(id, rect, uv, egui::Color32::WHITE);
@@ -159,7 +163,7 @@ impl eframe::App for App {
                         }
                         let running_case = bench.progress().0;
                         if let Some(report) = bench.push(sample) {
-                            let report = format!("{report}canvas {w} x {h} px, scale {ppp:.2}\n");
+                            let report = format!("{report}canvas {} x {} px\n", size.0, size.1);
                             ui.ctx().copy_text(report.clone());
                             self.note = save(&report);
                             self.bench = None;
@@ -167,7 +171,7 @@ impl eframe::App for App {
                             ui.ctx().request_repaint();
                         } else if bench.progress().0 != running_case {
                             // keep the finished rows on disk, in case a heavier case ends the app
-                            let saved = save(bench.report());
+                            let saved = save(&bench.partial());
                             if saved.contains("failed") {
                                 self.note = saved;
                             }

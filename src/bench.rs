@@ -1,9 +1,17 @@
-//! Benchmark sweep: every renderer, shape count and zoom, then one text report.
+//! Benchmark sweep on a 4K canvas: many shapes and one huge path, every renderer, then one text report.
 //! No `egui` here, so it can be tested on its own.
 
-pub const COUNTS: [usize; 5] = [1_000, 5_000, 10_000, 20_000, 50_000];
+use crate::shapes::{Content, Load};
+
+/// The canvas the benchmark draws, whatever the window size.
+pub const CANVAS: (u16, u16) = (3840, 2160);
+const GRID_COUNTS: [usize; 4] = [5_000, 10_000, 20_000, 50_000];
 /// 25 % is just above the size where shapes turn simple: the most full-detail shapes on screen.
-pub const ZOOMS: [f64; 4] = [0.1, 0.25, 1.1, 8.0];
+const GRID_ZOOMS: [f64; 3] = [0.1, 0.25, 1.1];
+/// Curve segments of the huge path.
+const HUGE_COUNTS: [usize; 5] = [10_000, 50_000, 100_000, 200_000, 500_000];
+/// At 800 % most of the path is off screen but still has to be processed.
+const HUGE_ZOOMS: [f64; 2] = [1.0, 8.0];
 const WARMUP: usize = 5;
 const SAMPLES: usize = 30;
 /// Slow cases (frames longer than `SLOW_MS`) stop at this many samples.
@@ -13,7 +21,9 @@ const SLOW_MS: f32 = 200.0;
 /// The gap between them ignores edge smoothing differences between renderers.
 const INKED: u8 = 160;
 const BLANK: u8 = 230;
-const CASES: usize = Kind::ALL.len() * COUNTS.len() * ZOOMS.len();
+const GRID_SCENES: usize = GRID_COUNTS.len() * GRID_ZOOMS.len();
+/// Each scene is drawn by every renderer before the next one.
+const CASES: usize = (GRID_SCENES + HUGE_COUNTS.len() * HUGE_ZOOMS.len()) * Kind::ALL.len();
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Kind {
@@ -68,17 +78,17 @@ pub struct Bench {
     ink: Option<f32>,
     /// Percent of the `vello_gpu` drawn pixels missing from this case.
     lost: Option<f32>,
-    /// `vello_gpu` pictures per count and zoom: the reference.
-    reference: Vec<Option<Vec<u8>>>,
+    /// The `vello_gpu` picture of the current scene.
+    reference: Option<Vec<u8>>,
 }
 
 impl Bench {
     pub fn new(header: String) -> Self {
         let report = format!(
-            "{header}\nHeavy shapes: hachure + double outline. Off-screen skipped, tiny ones simple.\n\
+            "{header}\ngrid = heavy shapes (count = shapes). path = one huge filled + outlined path (count = curve segments).\n\
              Median ms of {SAMPLES} frames ({SLOW_SAMPLES} if over {SLOW_MS:.0} ms). worst = longest frame interval.\n\
              lost = part of the vello_gpu picture missing.\n\
-             renderer    shapes  zoom  |  shown |   cull  scene  render    cpu    gpu | interval  worst |    ink   lost\n"
+             renderer    load   count  zoom  |  shown |   cull  scene  render    cpu    gpu | interval  worst |    ink   lost\n"
         );
         Self {
             case: 0,
@@ -87,15 +97,13 @@ impl Bench {
             report,
             ink: None,
             lost: None,
-            reference: vec![None; COUNTS.len() * ZOOMS.len()],
+            reference: None,
         }
     }
 
-    /// Renderer, shape count and zoom to draw now.
-    pub fn case(&self) -> (Kind, usize, f64) {
-        let case = self.case.min(CASES - 1);
-        let kind = Kind::ALL[case / (COUNTS.len() * ZOOMS.len())];
-        (kind, COUNTS[case / ZOOMS.len() % COUNTS.len()], ZOOMS[case % ZOOMS.len()])
+    /// Renderer, content and zoom to draw now.
+    pub fn case(&self) -> (Kind, Content, f64) {
+        case_at(self.case.min(CASES - 1))
     }
 
     /// Which case is running, for the status bar: (current, total).
@@ -103,9 +111,10 @@ impl Bench {
         (self.case + 1, CASES)
     }
 
-    /// The rows finished so far.
-    pub fn report(&self) -> &str {
-        &self.report
+    /// The rows finished so far, and the case about to run (the one to blame if the app ends).
+    pub fn partial(&self) -> String {
+        let (kind, content, zoom) = self.case();
+        format!("{}running: {} {} {} {:.0}%\n", self.report, kind.name(), load_name(content.load), content.count, zoom * 100.0)
     }
 
     /// True on the first frame of a case (a warm-up frame), where the picture is checked.
@@ -116,13 +125,12 @@ impl Bench {
     /// The red channel of the picture just drawn for the current case.
     pub fn set_pixels(&mut self, pixels: Option<Vec<u8>>) {
         let (kind, _, _) = self.case();
-        let slot = self.case % (COUNTS.len() * ZOOMS.len());
         self.ink = pixels.as_ref().map(|p| percent(p.iter().filter(|&&v| v < BLANK).count(), p.len()));
         if kind == Kind::Gpu {
             self.lost = None;
-            self.reference[slot] = pixels;
+            self.reference = pixels;
         } else {
-            self.lost = match (&self.reference[slot], &pixels) {
+            self.lost = match (&self.reference, &pixels) {
                 (Some(want), Some(got)) if want.len() == got.len() => {
                     let drawn = want.iter().filter(|&&v| v < INKED).count();
                     let missing = want.iter().zip(got).filter(|(&w, &g)| w < INKED && g > BLANK).count();
@@ -144,7 +152,7 @@ impl Bench {
         if self.samples.len() < SAMPLES && !slow {
             return None;
         }
-        let (kind, count, zoom) = self.case();
+        let (kind, content, zoom) = self.case();
         let median = |value: fn(&Sample) -> f32| {
             let mut all: Vec<f32> = self.samples.iter().map(value).collect();
             all.sort_by(f32::total_cmp);
@@ -152,8 +160,10 @@ impl Bench {
         };
         let worst = self.samples.iter().map(|s| s.interval).fold(0.0, f32::max);
         let row = format!(
-            "{:<11} {count:>6}  {:>3.0}%  | {:>6} | {:>6.2} {:>6.2} {:>7.2} {:>6.2} {:>6.2} | {:>8.1} {worst:>6.1} | {:>6} {:>6}\n",
+            "{:<11} {:<4} {:>7}  {:>3.0}%  | {:>6} | {:>6.2} {:>6.2} {:>7.2} {:>6.2} {:>6.2} | {:>8.1} {worst:>6.1} | {:>6} {:>6}\n",
             kind.name(),
+            load_name(content.load),
+            content.count,
             zoom * 100.0,
             self.samples[0].shown,
             median(|s| s.cull),
@@ -174,6 +184,25 @@ impl Bench {
         self.frame = 0;
         self.case += 1;
         (self.case == CASES).then(|| std::mem::take(&mut self.report))
+    }
+}
+
+fn case_at(case: usize) -> (Kind, Content, f64) {
+    let kind = Kind::ALL[case % Kind::ALL.len()];
+    let scene = case / Kind::ALL.len();
+    let (load, count, zoom) = if scene < GRID_SCENES {
+        (Load::Grid, GRID_COUNTS[scene / GRID_ZOOMS.len()], GRID_ZOOMS[scene % GRID_ZOOMS.len()])
+    } else {
+        let huge = scene - GRID_SCENES;
+        (Load::Huge, HUGE_COUNTS[huge / HUGE_ZOOMS.len()], HUGE_ZOOMS[huge % HUGE_ZOOMS.len()])
+    };
+    (kind, Content { load, count, heavy: true }, zoom)
+}
+
+fn load_name(load: Load) -> &'static str {
+    match load {
+        Load::Grid => "grid",
+        Load::Huge => "path",
     }
 }
 

@@ -1,4 +1,5 @@
-//! Test shapes for the benchmark: a grid of rectangles and ellipses, plain or heavy.
+//! Test shapes for the benchmark: a grid of rectangles and ellipses, plain or heavy,
+//! or one huge path like a big imported SVG.
 //! Heavy = two wobbly outlines plus hachure fill, roughly the load of the hand-drawn look.
 //! Each element also has a simple form for when it is tiny on screen.
 //! No `egui` here, so it can be tested on its own.
@@ -46,7 +47,56 @@ impl Element {
     }
 }
 
-pub fn elements(count: usize, heavy: bool) -> Vec<Element> {
+/// What the canvas holds.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Load {
+    /// Many small shapes; the count is shapes.
+    Grid,
+    /// One element that culling cannot thin out; the count is curve segments.
+    Huge,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub struct Content {
+    pub load: Load,
+    pub count: usize,
+    /// Grid only: hachure and double outline.
+    pub heavy: bool,
+}
+
+pub fn elements(content: Content) -> Vec<Element> {
+    match content.load {
+        Load::Grid => grid(content.count, content.heavy),
+        Load::Huge => vec![huge(content.count)],
+    }
+}
+
+/// One filled and outlined path of closed cubic blobs, spread over a 4K area.
+fn huge(segments: usize) -> Element {
+    const PER_BLOB: usize = 8;
+    let blobs = (segments / PER_BLOB).max(1);
+    let area = Rect::new(0.0, 0.0, 3840.0, 2160.0);
+    let columns = (blobs as f64 * area.width() / area.height()).sqrt().ceil() as usize;
+    let rows = blobs.div_ceil(columns);
+    let (w, h) = (area.width() / columns as f64, area.height() / rows as f64);
+    let mut rng = Rng::new(segments as u64);
+    let mut path = BezPath::new();
+    for i in 0..blobs {
+        let x = (i % columns) as f64 * w;
+        let y = (i / columns) as f64 * h;
+        wobbly_ellipse(&mut path, Rect::new(x, y, x + w, y + h).inflate(-w * 0.1, -h * 0.1), &mut rng);
+        path.close_path();
+    }
+    let bounds = path.bounding_box().inflate(2.0, 2.0);
+    // the fill is dark enough to count in the benchmark's `lost` check
+    let full = vec![
+        Item { path: path.clone(), paint: Paint::Fill, color: HATCH },
+        Item { path, paint: Paint::Stroke(1.0), color: LINE },
+    ];
+    Element { bounds, full, simple: Vec::new() }
+}
+
+fn grid(count: usize, heavy: bool) -> Vec<Element> {
     let columns = (count as f64).sqrt().ceil() as usize;
     (0..count)
         .map(|i| {
