@@ -3,13 +3,14 @@ use std::time::Instant;
 use eframe::{egui, egui_wgpu::RenderState};
 use vello_common::kurbo::{Affine, Vec2};
 
-use crate::bench::Bench;
+use crate::bench::{Bench, Kind};
 use crate::canvas::Canvas;
 
 pub struct App {
     canvas: Canvas,
     view: Affine,
     count: usize,
+    kind: Kind,
     continuous: bool,
     bench: Option<Bench>,
     /// Outcome of the last benchmark, shown in the status bar.
@@ -24,6 +25,7 @@ impl App {
             canvas: Canvas::default(),
             view: Affine::IDENTITY,
             count: 1_000,
+            kind: Kind::Gpu,
             continuous: false,
             bench: None,
             note: String::new(),
@@ -45,6 +47,18 @@ impl eframe::App for App {
                     for (n, name) in [(1_000, "1k"), (10_000, "10k"), (50_000, "50k")] {
                         if ui.selectable_label(self.count == n, name).on_hover_text("Number of test shapes").clicked() {
                             self.count = n;
+                        }
+                    }
+                    ui.separator();
+                    ui.label("Renderer");
+                    for kind in Kind::ALL {
+                        let tip = match kind {
+                            Kind::Gpu => "Paths prepared on the CPU",
+                            Kind::Vello => "Paths prepared on the GPU",
+                            Kind::Reuse => "Prepared on the GPU, shapes encoded once",
+                        };
+                        if ui.selectable_label(self.kind == kind, kind.name()).on_hover_text(tip).clicked() {
+                            self.kind = kind;
                         }
                     }
                     ui.separator();
@@ -112,14 +126,14 @@ impl eframe::App for App {
                 let w = (rect.width() as f64 * ppp).round().clamp(1.0, 8192.0) as u16;
                 let h = (rect.height() as f64 * ppp).round().clamp(1.0, 8192.0) as u16;
                 // a running benchmark sets its own count and zoom and draws every frame
-                let (count, view, always) = match &self.bench {
+                let (kind, count, view, always) = match &self.bench {
                     Some(b) => {
-                        let (count, zoom) = b.case();
-                        (count, Affine::scale(zoom), true)
+                        let (kind, count, zoom) = b.case();
+                        (kind, count, Affine::scale(zoom), true)
                     }
-                    None => (self.count, self.view, self.continuous),
+                    None => (self.kind, self.count, self.view, self.continuous),
                 };
-                let drawn = self.canvas.draw(rs, (w, h), Affine::scale(ppp) * view, count, always);
+                let drawn = self.canvas.draw(rs, (w, h), kind, Affine::scale(ppp) * view, count, always, self.bench.is_some());
                 if let Some(id) = drawn {
                     let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
                     ui.painter().image(id, rect, uv, egui::Color32::WHITE);
@@ -128,6 +142,9 @@ impl eframe::App for App {
                     let mut sample = self.canvas.times;
                     sample.interval = interval;
                     if drawn.is_some() {
+                        if bench.wants_ink() {
+                            bench.set_ink(self.canvas.ink(rs));
+                        }
                         if let Some(report) = bench.push(sample) {
                             let report = format!("{report}canvas {w} x {h} px, scale {ppp:.2}\n");
                             ui.ctx().copy_text(report.clone());

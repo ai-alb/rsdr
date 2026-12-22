@@ -1,6 +1,6 @@
 [package]
 name = "rsdraw"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 
 [dependencies]
@@ -8,6 +8,7 @@ eframe = { version = "=0.38.1", default-features = false, features = ["wgpu_no_d
 wgpu = { version = "30", default-features = false, features = ["dx12", "parking_lot"] } # DX12 only
 vello_gpu = { version = "=0.5.0", default-features = false, features = ["wgpu", "std"] }
 vello_common = { version = "=0.5.0", default-features = false, features = ["std"] }
+vello = { version = "=0.12.1", default-features = false, features = ["wgpu"] } # compute renderer, under test
 rfd = { version = "0.18.0", default-features = false } # message box: no console in release
 
 [profile.release]
