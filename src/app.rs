@@ -4,6 +4,7 @@ use std::time::Instant;
 use eframe::{egui, egui_wgpu::RenderState};
 use vello_common::kurbo::{Affine, Point, Size, Vec2};
 
+use crate::arrange::Order;
 use crate::bench::{Bench, CANVAS};
 use crate::book::Book;
 use crate::canvas::Canvas;
@@ -242,7 +243,7 @@ impl eframe::App for App {
         });
         // always there, so selecting something does not resize the canvas
         egui::Panel::right("selection").resizable(false).exact_size(120.0).show(ui, |ui| {
-            ui.add_enabled_ui(!running, |ui| self.selection_panel(ui));
+            ui.add_enabled_ui(!running, |ui| egui::ScrollArea::vertical().show(ui, |ui| self.selection_panel(ui)));
         });
         self.drawings_panel(ui, !running);
         egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
@@ -347,6 +348,28 @@ impl App {
             self.edit(|s, d| s.make_circle(d));
         }
         ui.separator();
+        ui.label("Flip");
+        for (across, name, tip) in [(true, "Horizontal", "Mirror left to right (Shift+H)"), (false, "Vertical", "Mirror top to bottom (Shift+V)")] {
+            if ui.add_enabled(any, egui::Button::new(name)).on_hover_text(tip).clicked() {
+                self.flip(across);
+            }
+        }
+        ui.separator();
+        ui.label("Layers");
+        for (order, name, tip) in [
+            (Order::Front, "To front", "Draw above everything"),
+            (Order::Forward, "Forward", "Up one place (])"),
+            (Order::Backward, "Backward", "Down one place ([)"),
+            (Order::Back, "To back", "Draw below everything"),
+        ] {
+            if ui.add_enabled(any, egui::Button::new(name)).on_hover_text(tip).clicked() {
+                self.reorder(order);
+            }
+        }
+        ui.separator();
+        if ui.add_enabled(any, egui::Button::new("Duplicate")).on_hover_text("Copy the selected shapes (Ctrl+D)").clicked() {
+            self.duplicate();
+        }
         let delete = egui::Button::new(egui::RichText::new("Delete").color(egui::Color32::from_rgb(224, 49, 49)));
         if ui.add_enabled(any, delete).on_hover_text("Delete the selected shapes (Del or Backspace)").clicked() {
             self.edit(|s, d| s.delete(d));

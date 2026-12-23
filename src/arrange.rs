@@ -1,0 +1,157 @@
+//! Duplicate, layer order and flip, for the selected elements.
+//! No `egui` here, so it can be tested on its own.
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use vello_common::kurbo::{Point, Vec2};
+
+use crate::doc::{Document, Element};
+use crate::geom;
+use crate::select::Selection;
+
+/// How far a copy lands from its original, right and down, in drawing units.
+const OFFSET: Vec2 = Vec2::new(16.0, 16.0);
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Order {
+    Back,
+    Backward,
+    Forward,
+    Front,
+}
+
+fn chosen(selection: &Selection, drawing: &Document) -> BTreeSet<u64> {
+    selection.elements(drawing).map(|e| e.id).collect()
+}
+
+/// Copies go on top and become the selection. A copy keeps the wobble of its original.
+/// `next`: the first unused number.
+pub fn duplicate(selection: &mut Selection, drawing: &mut Document, next: &mut u64) -> bool {
+    let copies: Vec<Element> = selection
+        .elements(drawing)
+        .map(|e| {
+            let mut copy = Element::clone(e);
+            copy.id = *next;
+            *next += 1;
+            copy.from += OFFSET;
+            copy.to += OFFSET;
+            copy
+        })
+        .collect();
+    if copies.is_empty() {
+        return false;
+    }
+    selection.choose(copies.iter().map(|e| e.id));
+    copies.into_iter().for_each(|copy| drawing.add(copy));
+    true
+}
+
+/// Move the selection through the drawing order; its own order stays. Returns whether anything moved.
+pub fn reorder(selection: &Selection, drawing: &mut Document, order: Order) -> bool {
+    let ids = chosen(selection, drawing);
+    let mine = |e: &Arc<Element>| ids.contains(&e.id);
+    let mut list: Vec<Arc<Element>> = drawing.elements.to_vec();
+    match order {
+        Order::Back => list.sort_by_key(|e| !mine(e)),
+        Order::Front => list.sort_by_key(mine),
+        // one place up, from the top down so that a run of selected ones moves together
+        Order::Forward => {
+            for i in (0..list.len().saturating_sub(1)).rev() {
+                if mine(&list[i]) && !mine(&list[i + 1]) {
+                    list.swap(i, i + 1);
+                }
+            }
+        }
+        Order::Backward => {
+            for i in 1..list.len() {
+                if mine(&list[i]) && !mine(&list[i - 1]) {
+                    list.swap(i, i - 1);
+                }
+            }
+        }
+    }
+    if list.iter().map(|e| e.id).eq(drawing.elements.iter().map(|e| e.id)) {
+        return false;
+    }
+    drawing.elements = Arc::new(list);
+    true
+}
+
+/// Mirror the selection about its middle, left to right or (`across` false) top to bottom.
+pub fn flip(selection: &Selection, drawing: &mut Document, across: bool) -> bool {
+    let ids = chosen(selection, drawing);
+    let with_width = |e: &Arc<Element>| geom::bounds(e).inflate(e.style.width / 2.0, e.style.width / 2.0);
+    let Some(middle) = selection.elements(drawing).map(with_width).reduce(|a, b| a.union(b)).map(|r| r.center()) else { return false };
+    let mirror = |p: Point| if across { Point::new(2.0 * middle.x - p.x, p.y) } else { Point::new(p.x, 2.0 * middle.y - p.y) };
+    let mut changed = false;
+    for slot in Arc::make_mut(&mut drawing.elements).iter_mut().filter(|e| ids.contains(&e.id)) {
+        let mut new = Element::clone(slot);
+        new.from = mirror(new.from);
+        new.to = mirror(new.to);
+        // lines carry their turn in their points; a box turns the other way round
+        new.angle = -new.angle;
+        if new != **slot {
+            *slot = Arc::new(new);
+            changed = true;
+        }
+    }
+    changed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::doc::{Shape, Style};
+
+    fn drawing(n: u64) -> Document {
+        let mut d = Document::default();
+        for id in 1..=n {
+            let from = Point::new(id as f64 * 100.0, 0.0);
+            d.add(Element { id, shape: Shape::Line, from, to: from + Vec2::new(40.0, 10.0), angle: 0.0, style: Style::default(), seed: id });
+        }
+        d
+    }
+
+    fn ids(d: &Document) -> Vec<u64> {
+        d.elements.iter().map(|e| e.id).collect()
+    }
+
+    #[test]
+    fn layers_move_together() {
+        let mut d = drawing(5);
+        let mut s = Selection::default();
+        s.choose([2, 3]);
+        assert!(reorder(&s, &mut d, Order::Forward) && ids(&d) == [1, 4, 2, 3, 5]);
+        assert!(reorder(&s, &mut d, Order::Backward) && ids(&d) == [1, 2, 3, 4, 5]);
+        assert!(reorder(&s, &mut d, Order::Front) && ids(&d) == [1, 4, 5, 2, 3]);
+        assert!(!reorder(&s, &mut d, Order::Front) && !reorder(&s, &mut d, Order::Forward));
+        assert!(reorder(&s, &mut d, Order::Back) && ids(&d) == [2, 3, 1, 4, 5]);
+    }
+
+    #[test]
+    fn copies_are_new_and_selected() {
+        let mut d = drawing(2);
+        let mut s = Selection::default();
+        let mut next = 10;
+        assert!(!duplicate(&mut s, &mut d, &mut next));
+        s.choose([1]);
+        assert!(duplicate(&mut s, &mut d, &mut next));
+        assert_eq!((ids(&d), next), (vec![1, 2, 10], 11));
+        assert_eq!(d.elements[2].from, d.elements[0].from + OFFSET);
+        assert_eq!(s.elements(&d).map(|e| e.id).collect::<Vec<_>>(), [10]);
+    }
+
+    #[test]
+    fn flipping_twice_gives_the_same_back() {
+        let mut d = drawing(2);
+        let mut s = Selection::default();
+        assert!(!flip(&s, &mut d, true));
+        s.all(&d);
+        let before = d.elements.clone();
+        assert!(flip(&s, &mut d, true));
+        assert!(d.elements[0].from.x > d.elements[1].from.x);
+        assert!(flip(&s, &mut d, true));
+        assert_eq!(*d.elements, *before);
+    }
+}

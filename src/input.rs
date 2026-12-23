@@ -6,6 +6,7 @@ use eframe::egui;
 use vello_common::kurbo::{Point, Vec2};
 
 use crate::app::{App, Command};
+use crate::arrange::{self, Order};
 use crate::doc::{Document, Shape};
 use crate::files::Ask;
 use crate::select::{Handle, Selection};
@@ -54,6 +55,20 @@ impl App {
             self.history.record_nudge(before, &self.drawing.elements, now);
             self.revision += 1;
         }
+    }
+
+    pub(crate) fn duplicate(&mut self) {
+        let mut next = self.next_seed;
+        self.edit(|s, d| arrange::duplicate(s, d, &mut next));
+        self.next_seed = next;
+    }
+
+    pub(crate) fn reorder(&mut self, order: Order) {
+        self.edit(|s, d| arrange::reorder(s, d, order));
+    }
+
+    pub(crate) fn flip(&mut self, across: bool) {
+        self.edit(|s, d| arrange::flip(s, d, across));
     }
 
     pub(crate) fn undo(&mut self) {
@@ -220,6 +235,9 @@ impl App {
                 if i.key_pressed(egui::Key::A) {
                     self.select_all();
                 }
+                if i.key_pressed(egui::Key::D) {
+                    self.duplicate();
+                }
                 if i.key_pressed(egui::Key::O) {
                     self.files.ask = Some(Ask::Import);
                 }
@@ -232,6 +250,18 @@ impl App {
                 }
                 if i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace) {
                     self.edit(|s, d| s.delete(d));
+                }
+                if i.key_pressed(egui::Key::OpenBracket) {
+                    self.reorder(Order::Backward);
+                }
+                if i.key_pressed(egui::Key::CloseBracket) {
+                    self.reorder(Order::Forward);
+                }
+                if shift && i.key_pressed(egui::Key::H) {
+                    self.flip(true);
+                }
+                if shift && i.key_pressed(egui::Key::V) {
+                    self.flip(false);
                 }
                 let step = if shift { 10.0 } else { 1.0 };
                 for (key, x, y) in [
