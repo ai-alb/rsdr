@@ -53,6 +53,8 @@ impl Canvas {
                 rs.renderer.write().free_texture(&old.id);
             }
             self.target = Some(new_target(rs, size));
+            // a new texture is black, and stays so if the first frame does not fit
+            self.clear(rs);
             self.last = None;
         }
         let id = self.target.as_ref()?.id;

@@ -147,7 +147,7 @@ impl Growth {
 }
 
 /// Raise `floor` for every buffer the counters show was too small.
-/// The counters are checked one by one: `segments` has no failure bit in the shaders.
+/// The counters are checked one by one, not only by the failure bits.
 fn judge(floor: &mut [u32; COUNT], used: &Used, bump: &BumpAllocators, limit: u64) -> OverflowState {
     let need = needs(used, bump);
     let mut over = false;
