@@ -59,6 +59,17 @@ fn said(e: rusqlite::Error) -> String {
     }
 }
 
+/// Make the file shrink when things are deleted. A database made without this has to be rebuilt
+/// once (`VACUUM`, outside a transaction). If that fails, for example on a full disk, the database
+/// is unchanged and still usable, and the next start tries again.
+fn give_back_free_space(db: &Connection) {
+    // 1 is FULL: every commit cuts the free pages off the end of the file
+    let mode: rusqlite::Result<i64> = db.query_row("PRAGMA auto_vacuum", [], |r| r.get(0));
+    if mode.is_ok_and(|mode| mode != 1) {
+        let _ = db.execute_batch("PRAGMA auto_vacuum = FULL; VACUUM");
+    }
+}
+
 /// A colour as a setting: `r,g,b`.
 fn colour_text([r, g, b]: [u8; 3]) -> String {
     format!("{r},{g},{b}")
@@ -215,6 +226,7 @@ impl Store {
             db.execute_batch("ALTER TABLE element ADD COLUMN picture INTEGER NOT NULL DEFAULT 0;").map_err(said)?;
         }
         db.execute_batch("PRAGMA user_version = 9; COMMIT").map_err(said)?;
+        give_back_free_space(&db);
         let mut store = Self { db, written: HashMap::new(), stored: HashSet::new() };
         let pictures = store.pictures()?;
         store.stored = pictures.keys().copied().collect();

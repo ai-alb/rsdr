@@ -139,3 +139,25 @@ fn a_picture_is_written_once_and_goes_with_its_last_element() {
     drop(store);
     std::fs::remove_dir_all(&folder).unwrap();
 }
+
+#[test]
+fn the_file_shrinks_after_a_delete_also_for_an_older_database() {
+    let folder = std::env::temp_dir().join(format!("rsdraw-shrink-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let file = folder.join(FILE);
+    let _ = std::fs::remove_file(&file);
+    let size = || std::fs::metadata(&file).unwrap().len();
+    // a database as made before: deleted data stays in the file as free space
+    let old = Connection::open(&file).unwrap();
+    old.execute_batch("CREATE TABLE junk (b BLOB); INSERT INTO junk VALUES (zeroblob(1000000)); DELETE FROM junk").unwrap();
+    drop(old);
+    assert!(size() > 1_000_000);
+    let (store, _, _) = Store::open(&folder).unwrap();
+    assert!(size() < 200_000);
+    store.db.execute_batch("INSERT INTO junk VALUES (zeroblob(1000000))").unwrap();
+    assert!(size() > 1_000_000);
+    store.db.execute_batch("DELETE FROM junk").unwrap();
+    assert!(size() < 200_000);
+    drop(store);
+    std::fs::remove_dir_all(&folder).unwrap();
+}
