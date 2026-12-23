@@ -2492,7 +2492,7 @@ dependencies = [
 
 [[package]]
 name = "rsdraw"
-version = "0.41.0"
+version = "0.43.0"
 dependencies = [
  "clipboard-win",
  "eframe",

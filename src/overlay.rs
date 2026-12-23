@@ -7,7 +7,7 @@ use crate::doc::Document;
 use crate::eraser::Eraser;
 use crate::geom;
 use crate::links;
-use crate::select::{Handle, Selection, PAD};
+use crate::select::{Handle, Selection, PAD, TURN_GAP};
 use crate::snap::Guide;
 use crate::view::View;
 
@@ -57,8 +57,9 @@ pub fn paint(painter: &egui::Painter, origin: Pos2, view: View, selection: &Sele
             }
             Handle::Turn => {
                 if let Some(frame) = frame {
-                    let [left, right, ..] = frame.corners(pad);
-                    painter.line_segment([screen(left.midpoint(right)), at], line);
+                    // a stalk from the handle towards the middle
+                    let middle = screen(frame.rect.center());
+                    painter.line_segment([at + (middle - at).normalized() * TURN_GAP as f32, at], line);
                 }
                 painter.circle(at, KNOB, Color32::WHITE, line);
             }

@@ -17,7 +17,7 @@ use crate::snap::{self, Guide, Targets};
 /// All in screen points: space between the shapes and the frame, height of the turn handle above
 /// it, how close counts as on a handle or a shape, and movement that is still a click.
 pub const PAD: f64 = 7.0;
-const TURN_GAP: f64 = 26.0;
+pub const TURN_GAP: f64 = 26.0;
 const HANDLE_REACH: f64 = 10.0;
 const HIT_REACH: f64 = 6.0;
 const CLICK: f64 = 3.0;
@@ -59,7 +59,8 @@ enum Action {
     /// `click`: select only this one if the pointer is released without having moved.
     Move { click: Option<u64> },
     Resize { corner: usize, frame: Frame },
-    Turn { centre: Point, from: f64 },
+    /// `knob`: where the handle was picked up. `by`: the angle turned so far.
+    Turn { centre: Point, from: f64, knob: Point, by: f64 },
     Node(usize),
     /// Not a bend yet: it becomes one when the pointer moves.
     Bend(usize),
@@ -181,9 +182,12 @@ impl Selection {
         }
         let Some(frame) = self.frame(drawing) else { return Vec::new() };
         let pad = PAD / zoom;
-        let r = frame.rect;
-        let turn = frame.turn() * Point::new(r.center().x, r.y0 - pad - TURN_GAP / zoom);
-        let mut handles = vec![(Handle::Turn, turn)];
+        // at the top of the frame, except while it is being turned: then it goes round
+        let knob = match self.gesture.as_ref().map(|g| &g.action) {
+            Some(&Action::Turn { centre, knob, by, .. }) => Affine::rotate_about(by, centre) * knob,
+            _ => top_knob(frame, pad, TURN_GAP / zoom),
+        };
+        let mut handles = vec![(Handle::Turn, knob)];
         handles.extend(frame.corners(pad).into_iter().enumerate().map(|(i, p)| (Handle::Corner(i), p)));
         handles
     }
@@ -210,8 +214,9 @@ impl Selection {
                     _ => Action::Bend(i),
                 },
                 Handle::Turn => {
-                    let centre = self.frame(drawing).map_or(at, |f| f.rect.center());
-                    Action::Turn { centre, from: (at - centre).atan2() }
+                    let Some(f) = self.frame(drawing) else { return };
+                    let centre = f.rect.center();
+                    Action::Turn { centre, from: (at - centre).atan2(), knob: top_knob(f, PAD / zoom, TURN_GAP / zoom), by: 0.0 }
                 }
                 Handle::Corner(corner) => match self.frame(drawing) {
                     // the frame of the geometry itself, so the opposite corner stays exactly put
@@ -315,12 +320,13 @@ impl Selection {
                 let single = g.original.len() == 1;
                 change(drawing, &g.original, |e| if single { resized(e, scale) } else { scaled(e, scale) })
             }
-            Action::Turn { centre, from } => {
+            Action::Turn { centre, from, by, .. } => {
                 let centre = *centre;
                 let mut angle = (at - centre).atan2() - *from;
                 if shift {
                     angle = (angle / ANGLE_STEP).round() * ANGLE_STEP;
                 }
+                *by = angle;
                 change(drawing, &g.original, |e| turned(e, centre, angle))
             }
             Action::Pin(pin) => {
@@ -477,7 +483,7 @@ use nodes::node_moved;
 mod pins;
 use pins::PinDrag;
 mod transform;
-use transform::{moved_by, resized, scaled, turned, Scale};
+use transform::{moved_by, resized, scaled, top_knob, turned, Scale};
 
 #[cfg(test)]
 mod tests;

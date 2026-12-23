@@ -238,3 +238,31 @@ fn a_pin_whose_stretch_was_trimmed_off_can_still_be_released() {
     assert!(s.release_pin(&mut d, Point::new(50.0, 0.0), 1.0));
     assert!(d.elements[0].pins.is_empty());
 }
+
+#[test]
+fn the_turn_handle_rests_at_the_top_and_goes_round_while_dragged() {
+    let knob = |s: &Selection, d: &Document| s.handles(d, 1.0)[0];
+    let half = Style::default().width / 2.0;
+    // upright, and a quarter round, where the long side is on top
+    for (angle, above) in [(0.0, 25.0), (PI / 2.0, 50.0), (PI, 25.0)] {
+        let d = drawing(&[(Shape::Rectangle, [0.0, 0.0, 100.0, 50.0], angle)]);
+        let mut s = Selection::default();
+        s.only(1);
+        let (handle, at) = knob(&s, &d);
+        assert!(handle == Handle::Turn && near(at, Point::new(50.0, 25.0 - above - half - PAD - TURN_GAP)), "{angle} {at:?}");
+    }
+    let mut d = drawing(&[(Shape::Rectangle, [0.0, 0.0, 100.0, 50.0], 0.0)]);
+    let mut s = Selection::default();
+    s.only(1);
+    let (_, top) = knob(&s, &d);
+    let centre = Point::new(50.0, 25.0);
+    let out = (top - centre).hypot();
+    s.press(&d, top, false, 1.0);
+    // dragged a quarter round: the handle is to the right, with the pointer
+    assert!(s.drag(&mut d, centre + Vec2::new(out, 0.0), false, 1.0));
+    assert!(near(knob(&s, &d).1, centre + Vec2::new(out, 0.0)));
+    s.release();
+    // let go: back on top, above what is now the long side
+    let at = knob(&s, &d).1;
+    assert!((at.x - 50.0).abs() < 1e-9 && (at.y - (25.0 - 50.0 - half - PAD - TURN_GAP)).abs() < 1e-9, "{at:?}");
+}

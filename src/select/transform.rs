@@ -1,4 +1,4 @@
-//! What a move, turn or resize does to one element.
+//! What a move, turn or resize does to one element, and where the turn handle rests.
 //! No `egui` here, so it can be tested on its own.
 
 use std::f64::consts::{FRAC_PI_2, TAU};
@@ -6,6 +6,18 @@ use std::f64::consts::{FRAC_PI_2, TAU};
 use vello_common::kurbo::{Affine, Point, Vec2};
 
 use crate::doc::{Element, Shape, TEXT_SIZES};
+
+use super::Frame;
+
+/// Straight above the middle of `frame` on screen, whatever its angle: `gap` above the point
+/// where the line up from the middle leaves the outline, which lies `pad` outside the frame.
+pub(super) fn top_knob(frame: Frame, pad: f64, gap: f64) -> Point {
+    let (sin, cos) = frame.angle.sin_cos();
+    let out = frame.rect.inflate(pad, pad);
+    // the nearer of the two pairs of sides; a side that runs along the line gives infinity
+    let reach = (out.width() / 2.0 / sin.abs()).min(out.height() / 2.0 / cos.abs());
+    frame.rect.center() - Vec2::new(0.0, reach + gap)
+}
 
 pub(super) fn moved_by(e: &Element, by: Vec2) -> Element {
     let mut new = e.clone();
