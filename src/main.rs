@@ -38,7 +38,12 @@ fn main() -> eframe::Result {
         c.instance_descriptor.backends = eframe::wgpu::Backends::DX12;
         c.device_descriptor = std::sync::Arc::new(device);
     }
-    let viewport = egui::ViewportBuilder::default().with_title("rsdraw").with_inner_size([1280.0, 800.0]);
+    // window and taskbar icon: ready pixels, so no image decoder is needed
+    let icon = egui::IconData { rgba: include_bytes!("../assets/icon128.rgba").to_vec(), width: 128, height: 128 };
+    let viewport = egui::ViewportBuilder::default()
+        .with_title("rsdraw")
+        .with_inner_size([1280.0, 800.0])
+        .with_icon(icon);
     let opts = eframe::NativeOptions { viewport, wgpu_options: wgpu_cfg, ..Default::default() };
     let result = eframe::run_native("rsdraw", opts, Box::new(|cc| Ok(Box::new(app::App::new(cc)))));
     if let Err(e) = &result {
