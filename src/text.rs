@@ -3,7 +3,7 @@
 
 use std::cell::RefCell;
 
-use parley::{FontContext, FontData, FontFamily, Layout, LayoutContext, LineHeight, PositionedLayoutItem, StyleProperty};
+use parley::{FontContext, FontData, FontFamily, Layout, LayoutContext, LineHeight, OverflowWrap, PositionedLayoutItem, StyleProperty};
 use skrifa::instance::{LocationRef, NormalizedCoord, Size};
 use skrifa::outline::{DrawSettings, OutlinePen};
 use skrifa::{FontRef, GlyphId, MetadataProvider as _};
@@ -31,12 +31,18 @@ fn family(face: Face) -> &'static str {
 
 /// `wrap`: the widest a line may be; `None`: lines end only where typed.
 fn layout(text: &str, face: Face, size: f64, wrap: Option<f64>) -> Layout<()> {
+    build(text, face, size, wrap, OverflowWrap::Normal)
+}
+
+/// `long`: what happens to a word wider than a line.
+fn build(text: &str, face: Face, size: f64, wrap: Option<f64>, long: OverflowWrap) -> Layout<()> {
     FONTS.with(|fonts| {
         let (fonts, layouts) = &mut *fonts.borrow_mut();
         let mut builder = layouts.ranged_builder(fonts, text, 1.0, false);
         builder.push_default(StyleProperty::FontFamily(FontFamily::Source(family(face).into())));
         builder.push_default(StyleProperty::FontSize(size as f32));
         builder.push_default(StyleProperty::LineHeight(LineHeight::FontSizeRelative(LINE)));
+        builder.push_default(StyleProperty::OverflowWrap(long));
         let mut layout = builder.build(text);
         layout.break_all_lines(wrap.map(|w| w as f32));
         layout
@@ -104,6 +110,22 @@ impl OutlinePen for Letter<'_> {
 pub fn wrapped_height(text: &str, face: Face, size: f64, width: f64) -> f64 {
     let lines = text.split('\n').count().max(1);
     f64::from(layout(text, face, size, Some(width)).height()).max(lines as f64 * size * f64::from(LINE))
+}
+
+/// `text` with line ends put in where it is wider than `width`. Typed line ends stay; a word
+/// wider than a line is cut.
+pub fn wrap(text: &str, face: Face, size: f64, width: f64) -> String {
+    let mut out: Vec<&str> = Vec::new();
+    for paragraph in text.split('\n') {
+        let before = out.len();
+        let layout = build(paragraph, face, size, Some(width), OverflowWrap::Anywhere);
+        out.extend(layout.lines().map(|line| paragraph[line.text_range()].trim_end()));
+        // an empty line stays one
+        if out.len() == before {
+            out.push("");
+        }
+    }
+    out.join("\n")
 }
 
 /// The outlines of `text`, its top left corner at `origin`. Letters without an outline (spaces,

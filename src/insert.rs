@@ -1,7 +1,7 @@
-//! What comes in from files: pictures and drawings. They are read on another thread and put on
-//! the drawing they were meant for.
+//! What comes in from files and the clipboard: pictures, drawings and text. Pictures and files
+//! are read on another thread and put on the drawing they were meant for.
 
-use std::io::Read as _;
+use std::io::{Cursor, Read as _};
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::Arc;
@@ -14,6 +14,7 @@ use crate::doc::{Element, Shape, Style};
 use crate::format;
 use crate::links;
 use crate::picture::{self, Picture};
+use crate::text;
 
 /// File name endings offered in the picture dialog.
 pub const PICTURES: [&str; 5] = ["png", "jpg", "jpeg", "webp", "gif"];
@@ -23,6 +24,11 @@ const LARGEST_DRAWING: u64 = 1024 * 1024 * 1024;
 const ROOM: f64 = 0.8;
 /// Each further picture of one drop lands this far down and right, in screen points.
 const STEP: f64 = 24.0;
+
+/// Most characters taken from pasted text; a text element holds no more than `format::MOST_TEXT` bytes.
+const MOST_PASTED: usize = format::MOST_TEXT / 8;
+/// The narrowest and widest that pasted text is wrapped to, in drawing units.
+const PASTE_WIDTH: (f64, f64) = (200.0, 600.0);
 
 /// The shapes read from the files, and what to say about it.
 type Read = (Vec<Element>, String);
@@ -126,16 +132,99 @@ fn read(paths: &[PathBuf], place: Place) -> Read {
     (elements, note)
 }
 
+/// The picture on the clipboard as the program that copied it wrote it (browsers put a `PNG`
+/// there), so that it is kept without encoding it again.
+fn clipboard_png() -> Option<Vec<u8>> {
+    let format = clipboard_win::register_format("PNG")?;
+    let bytes: Vec<u8> = clipboard_win::get_clipboard(clipboard_win::formats::RawData(format.get())).ok()?;
+    picture::known(&bytes).then_some(bytes)
+}
+
+/// Pixels from the clipboard as a PNG file.
+fn encode(image: &egui::ColorImage) -> Result<Vec<u8>, String> {
+    let [width, height] = image.size.map(|side| u32::try_from(side).unwrap_or(0));
+    let rgba: Vec<u8> = image.pixels.iter().flat_map(|p| p.to_srgba_unmultiplied()).collect();
+    let rgba = image::RgbaImage::from_raw(width, height, rgba).ok_or("the pasted picture is damaged")?;
+    let mut bytes = Cursor::new(Vec::new());
+    rgba.write_to(&mut bytes, image::ImageFormat::Png).map_err(|e| e.to_string())?;
+    Ok(bytes.into_inner())
+}
+
+fn pasted(copied: Option<Vec<u8>>, image: &egui::ColorImage, place: Place) -> Read {
+    let bytes = copied.map_or_else(|| encode(image), Ok);
+    match bytes.and_then(Picture::new) {
+        Ok(picture) => {
+            let mut element = framed(picture, place, 0);
+            (element.id, element.seed) = (1, 1);
+            (vec![element], "Pasted a picture".into())
+        }
+        Err(e) => (Vec::new(), format!("Not pasted: {e}")),
+    }
+}
+
 impl App {
     /// Read dropped or chosen files and add what they hold.
     pub(crate) fn bring_in(&mut self, ctx: &egui::Context, paths: Vec<PathBuf>) {
+        self.arrive(ctx, move |place| read(&paths, place));
+    }
+
+    /// Add the picture that Ctrl+V found on the clipboard.
+    pub(crate) fn paste_picture(&mut self, ctx: &egui::Context, image: Arc<egui::ColorImage>) {
+        // read now: the clipboard may change while the thread starts
+        let copied = clipboard_png();
+        self.arrive(ctx, move |place| pasted(copied, &image, place));
+    }
+
+    /// Add pasted plain text as a text element in the middle of the view, wrapped to fit it.
+    pub(crate) fn paste_text(&mut self, pasted: &str) {
+        if self.busy() {
+            return;
+        }
+        let clean: String = pasted.replace('\t', "    ").chars().filter(|&c| c == '\n' || !c.is_control()).collect();
+        let clean = clean.trim_end();
+        if clean.trim().is_empty() {
+            return;
+        }
+        let taken: String = clean.chars().take(MOST_PASTED).collect();
+        let cut = taken.len() < clean.len();
+        let place = self.place();
+        let width = (place.area.width * ROOM).clamp(PASTE_WIDTH.0, PASTE_WIDTH.1);
+        let mut element = Element {
+            id: 0,
+            shape: Shape::Text,
+            from: place.middle,
+            to: place.middle,
+            mid: Vec::new(),
+            angle: 0.0,
+            style: self.style,
+            seed: self.next_seed,
+            text: text::wrap(&taken, self.style.face, self.style.size, width),
+            bind: [None; 2],
+            pins: Vec::new(),
+            picture: None,
+        };
+        element.fit();
+        let half = (element.to - element.from) / 2.0;
+        (element.from, element.to) = (element.from - half, element.to - half);
+        self.add(vec![element]);
+        if cut {
+            self.files.note = format!("Pasted the first {MOST_PASTED} characters");
+        }
+    }
+
+    fn place(&self) -> Place {
         let centre = Point::new(self.canvas_size.width / 2.0, self.canvas_size.height / 2.0);
-        let place = Place { middle: self.view.affine().inverse() * centre, area: self.canvas_size / self.view.zoom, zoom: self.view.zoom };
+        Place { middle: self.view.affine().inverse() * centre, area: self.canvas_size / self.view.zoom, zoom: self.view.zoom }
+    }
+
+    /// Run `work` on its own thread and add what it gives to the drawing shown now.
+    fn arrive(&mut self, ctx: &egui::Context, work: impl FnOnce(Place) -> Read + Send + 'static) {
+        let place = self.place();
         let (sent, from) = mpsc::channel();
         let ctx = ctx.clone();
         let work = move || {
             // nobody is listening if the app has closed
-            let _ = sent.send(read(&paths, place));
+            let _ = sent.send(work(place));
             ctx.request_repaint();
         };
         match std::thread::Builder::new().name(picture::THREAD.into()).spawn(work) {

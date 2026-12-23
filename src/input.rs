@@ -340,6 +340,15 @@ impl App {
         if ctx.text_edit_focused() {
             return None;
         }
+        // Ctrl+V comes as what was on the clipboard, not as a key
+        let pasted: Vec<egui::Event> = ctx.input(|i| i.events.iter().filter(|e| matches!(e, egui::Event::Paste(_) | egui::Event::PasteImage(_))).cloned().collect());
+        for event in pasted {
+            match event {
+                egui::Event::Paste(text) => self.paste_text(&text),
+                egui::Event::PasteImage(image) => self.paste_picture(ctx, image),
+                _ => {}
+            }
+        }
         ctx.input(|i| {
             let ctrl = i.modifiers.command;
             let shift = i.modifiers.shift;

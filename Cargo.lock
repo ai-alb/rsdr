@@ -2494,6 +2494,7 @@ dependencies = [
 name = "rsdraw"
 version = "0.41.0"
 dependencies = [
+ "clipboard-win",
  "eframe",
  "image",
  "parley",
