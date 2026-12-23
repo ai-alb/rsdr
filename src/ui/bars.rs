@@ -121,6 +121,8 @@ impl App {
         if shows(TOP | RIGHT) {
             let at = card(ctx, "tabs", Align2::RIGHT_TOP, vec2(-GAP, tabs_top), dark, 4.0, |ui| {
                 ui.set_max_width(tabs_width);
+                // rows as high as the buttons, so tabs and buttons share one middle line
+                ui.spacing_mut().interact_size.y = BAR;
                 ui.horizontal(|ui| self.tab_strip(ui));
             });
             placed.push((TOP | RIGHT, at));
@@ -278,7 +280,7 @@ impl App {
     /// Messages that must not hide: a failed save, the outcome of an action, a running benchmark.
     fn status_card(&mut self, ctx: &egui::Context, running: bool) {
         let failed = self.files.failure();
-        if !running && failed.is_none() && self.files.note.is_empty() && self.note.is_empty() {
+        if !running && failed.is_none() && self.files.note.is_empty() && self.note.is_empty() && self.tabs.deleted.is_none() {
             return;
         }
         // above the zoom card in a narrow window
@@ -294,6 +296,17 @@ impl App {
             }
             if let Some(failed) = failed {
                 ui.colored_label(widgets::RED, failed);
+            }
+            if let Some(name) = self.tabs.deleted.as_ref().map(|(_, sheet)| sheet.name.clone()) {
+                ui.horizontal(|ui| {
+                    ui.label(format!("Deleted \u{201c}{name}\u{201d}"));
+                    if widgets::chip(ui, "Undo", 12.0, vec2(48.0, 24.0), false, true, "Put the drawing back").clicked() {
+                        self.undo_delete();
+                    }
+                    if widgets::close(ui, "Close this message").clicked() {
+                        self.tabs.deleted = None;
+                    }
+                });
             }
             for (note, id) in [(&mut self.files.note, "file-note"), (&mut self.note, "app-note")] {
                 if note.is_empty() {

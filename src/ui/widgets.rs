@@ -344,3 +344,77 @@ fn cross(ui: &egui::Ui, rect: Rect, resp: egui::Response, tip: &str) -> egui::Re
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, tip));
     resp.on_hover_text(tip)
 }
+
+/// One tab: the name and its cross in one box. The cross turns red under the pointer.
+/// Returns whether the name or the cross was clicked, and where the tab is.
+pub fn tab(ui: &mut egui::Ui, name: &str, current: bool, closable: bool) -> (bool, bool, Rect) {
+    let p = paint_of(ui);
+    let ink = if current { p.chosen_ink } else { p.text };
+    let galley = ui.painter().layout_no_wrap(name.to_owned(), FontId::proportional(13.0), ink);
+    let right = if closable { 32.0 } else { 12.0 };
+    let (rect, resp) = ui.allocate_exact_size(vec2(12.0 + galley.size().x + right, BAR), Sense::click());
+    let at = Rect::from_center_size(pos2(rect.right() - 16.0, rect.center().y), Vec2::splat(20.0));
+    let cross = closable.then(|| ui.interact(at, resp.id.with("close"), Sense::click()));
+    let over_cross = cross.as_ref().is_some_and(|c| c.hovered());
+    if current {
+        ui.painter().rect_filled(rect, 8.0, p.chosen);
+    } else if resp.hovered() || over_cross {
+        ui.painter().rect_filled(rect, 8.0, p.hover);
+    }
+    ui.painter().galley(pos2(rect.left() + 12.0, rect.center().y - galley.size().y / 2.0), galley, ink);
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, current, name));
+    let mut close = false;
+    if let Some(cross) = cross {
+        if over_cross {
+            ui.painter().rect_filled(at, 6.0, RED);
+        }
+        icons::paint(ui.painter(), icons::square(at, 14.0), Icon::Close, if over_cross { Color32::WHITE } else { ink });
+        cross.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Close the tab"));
+        close = cross.on_hover_text("Close the tab; the drawing stays in All drawings").clicked();
+    }
+    (resp.on_hover_text("Show this drawing").clicked(), close, rect)
+}
+
+/// A line of a list: a name over the width given, highlighted when it is the current one.
+pub fn row(ui: &mut egui::Ui, name: &str, current: bool, width: f32, tip: &str) -> egui::Response {
+    let p = paint_of(ui);
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, BUTTON), Sense::click());
+    if current {
+        ui.painter().rect_filled(rect, 8.0, p.chosen);
+    } else if resp.hovered() {
+        ui.painter().rect_filled(rect, 8.0, p.hover);
+    }
+    let ink = if current { p.chosen_ink } else { p.text };
+    let at = rect.left_center() + vec2(10.0, 0.0);
+    ui.painter_at(rect).text(at, Align2::LEFT_CENTER, name, FontId::proportional(13.0), ink);
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, current, name));
+    resp.on_hover_text(tip)
+}
+
+/// A colour wheel: opens every colour. `custom`: the current colour, when it is none of the
+/// quick ones; it sits in the middle and the wheel is ringed.
+pub fn wheel(ui: &mut egui::Ui, custom: Option<Color32>, tip: &str) -> egui::Response {
+    const PARTS: u32 = 36;
+    let p = paint_of(ui);
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(SWATCH), Sense::click());
+    let (centre, radius) = (rect.center(), SWATCH / 2.0);
+    let mut mesh = egui::Mesh::default();
+    mesh.colored_vertex(centre, Color32::WHITE);
+    for i in 0..=PARTS {
+        let turn = i as f32 / PARTS as f32;
+        let colour = Color32::from(egui::ecolor::Hsva::new(turn, 0.85, 1.0, 1.0));
+        mesh.colored_vertex(centre + Vec2::angled(turn * std::f32::consts::TAU) * radius, colour);
+    }
+    for i in 1..=PARTS {
+        mesh.add_triangle(0, i, i + 1);
+    }
+    ui.painter().add(egui::Shape::mesh(mesh));
+    if let Some(colour) = custom {
+        ui.painter().circle(centre, 5.0, colour, Stroke::new(1.5, Color32::WHITE));
+        ui.painter().circle_stroke(centre, radius + 2.0, Stroke::new(2.0, p.accent));
+    } else if resp.hovered() {
+        ui.painter().circle_stroke(centre, radius + 1.5, Stroke::new(1.0, p.faint));
+    }
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, tip));
+    resp.on_hover_text(tip)
+}

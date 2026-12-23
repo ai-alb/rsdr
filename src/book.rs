@@ -125,6 +125,16 @@ impl Book {
         self.sheets.push(sheet);
     }
 
+    /// Put a deleted drawing back at its place in the list and show it.
+    pub fn restore(&mut self, place: usize, mut sheet: Sheet) {
+        if self.sheets.iter().any(|s| s.id == sheet.id) {
+            sheet.id = self.next_id();
+        }
+        let id = sheet.id;
+        self.sheets.insert(place.min(self.sheets.len()), sheet);
+        self.show(id);
+    }
+
     /// Put a drawing's tab away; the drawing stays. The last tab cannot be closed.
     pub fn close(&mut self, id: u64) {
         let Some(i) = self.place(id) else { return };

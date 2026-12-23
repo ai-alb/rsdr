@@ -25,8 +25,6 @@ pub(crate) enum Ask {
     Import,
     Export,
     Folder,
-    /// Delete the drawing with this number, once confirmed.
-    Delete(u64),
 }
 
 #[derive(Default)]
@@ -215,16 +213,8 @@ impl App {
             Ask::Import => self.import(window),
             Ask::Export => self.export(ctx, window),
             Ask::Folder => self.change_folder(ctx, window),
-            Ask::Delete(id) => self.confirm_delete(id),
         }
         ctx.request_repaint();
-    }
-
-    fn confirm_delete(&mut self, id: u64) {
-        let Some(sheet) = self.book.sheet(id) else { return };
-        if yes(format!("Delete \"{}\" for good? This cannot be undone.", sheet.name)) {
-            self.delete_drawing(id);
-        }
     }
 
     fn import(&mut self, window: &eframe::Frame) {

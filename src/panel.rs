@@ -92,11 +92,11 @@ fn colours(ui: &mut egui::Ui, title: &str, now: Rgb, quick: &[Rgb], all: &[Rgb],
             }
         }
         widgets::upright(ui, 20.0);
-        let current = if none {
-            widgets::swatch(ui, None, false, "Every colour")
-        } else {
-            square(ui, now, false, role, dark)
-        };
+        let custom = (!none && !quick.contains(&now)).then(|| {
+            let [r, g, b] = theme::shown(now, role, dark);
+            egui::Color32::from_rgb(r, g, b)
+        });
+        let current = widgets::wheel(ui, custom, "Every colour");
         widgets::popup(ui, &current, |ui| {
             ui.set_max_width(PICKER_WIDTH);
             ui.horizontal_wrapped(|ui| {
@@ -167,11 +167,11 @@ impl App {
 
     /// With nothing to style, the card holds the settings of the canvas.
     fn canvas_sections(&mut self, ui: &mut egui::Ui) {
-        if let Some(v) = words(ui, "Grid", self.grid, &[(true, "Show", "Show the grid (G)"), (false, "Hide", "Hide the grid (G)")]) {
-            self.grid = v;
+        if let Some(light) = widgets::pair(ui, "Theme", !self.dark, ["Light", "Dark"], ["Light interface and canvas", "Dark interface and canvas"]) {
+            self.set_dark(ui.ctx(), !light);
         }
-        if let Some(v) = words(ui, "Theme", self.dark, &[(true, "Dark", "Dark interface and canvas"), (false, "Light", "Light interface and canvas")]) {
-            self.set_dark(ui.ctx(), v);
+        if let Some(v) = widgets::pair(ui, "Grid", self.grid, ["Show", "Hide"], ["Show the grid (G)", "Hide the grid (G)"]) {
+            self.grid = v;
         }
     }
 
