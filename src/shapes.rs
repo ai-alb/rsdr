@@ -47,7 +47,7 @@ impl Element {
         for item in &mut items {
             item.path.apply_affine(Affine::translate(-origin));
         }
-        Self { bounds, origin, items, big, alpha: 1.0, picture: None, mirror: [false; 2] }
+        Self { bounds, origin, items, big, alpha: 1.0, picture: None }
     }
 
     /// A picture filling `rect`, then turned.
