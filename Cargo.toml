@@ -1,6 +1,6 @@
 [package]
 name = "rsdraw"
-version = "0.5.0"
+version = "0.11.0"
 edition = "2021"
 
 [dependencies]
@@ -12,7 +12,8 @@ vello = { version = "=0.12.1", default-features = false, features = ["wgpu"] } #
 rfd = { version = "0.18.0", default-features = false } # message box: no console in release
 
 # Local copies, one patch each: GPU buffers grow after an overflow (`vendor/vello/src/grow.rs`);
-# a frame whose `segments` buffer is too small is not drawn (`vendor/vello_shaders/shader/coarse.wgsl`).
+# in `vendor/vello_shaders/shader`, a frame whose `segments` buffer is too small is not drawn (`coarse.wgsl`)
+# and a tile overflow writes nothing past the buffer (`tile_alloc.wgsl`).
 [patch.crates-io]
 vello = { path = "vendor/vello" }
 vello_shaders = { path = "vendor/vello_shaders" }

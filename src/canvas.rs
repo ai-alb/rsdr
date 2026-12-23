@@ -34,8 +34,8 @@ pub struct Canvas {
     pieces: Vec<[Option<vello::Scene>; 2]>,
     /// Times of the last drawn frame (`interval` is left at 0).
     pub times: Sample,
-    /// Zoom and content that compute `vello` cannot draw even with grown buffers.
-    stuck: Option<(f64, Content)>,
+    /// View and content that compute `vello` cannot draw even with grown buffers.
+    stuck: Option<(Affine, Content)>,
     /// The last frame of `Kind::Grow` was drawn with `vello_gpu` for that reason.
     pub fallback: bool,
     /// Size of compute `vello`'s bump buffers, as last reported.
@@ -74,7 +74,7 @@ impl Canvas {
                 OverflowState::Stuck => {
                     stuck = true;
                     if let Some((_, drawn_view, drawn)) = self.last {
-                        self.stuck = Some((drawn_view.as_coeffs()[0], drawn));
+                        self.stuck = Some((drawn_view, drawn));
                         redraw = !wait;
                     }
                 }
@@ -83,7 +83,7 @@ impl Canvas {
         if !always && !redraw && self.last == Some((kind, view, content)) {
             return Some(id);
         }
-        self.fallback = kind == Kind::Grow && !wait && self.stuck == Some((view.as_coeffs()[0], content));
+        self.fallback = kind == Kind::Grow && !wait && self.stuck.is_some_and(|(at, what)| what == content && near(at, view, size));
         if clear && kind != Kind::Gpu {
             self.clear(rs);
         }
@@ -249,6 +249,13 @@ impl Canvas {
             .collect();
         Some(pixels)
     }
+}
+
+/// Same zoom and panned at most half a canvas: what is in view is much the same, so a view that
+/// could not be drawn is not tried again. Retrying on every pan step would freeze the picture.
+fn near(a: Affine, b: Affine, size: (u16, u16)) -> bool {
+    let (a, b) = (a.as_coeffs(), b.as_coeffs());
+    a[0] == b[0] && (a[4] - b[4]).abs() <= f64::from(size.0) / 2.0 && (a[5] - b[5]).abs() <= f64::from(size.1) / 2.0
 }
 
 fn millis(since: Instant) -> f32 {

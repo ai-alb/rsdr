@@ -95,6 +95,9 @@ fn main(
         if offset + count > config.tiles_size {
             offset = 0u;
             atomicOr(&bump.failed, STAGE_TILE_ALLOC);
+            // Patched in (not upstream): one workgroup can need more tiles than the whole buffer,
+            // so zeroing them from offset 0 would write past its end. Nothing reads them now.
+            sh_tile_count[WG_SIZE - 1u] = 0u;
         }
         sh_tile_offset = offset;
     }
