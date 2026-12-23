@@ -84,7 +84,7 @@ impl eframe::App for App {
                 });
                 ui.separator();
                 let run = egui::Button::new("Run benchmark");
-                if ui.add_enabled(!running, run).on_hover_text("Measure compute vello on a 4K canvas, many shapes and one huge path, copy the report (several minutes)").clicked() {
+                if ui.add_enabled(!running, run).on_hover_text("Redraw on a 4K canvas the cases compute vello used to leave blank, copy the report").clicked() {
                     match frame.wgpu_render_state() {
                         Some(rs) => {
                             self.bench = Some(Bench::new(gpu_line(rs)));
@@ -180,7 +180,9 @@ impl eframe::App for App {
                             // one more frame, so the status bar and canvas leave the benchmark
                             ui.ctx().request_repaint();
                         } else if bench.progress().0 != running_case {
-                            self.canvas.reset_growth();
+                            if !bench.keeps_buffers() {
+                                self.canvas.reset_growth();
+                            }
                             // keep the finished rows on disk, in case a heavier case ends the app
                             let saved = save(&bench.partial());
                             if saved.contains("failed") {

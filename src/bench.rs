@@ -5,13 +5,20 @@ use crate::shapes::{Content, Load};
 
 /// The canvas the benchmark draws, whatever the window size.
 pub const CANVAS: (u16, u16) = (3840, 2160);
-const GRID_COUNTS: [usize; 4] = [5_000, 10_000, 20_000, 50_000];
-/// 25 % is just above the size where shapes turn simple: the most full-detail shapes on screen.
-const GRID_ZOOMS: [f64; 3] = [0.1, 0.25, 1.1];
-/// Curve segments of the huge path.
-const HUGE_COUNTS: [usize; 5] = [10_000, 50_000, 100_000, 200_000, 500_000];
-/// At 800 % most of the path is off screen but still has to be processed.
-const HUGE_ZOOMS: [f64; 2] = [1.0, 8.0];
+/// The cases compute `vello` drew blank with its default buffers (v0.8 report). The last two
+/// are ordered so that the shrink check starts from the biggest buffers.
+const BLANKED: [(Load, usize, f64); 7] = [
+    (Load::Grid, 20_000, 0.25),
+    (Load::Grid, 50_000, 0.25),
+    (Load::Huge, 100_000, 8.0),
+    (Load::Huge, 200_000, 1.0),
+    (Load::Huge, 200_000, 8.0),
+    (Load::Huge, 500_000, 8.0),
+    (Load::Huge, 500_000, 1.0),
+];
+/// Then a small drawing that keeps those buffers, long enough for them to shrink.
+const SHRINK: (Load, usize, f64) = (Load::Grid, 100, 1.0);
+const SHRINK_SAMPLES: usize = 150;
 const WARMUP: usize = 5;
 const SAMPLES: usize = 30;
 /// Slow cases (frames longer than `SLOW_MS`) stop at this many samples.
@@ -19,9 +26,7 @@ const SLOW_SAMPLES: usize = 10;
 const SLOW_MS: f32 = 200.0;
 /// Red channel values above this are clearly empty.
 const BLANK: u8 = 230;
-const GRID_SCENES: usize = GRID_COUNTS.len() * GRID_ZOOMS.len();
-/// Each scene is drawn by both benchmarked renderers before the next one.
-const CASES: usize = (GRID_SCENES + HUGE_COUNTS.len() * HUGE_ZOOMS.len()) * Kind::BENCH.len();
+const CASES: usize = BLANKED.len() + 1;
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Kind {
@@ -37,8 +42,6 @@ pub enum Kind {
 
 impl Kind {
     pub const ALL: [Kind; 4] = [Kind::Gpu, Kind::Vello, Kind::Reuse, Kind::Grow];
-    /// Compute `vello` only: as it comes, and with growing buffers.
-    pub const BENCH: [Kind; 2] = [Kind::Reuse, Kind::Grow];
 
     pub fn name(self) -> &'static str {
         match self {
@@ -99,8 +102,9 @@ impl Bench {
             "{header}\ngrid = heavy shapes (count = shapes). path = one huge filled + outlined path (count = curve segments).\n\
              Median ms of {SAMPLES} frames ({SLOW_SAMPLES} if over {SLOW_MS:.0} ms). worst = longest frame interval.\n\
              ink = part of the canvas drawn on; 0.0% = blank.\n\
-             vello reuse: default buffers, no check. vello grow: grows = overflows answered with bigger buffers,\n\
+             vello grow: huge paths are cut to the view (time in scene). grows = overflows answered with bigger buffers,\n\
              MB = size of those buffers, failed = flag of the last frame (0x0 = fitted), stuck = cannot grow enough.\n\
+             Last row: {SHRINK_SAMPLES} frames of a small drawing without resetting the buffers; MB should fall.\n\
              renderer    load   count  zoom  |  shown |   cull  scene  render    cpu    gpu | interval  worst |    ink grows    MB failed\n"
         );
         Self {
@@ -130,6 +134,11 @@ impl Bench {
         format!("{}running: {} {} {} {:.0}%\n", self.report, kind.name(), load_name(content.load), content.count, zoom * 100.0)
     }
 
+    /// Whether the case about to run starts from the buffers the last one left behind.
+    pub fn keeps_buffers(&self) -> bool {
+        self.case == BLANKED.len()
+    }
+
     /// True on the last warm-up frame of a case, where the picture is checked: by then the
     /// buffers have had time to grow.
     pub fn wants_pixels(&self) -> bool {
@@ -151,7 +160,8 @@ impl Bench {
         }
         self.samples.push(sample);
         let slow = self.samples.len() >= SLOW_SAMPLES && sample.interval > SLOW_MS;
-        if self.samples.len() < SAMPLES && !slow {
+        let wanted = if self.keeps_buffers() { SHRINK_SAMPLES } else { SAMPLES };
+        if self.samples.len() < wanted && !slow {
             return None;
         }
         let (kind, content, zoom) = self.case();
@@ -195,15 +205,8 @@ impl Bench {
 }
 
 fn case_at(case: usize) -> (Kind, Content, f64) {
-    let kind = Kind::BENCH[case % Kind::BENCH.len()];
-    let scene = case / Kind::BENCH.len();
-    let (load, count, zoom) = if scene < GRID_SCENES {
-        (Load::Grid, GRID_COUNTS[scene / GRID_ZOOMS.len()], GRID_ZOOMS[scene % GRID_ZOOMS.len()])
-    } else {
-        let huge = scene - GRID_SCENES;
-        (Load::Huge, HUGE_COUNTS[huge / HUGE_ZOOMS.len()], HUGE_ZOOMS[huge % HUGE_ZOOMS.len()])
-    };
-    (kind, Content { load, count, heavy: true }, zoom)
+    let (load, count, zoom) = BLANKED.get(case).copied().unwrap_or(SHRINK);
+    (Kind::Grow, Content { load, count, heavy: true }, zoom)
 }
 
 fn load_name(load: Load) -> &'static str {

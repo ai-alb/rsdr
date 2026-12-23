@@ -177,7 +177,15 @@ impl Canvas {
         let shown = visible(&self.elements, view, t.size.0.into(), t.size.1.into());
         let culled = Instant::now();
         let simple = is_simple(view);
+        let area = view.inverse().transform_rect_bbox(Rect::new(0.0, 0.0, t.size.0.into(), t.size.1.into()));
         for &i in &shown {
+            // a huge element reaching past the view is cut down and encoded anew for this view
+            if kind == Kind::Grow {
+                if let Some(cut) = self.elements[i].clipped(area) {
+                    encode(&mut self.frame, view, &cut);
+                    continue;
+                }
+            }
             let items = self.elements[i].items(simple);
             if kind != Kind::Vello {
                 let piece = self.pieces[i][usize::from(simple)].get_or_insert_with(|| {

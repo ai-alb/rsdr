@@ -1,5 +1,6 @@
 //! Patched in (not upstream): when a frame overflows Vello's fixed GPU buffers, make them bigger
-//! for the next draw. The counters are read back later, so no frame waits for the GPU.
+//! for the next draw, and smaller again after a long stretch that does not need them. The counters
+//! are read back later, so no frame waits for the GPU.
 
 use std::collections::VecDeque;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
@@ -19,6 +20,8 @@ const MAX_ELEMENTS: u32 = 1 << 23;
 const PTCL_PER_TILE: u32 = 64;
 /// Frames whose counters may be on their way back at once.
 const MAX_PENDING: usize = 4;
+/// A grown buffer shrinks after this many frames in a row that used under 2/5 of it.
+const QUIET_FRAMES: u32 = 120;
 
 /// The bump buffers: lines, bin data, tiles, segment counts, segments, blend, ptcl.
 const COUNT: usize = 7;
@@ -102,12 +105,14 @@ struct Pending {
 pub(crate) struct Growth {
     floor: [u32; COUNT],
     pending: VecDeque<Pending>,
+    /// Frames in a row that left a grown buffer mostly unused, and the most one of them needed.
+    quiet: [u32; COUNT],
+    peak: [u32; COUNT],
 }
 
-/// Raise `floor` for every buffer the counters show was too small.
-/// The counters are checked one by one: `segments` has no failure bit in the shaders.
-fn judge(floor: &mut [u32; COUNT], used: &Used, bump: &BumpAllocators, limit: u64) -> OverflowState {
-    let need = [
+/// The elements each buffer had to hold for a frame.
+fn needs(used: &Used, bump: &BumpAllocators) -> [u32; COUNT] {
+    [
         bump.lines,
         used.bin_data_start.saturating_add(bump.binning),
         bump.tile,
@@ -115,7 +120,36 @@ fn judge(floor: &mut [u32; COUNT], used: &Used, bump: &BumpAllocators, limit: u6
         bump.segments,
         bump.blend,
         used.ptcl_static.saturating_add(bump.ptcl),
-    ];
+    ]
+}
+
+impl Growth {
+    /// Lower a grown floor once it has been far too big for a long stretch of frames.
+    /// Only for frames that fitted: after an overflow the later counters read low.
+    fn shrink(&mut self, need: [u32; COUNT]) {
+        for i in 0..COUNT {
+            if u64::from(need[i]) * 5 >= u64::from(self.floor[i]) * 2 {
+                self.quiet[i] = 0;
+                self.peak[i] = 0;
+                continue;
+            }
+            self.quiet[i] += 1;
+            self.peak[i] = self.peak[i].max(need[i]);
+            if self.quiet[i] >= QUIET_FRAMES {
+                // below the default size a floor has no effect
+                let want = self.peak[i].saturating_add(self.peak[i] / 2).next_power_of_two();
+                self.floor[i] = self.floor[i].min(want);
+                self.quiet[i] = 0;
+                self.peak[i] = 0;
+            }
+        }
+    }
+}
+
+/// Raise `floor` for every buffer the counters show was too small.
+/// The counters are checked one by one: `segments` has no failure bit in the shaders.
+fn judge(floor: &mut [u32; COUNT], used: &Used, bump: &BumpAllocators, limit: u64) -> OverflowState {
+    let need = needs(used, bump);
     let mut over = false;
     for i in 0..COUNT {
         if need[i] <= used.len[i] {
@@ -223,7 +257,13 @@ impl Renderer {
             self.growth.pending.pop_front();
             // no counters = cannot tell, so give up on this renderer for the frame
             let (mut state, failed) = match bump {
-                Some(bump) => (judge(&mut self.growth.floor, &used, &bump, limit), bump.failed),
+                Some(bump) => {
+                    let state = judge(&mut self.growth.floor, &used, &bump, limit);
+                    if state == OverflowState::Fit {
+                        self.growth.shrink(needs(&used, &bump));
+                    }
+                    (state, bump.failed)
+                }
                 None => (OverflowState::Stuck, u32::MAX),
             };
             // an earlier frame that grew still needs the redraw, even if a later one fitted

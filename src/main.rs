@@ -3,6 +3,7 @@
 mod app;
 mod bench;
 mod canvas;
+mod clip;
 mod shapes;
 
 use eframe::egui;

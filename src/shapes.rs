@@ -6,12 +6,16 @@
 
 use vello_common::kurbo::{Affine, BezPath, Ellipse, Point, Rect, Shape, Vec2};
 
+use crate::clip;
+
 pub type Rgb = [u8; 3];
 
 const FILL: Rgb = [165, 216, 255];
 const HATCH: Rgb = [74, 158, 237];
 const LINE: Rgb = [30, 30, 30];
 const GAP: f64 = 8.0;
+/// An element reaching this little past the view is not worth cutting.
+const SLACK: f64 = 16.0;
 const WIDTH: f64 = 70.0;
 const HEIGHT: f64 = 50.0;
 /// A shape narrower than this many pixels is drawn in its simple form.
@@ -35,6 +39,8 @@ pub struct Element {
     full: Vec<Item>,
     /// Flat fill and plain outline. Empty if `full` is already that.
     simple: Vec<Item>,
+    /// So many segments that the part off screen is worth cutting away.
+    big: bool,
 }
 
 impl Element {
@@ -44,6 +50,24 @@ impl Element {
         } else {
             &self.full
         }
+    }
+
+    /// The items cut down to `area` (drawing coordinates). `None`: use `items` as they are,
+    /// because the element is small or wholly inside.
+    pub fn clipped(&self, area: Rect) -> Option<Vec<Item>> {
+        let b = self.bounds;
+        let inside = b.x0 >= area.x0 - SLACK && b.y0 >= area.y0 - SLACK && b.x1 <= area.x1 + SLACK && b.y1 <= area.y1 + SLACK;
+        if !self.big || inside {
+            return None;
+        }
+        let cut = |item: &Item| {
+            let path = match item.paint {
+                Paint::Fill => clip::fill(&item.path, area),
+                Paint::Stroke(width) => clip::stroke(&item.path, area.inflate(width * 2.0, width * 2.0)),
+            };
+            Item { path, paint: item.paint, color: item.color }
+        };
+        Some(self.full.iter().map(cut).collect())
     }
 }
 
@@ -93,7 +117,7 @@ fn huge(segments: usize) -> Element {
         Item { path: path.clone(), paint: Paint::Fill, color: HATCH },
         Item { path, paint: Paint::Stroke(1.0), color: LINE },
     ];
-    Element { bounds, full, simple: Vec::new() }
+    Element { bounds, full, simple: Vec::new(), big: true }
 }
 
 fn grid(count: usize, heavy: bool) -> Vec<Element> {
@@ -111,7 +135,7 @@ fn grid(count: usize, heavy: bool) -> Vec<Element> {
             ];
             let (full, simple) = if heavy { (rough(r, round, i), plain) } else { (plain, Vec::new()) };
             let bounds = full.iter().fold(r, |all, item| all.union(item.path.bounding_box())).inflate(2.0, 2.0);
-            Element { bounds, full, simple }
+            Element { bounds, full, simple, big: false }
         })
         .collect()
 }
