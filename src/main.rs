@@ -7,6 +7,7 @@ mod book;
 mod canvas;
 mod clip;
 mod doc;
+mod eraser;
 mod files;
 mod format;
 mod geom;

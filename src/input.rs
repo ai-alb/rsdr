@@ -8,14 +8,15 @@ use vello_common::kurbo::{Point, Vec2};
 use crate::app::{App, Command};
 use crate::arrange::{self, Order};
 use crate::doc::{Document, Prop, Shape};
+use crate::eraser::Eraser;
 use crate::files::Ask;
 use crate::select::{Handle, Selection};
 use crate::tools::{Draft, Tool};
 
 impl App {
-    /// A shape is being drawn or dragged, so no other edit may start.
+    /// A shape is being drawn, dragged or erased, so no other edit may start.
     pub(crate) fn busy(&self) -> bool {
-        self.draft.is_some() || self.selection.busy()
+        self.draft.is_some() || self.selection.busy() || self.erasing.is_some()
     }
 
     pub(crate) fn set_tool(&mut self, tool: Tool) {
@@ -26,8 +27,11 @@ impl App {
         self.tool = tool;
     }
 
-    /// End the drag on the selection, if any, as one undo step.
+    /// End the drag on the selection or with the eraser, if any, as one undo step.
     pub(crate) fn finish_gesture(&mut self) {
+        if let Some(eraser) = self.erasing.take() {
+            self.history.record(eraser.finish(), &self.drawing.elements);
+        }
         if let Some(before) = self.selection.release() {
             self.history.record(before, &self.drawing.elements);
         }
@@ -112,6 +116,10 @@ impl App {
     /// Esc: drop what is being drawn or dragged, else go to Select, else select nothing.
     fn escape(&mut self) {
         if self.draft.take().is_some() {
+        } else if let Some(eraser) = self.erasing.take() {
+            if eraser.cancel(&mut self.drawing) {
+                self.revision += 1;
+            }
         } else if self.selection.busy() {
             if self.selection.cancel(&mut self.drawing) {
                 self.revision += 1;
@@ -189,6 +197,27 @@ impl App {
             }
         }
 
+        // as above: a press counts even if the button is already up again
+        if self.tool == Tool::Erase && !space && pressed && resp.contains_pointer() && self.erasing.is_none() {
+            if let Some(p) = pressed_at.or(at) {
+                let (eraser, changed) = Eraser::start(&mut self.drawing, to_drawing(p), view.zoom);
+                self.erasing = Some(eraser);
+                if changed {
+                    self.revision += 1;
+                }
+            }
+        }
+        if let Some(eraser) = &mut self.erasing {
+            if let Some(p) = at {
+                if eraser.drag(&mut self.drawing, to_drawing(p), view.zoom) {
+                    self.revision += 1;
+                }
+            }
+            if !down {
+                self.finish_gesture();
+            }
+        }
+
         let hand = self.tool == Tool::Hand || space;
         let panning = resp.dragged_by(egui::PointerButton::Middle)
             || resp.dragged_by(egui::PointerButton::Secondary)
@@ -200,7 +229,7 @@ impl App {
         } else if resp.hovered() {
             let cursor = match self.tool {
                 _ if hand => egui::CursorIcon::Grab,
-                Tool::Draw(_) => egui::CursorIcon::Crosshair,
+                Tool::Draw(_) | Tool::Erase => egui::CursorIcon::Crosshair,
                 _ => at.map_or(egui::CursorIcon::Default, |p| self.select_cursor(to_drawing(p))),
             };
             ui.ctx().set_cursor_icon(cursor);
@@ -304,6 +333,7 @@ impl App {
                     (egui::Key::O, Some(egui::Key::Num4), Tool::Draw(Shape::Ellipse)),
                     (egui::Key::A, Some(egui::Key::Num5), Tool::Draw(Shape::Arrow)),
                     (egui::Key::L, Some(egui::Key::Num6), Tool::Draw(Shape::Line)),
+                    (egui::Key::E, Some(egui::Key::Num0), Tool::Erase),
                 ] {
                     if i.key_pressed(key) || number.is_some_and(|n| i.key_pressed(n)) {
                         self.set_tool(tool);

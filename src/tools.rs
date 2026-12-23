@@ -15,6 +15,8 @@ pub enum Tool {
     /// Drag to move the view.
     Hand,
     Select,
+    /// Drag to remove shapes.
+    Erase,
     Draw(Shape),
 }
 

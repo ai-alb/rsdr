@@ -8,6 +8,7 @@ use crate::bench::{Bench, CANVAS};
 use crate::book::Book;
 use crate::canvas::Canvas;
 use crate::doc::{self, Document, Shape, Style};
+use crate::eraser::Eraser;
 use crate::files::Files;
 use crate::history::History;
 use crate::overlay;
@@ -52,6 +53,8 @@ pub struct App {
     /// Used for new shapes.
     pub(crate) style: Style,
     pub(crate) draft: Option<Draft>,
+    /// The eraser drag under way.
+    pub(crate) erasing: Option<Eraser>,
     /// The draft as it is shown; replaced only when the draft changes.
     pub(crate) shown_draft: Option<Arc<doc::Element>>,
     pub(crate) next_seed: u64,
@@ -82,6 +85,7 @@ impl App {
             history: History::default(),
             style: Style::default(),
             draft: None,
+            erasing: None,
             shown_draft: None,
             next_seed: 1,
             bench: None,
@@ -117,6 +121,7 @@ impl eframe::App for App {
                         (Tool::Draw(Shape::Ellipse), "Ellipse", "Drag to draw, Shift for a circle (O or 4)"),
                         (Tool::Draw(Shape::Arrow), "Arrow", "Drag to draw, Shift for 15 degree steps (A or 5)"),
                         (Tool::Draw(Shape::Line), "Line", "Drag to draw, Shift for 15 degree steps (L or 6)"),
+                        (Tool::Erase, "Eraser", "Drag over shapes to remove them (E or 0)"),
                     ] {
                         if ui.selectable_label(self.tool == tool, name).on_hover_text(tip).clicked() {
                             self.set_tool(tool);
