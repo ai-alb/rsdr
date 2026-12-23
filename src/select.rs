@@ -1,0 +1,441 @@
+//! The selection and what a drag does to it: move, resize, turn, move a line's end, marquee.
+//! All points are drawing coordinates; `zoom` turns screen distances into drawing distances.
+//! No `egui` here, so it can be tested on its own.
+
+use std::collections::{BTreeSet, HashMap};
+use std::f64::consts::{PI, TAU};
+use std::sync::Arc;
+
+use vello_common::kurbo::{Affine, Point, Rect, Vec2};
+
+use crate::doc::{Document, Element, Shape};
+use crate::geom;
+use crate::history::Snapshot;
+use crate::tools;
+
+/// All in screen points: space between the shapes and the frame, height of the turn handle above
+/// it, how close counts as on a handle or a shape, and movement that is still a click.
+const PAD: f64 = 7.0;
+const TURN_GAP: f64 = 26.0;
+const HANDLE_REACH: f64 = 10.0;
+const HIT_REACH: f64 = 6.0;
+const CLICK: f64 = 3.0;
+/// Shift turns in steps of this angle.
+const ANGLE_STEP: f64 = PI / 12.0;
+/// A resize never shrinks a selection to less than this part of its size.
+const MIN_SCALE: f64 = 0.02;
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Handle {
+    Turn,
+    /// Top left, top right, bottom right, bottom left.
+    Corner(usize),
+    /// First or second end of a single line or arrow.
+    End(usize),
+}
+
+/// The frame around the selection: an upright box, turned by `angle` about its centre.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Frame {
+    pub rect: Rect,
+    pub angle: f64,
+}
+
+impl Frame {
+    fn turn(self) -> Affine {
+        Affine::rotate_about(self.angle, self.rect.center())
+    }
+
+    /// The corners as drawn, `pad` drawing units outside the frame.
+    pub fn corners(self, pad: f64) -> [Point; 4] {
+        geom::corners(self.rect.inflate(pad, pad)).map(|p| self.turn() * p)
+    }
+}
+
+enum Action {
+    /// `click`: select only this one if the pointer is released without having moved.
+    Move { click: Option<u64>, moved: bool },
+    Resize { corner: usize, frame: Frame },
+    Turn { centre: Point, from: f64 },
+    End(usize),
+    Marquee { base: BTreeSet<u64> },
+}
+
+struct Gesture {
+    action: Action,
+    start: Point,
+    at: Point,
+    /// The selected elements as they were when the button went down.
+    original: Vec<Arc<Element>>,
+    /// The whole drawing then, for undo and cancel.
+    before: Snapshot,
+}
+
+#[derive(Default)]
+pub struct Selection {
+    ids: BTreeSet<u64>,
+    gesture: Option<Gesture>,
+}
+
+impl Selection {
+    pub fn len(&self) -> usize {
+        self.ids.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.ids.is_empty()
+    }
+
+    /// Whether the mouse button is held on the canvas with the Select tool.
+    pub fn busy(&self) -> bool {
+        self.gesture.is_some()
+    }
+
+    pub fn clear(&mut self) {
+        self.ids.clear();
+    }
+
+    pub fn only(&mut self, id: u64) {
+        self.ids = BTreeSet::from([id]);
+    }
+
+    pub fn all(&mut self, drawing: &Document) {
+        self.ids = drawing.elements.iter().map(|e| e.id).collect();
+    }
+
+    /// Forget elements that are gone (after undo or redo).
+    pub fn prune(&mut self, drawing: &Document) {
+        let alive: BTreeSet<u64> = drawing.elements.iter().map(|e| e.id).collect();
+        self.ids.retain(|id| alive.contains(id));
+    }
+
+    /// The selected elements, in drawing order.
+    pub fn elements<'a>(&'a self, drawing: &'a Document) -> impl Iterator<Item = &'a Arc<Element>> {
+        drawing.elements.iter().filter(|e| self.ids.contains(&e.id))
+    }
+
+    /// The box of a marquee being dragged.
+    pub fn marquee(&self) -> Option<Rect> {
+        let g = self.gesture.as_ref()?;
+        matches!(g.action, Action::Marquee { .. }).then(|| Rect::from_points(g.start, g.at))
+    }
+
+    /// The single selected line or arrow, which has end handles instead of a frame.
+    fn single_line<'a>(&'a self, drawing: &'a Document) -> Option<&'a Arc<Element>> {
+        (self.ids.len() == 1).then(|| self.elements(drawing).next()).flatten().filter(|e| e.shape.is_line())
+    }
+
+    /// The frame to draw. A single box shape has a frame that turns with it.
+    pub fn frame(&self, drawing: &Document) -> Option<Frame> {
+        if self.single_line(drawing).is_some() {
+            return None;
+        }
+        if self.ids.len() == 1 {
+            let e = self.elements(drawing).next()?;
+            let half = e.style.width / 2.0;
+            return Some(Frame { rect: e.rect().inflate(half, half), angle: e.angle });
+        }
+        let rect = self.elements(drawing).map(|e| geom::bounds(e).inflate(e.style.width / 2.0, e.style.width / 2.0)).reduce(|a, b| a.union(b))?;
+        Some(Frame { rect, angle: 0.0 })
+    }
+
+    /// Where the handles are.
+    pub fn handles(&self, drawing: &Document, zoom: f64) -> Vec<(Handle, Point)> {
+        if let Some(line) = self.single_line(drawing) {
+            return vec![(Handle::End(0), line.from), (Handle::End(1), line.to)];
+        }
+        let Some(frame) = self.frame(drawing) else { return Vec::new() };
+        let pad = PAD / zoom;
+        let r = frame.rect;
+        let turn = frame.turn() * Point::new(r.center().x, r.y0 - pad - TURN_GAP / zoom);
+        let mut handles = vec![(Handle::Turn, turn)];
+        handles.extend(frame.corners(pad).into_iter().enumerate().map(|(i, p)| (Handle::Corner(i), p)));
+        handles
+    }
+
+    pub fn handle_at(&self, drawing: &Document, at: Point, zoom: f64) -> Option<Handle> {
+        self.handles(drawing, zoom).into_iter().find(|(_, p)| (at - *p).hypot() * zoom <= HANDLE_REACH).map(|(h, _)| h)
+    }
+
+    /// Whether a press at `at` would pick up a shape.
+    pub fn over_shape(drawing: &Document, at: Point, zoom: f64) -> bool {
+        geom::pick(&drawing.elements, at, HIT_REACH / zoom).is_some()
+    }
+
+    /// The button went down at `at`.
+    pub fn press(&mut self, drawing: &Document, at: Point, shift: bool, zoom: f64) {
+        let action = if let Some(handle) = self.handle_at(drawing, at, zoom) {
+            match handle {
+                Handle::End(end) => Action::End(end),
+                Handle::Turn => {
+                    let centre = self.frame(drawing).map_or(at, |f| f.rect.center());
+                    Action::Turn { centre, from: (at - centre).atan2() }
+                }
+                Handle::Corner(corner) => match self.frame(drawing) {
+                    // the frame of the geometry itself, so the opposite corner stays exactly put
+                    Some(f) => Action::Resize { corner, frame: Frame { rect: self.tight(drawing).unwrap_or(f.rect), angle: f.angle } },
+                    None => return,
+                },
+            }
+        } else if let Some(id) = geom::pick(&drawing.elements, at, HIT_REACH / zoom) {
+            let mut click = None;
+            if shift {
+                if !self.ids.remove(&id) {
+                    self.ids.insert(id);
+                }
+            } else if !self.ids.contains(&id) {
+                self.only(id);
+            } else if self.ids.len() > 1 {
+                click = Some(id);
+            }
+            Action::Move { click, moved: false }
+        } else {
+            if !shift {
+                self.ids.clear();
+            }
+            Action::Marquee { base: self.ids.clone() }
+        };
+        let original = self.elements(drawing).cloned().collect();
+        self.gesture = Some(Gesture { action, start: at, at, original, before: drawing.elements.clone() });
+    }
+
+    /// The box around the selected geometry, without line widths; upright for a single shape.
+    fn tight(&self, drawing: &Document) -> Option<Rect> {
+        if self.ids.len() == 1 {
+            return self.elements(drawing).next().map(|e| e.rect());
+        }
+        geom::group(self.elements(drawing))
+    }
+
+    /// The pointer is at `at` with the button still down. `shift`: keep to an axis, keep
+    /// proportions or turn in steps. Returns whether the drawing changed.
+    pub fn drag(&mut self, drawing: &mut Document, at: Point, shift: bool, zoom: f64) -> bool {
+        let Some(g) = &mut self.gesture else { return false };
+        g.at = at;
+        let start = g.start;
+        match &mut g.action {
+            Action::Move { moved, .. } => {
+                if !*moved && (at - start).hypot() * zoom < CLICK {
+                    return false;
+                }
+                *moved = true;
+                let mut by = at - start;
+                if shift {
+                    if by.x.abs() > by.y.abs() {
+                        by.y = 0.0;
+                    } else {
+                        by.x = 0.0;
+                    }
+                }
+                change(drawing, &g.original, |e| moved_by(e, by))
+            }
+            Action::Resize { corner, frame } => {
+                let (corner, frame) = (*corner, *frame);
+                let back = frame.turn().inverse();
+                let corners = geom::corners(frame.rect);
+                let (from, anchor) = (corners[corner], corners[(corner + 2) % 4]);
+                let to = from + (back * at - back * start);
+                // a side without length cannot be scaled
+                let ratio = |to: f64, from: f64, anchor: f64| ((from - anchor).abs() > 1e-6).then(|| (to - anchor) / (from - anchor));
+                let (x, y) = (ratio(to.x, from.x, anchor.x), ratio(to.y, from.y, anchor.y));
+                // a turned shape in a group can only be scaled evenly
+                let even = shift || (g.original.len() > 1 && g.original.iter().any(|e| e.angle != 0.0));
+                let (mut sx, mut sy) = (x.unwrap_or(1.0), y.unwrap_or(1.0));
+                if even {
+                    let s = x.map_or(0.0, f64::abs).max(y.map_or(0.0, f64::abs));
+                    let s = if x.is_none() && y.is_none() { 1.0 } else { s };
+                    (sx, sy) = (s.copysign(sx), s.copysign(sy));
+                }
+                let at_least = |s: f64| if s.abs() < MIN_SCALE { MIN_SCALE.copysign(s) } else { s };
+                let scale = Scale { anchor, x: at_least(sx), y: at_least(sy) };
+                let single = g.original.len() == 1;
+                change(drawing, &g.original, |e| if single { resized(e, scale) } else { scaled(e, scale) })
+            }
+            Action::Turn { centre, from } => {
+                let centre = *centre;
+                let mut angle = (at - centre).atan2() - *from;
+                if shift {
+                    angle = (angle / ANGLE_STEP).round() * ANGLE_STEP;
+                }
+                change(drawing, &g.original, |e| turned(e, centre, angle))
+            }
+            Action::End(end) => {
+                let end = *end;
+                change(drawing, &g.original, |e| {
+                    let mut new = e.clone();
+                    let other = if end == 0 { e.to } else { e.from };
+                    let to = if shift { tools::constrained(Shape::Line, other, at) } else { at };
+                    if end == 0 {
+                        new.from = to;
+                    } else {
+                        new.to = to;
+                    }
+                    new
+                })
+            }
+            Action::Marquee { base } => {
+                let area = Rect::from_points(start, at);
+                let inside = |b: Rect| b.x0 >= area.x0 && b.y0 >= area.y0 && b.x1 <= area.x1 && b.y1 <= area.y1;
+                let mut ids = base.clone();
+                ids.extend(drawing.elements.iter().filter(|e| inside(geom::bounds(e))).map(|e| e.id));
+                self.ids = ids;
+                false
+            }
+        }
+    }
+
+    /// The button came up. Returns the drawing as it was before, for undo.
+    pub fn release(&mut self) -> Option<Snapshot> {
+        let g = self.gesture.take()?;
+        if let Action::Move { click: Some(id), moved: false } = g.action {
+            self.only(id);
+        }
+        Some(g.before)
+    }
+
+    /// Undo what the gesture in progress has done. Returns whether the drawing changed.
+    pub fn cancel(&mut self, drawing: &mut Document) -> bool {
+        let Some(g) = self.gesture.take() else { return false };
+        let changed = !Arc::ptr_eq(&drawing.elements, &g.before);
+        drawing.elements = g.before;
+        changed
+    }
+
+    pub fn delete(&mut self, drawing: &mut Document) -> bool {
+        if self.ids.is_empty() {
+            return false;
+        }
+        Arc::make_mut(&mut drawing.elements).retain(|e| !self.ids.contains(&e.id));
+        self.ids.clear();
+        true
+    }
+
+    pub fn nudge(&self, drawing: &mut Document, by: Vec2) -> bool {
+        let chosen: Vec<_> = self.elements(drawing).cloned().collect();
+        change(drawing, &chosen, |e| moved_by(e, by))
+    }
+
+    /// Turn the selection by `angle` radians about its middle.
+    pub fn rotate(&self, drawing: &mut Document, angle: f64) -> bool {
+        let Some(centre) = geom::group(self.elements(drawing)).map(|r| r.center()) else { return false };
+        let chosen: Vec<_> = self.elements(drawing).cloned().collect();
+        change(drawing, &chosen, |e| turned(e, centre, angle))
+    }
+
+    /// Whether `make_circle` would change anything.
+    pub fn has_oval(&self, drawing: &Document) -> bool {
+        self.elements(drawing).any(|e| is_oval(e))
+    }
+
+    pub fn make_circle(&self, drawing: &mut Document) -> bool {
+        let chosen: Vec<_> = self.elements(drawing).filter(|e| is_oval(e)).cloned().collect();
+        change(drawing, &chosen, |e| {
+            let r = e.rect();
+            let half = (r.width() + r.height()) / 4.0;
+            let mut new = e.clone();
+            new.from = r.center() - Vec2::new(half, half);
+            new.to = r.center() + Vec2::new(half, half);
+            new
+        })
+    }
+}
+
+fn is_oval(e: &Element) -> bool {
+    e.shape == Shape::Ellipse && (e.rect().width() - e.rect().height()).abs() > 0.01
+}
+
+/// Replace each element of `original` in the drawing with `make` of it, so a drag never adds up
+/// rounding errors. Returns whether anything changed.
+fn change(drawing: &mut Document, original: &[Arc<Element>], make: impl Fn(&Element) -> Element) -> bool {
+    let original: HashMap<u64, &Arc<Element>> = original.iter().map(|e| (e.id, e)).collect();
+    let new: Vec<(usize, Element)> = drawing
+        .elements
+        .iter()
+        .enumerate()
+        .filter_map(|(i, now)| {
+            let new = make(original.get(&now.id)?);
+            (new != **now).then_some((i, new))
+        })
+        .collect();
+    if new.is_empty() {
+        return false;
+    }
+    let elements = Arc::make_mut(&mut drawing.elements);
+    for (i, element) in new {
+        elements[i] = Arc::new(element);
+    }
+    true
+}
+
+fn moved_by(e: &Element, by: Vec2) -> Element {
+    let mut new = e.clone();
+    new.from += by;
+    new.to += by;
+    new
+}
+
+fn turned(e: &Element, centre: Point, angle: f64) -> Element {
+    let turn = Affine::rotate_about(angle, centre);
+    let mut new = e.clone();
+    if e.shape.is_line() {
+        new.from = turn * e.from;
+        new.to = turn * e.to;
+    } else {
+        let middle = e.rect().center();
+        new = moved_by(e, turn * middle - middle);
+        let total = (e.angle + angle).rem_euclid(TAU);
+        // back to exactly upright after a full circle
+        new.angle = if total < 1e-9 || TAU - total < 1e-9 { 0.0 } else { total };
+    }
+    new
+}
+
+#[derive(Clone, Copy)]
+struct Scale {
+    anchor: Point,
+    x: f64,
+    y: f64,
+}
+
+impl Scale {
+    fn point(self, p: Point) -> Point {
+        Point::new(self.anchor.x + (p.x - self.anchor.x) * self.x, self.anchor.y + (p.y - self.anchor.y) * self.y)
+    }
+}
+
+/// One element on its own, scaled along its own sides.
+fn resized(e: &Element, scale: Scale) -> Element {
+    let mut new = e.clone();
+    new.from = scale.point(e.from);
+    new.to = scale.point(e.to);
+    if e.angle != 0.0 {
+        // the element turns about its own centre, which has moved: shift it so that the
+        // anchored corner stays where it was on screen
+        let middle = new.rect().center();
+        new = moved_by(&new, e.turn() * middle - middle);
+    }
+    new
+}
+
+/// One element of a group, scaled along the sides of the screen.
+fn scaled(e: &Element, scale: Scale) -> Element {
+    let mut new = e.clone();
+    if e.angle == 0.0 {
+        new.from = scale.point(e.from);
+        new.to = scale.point(e.to);
+    } else {
+        // `scale` is even here: size by it, and a mirrored shape turns the other way
+        let r = e.rect();
+        let middle = scale.point(r.center());
+        let half = Vec2::new(r.width() * scale.x.abs() / 2.0, r.height() * scale.y.abs() / 2.0);
+        new.from = middle - half;
+        new.to = middle + half;
+        if scale.x * scale.y < 0.0 {
+            new.angle = (TAU - e.angle).rem_euclid(TAU);
+        }
+    }
+    new
+}
+
+#[cfg(test)]
+mod tests;

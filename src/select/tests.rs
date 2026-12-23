@@ -1,0 +1,88 @@
+use super::*;
+use crate::doc::{Fill, Style};
+
+fn drawing(boxes: &[(Shape, [f64; 4], f64)]) -> Document {
+    let mut d = Document::default();
+    for (i, &(shape, [x0, y0, x1, y1], angle)) in boxes.iter().enumerate() {
+        let id = i as u64 + 1;
+        let style = Style { fill: Fill::Solid, ..Style::default() };
+        d.add(Element { id, shape, from: Point::new(x0, y0), to: Point::new(x1, y1), angle, style, seed: id });
+    }
+    d
+}
+
+fn drag(s: &mut Selection, d: &mut Document, from: (f64, f64), to: (f64, f64), shift: bool) -> bool {
+    s.press(d, from.into(), shift, 1.0);
+    let changed = s.drag(d, to.into(), shift, 1.0);
+    s.release();
+    changed
+}
+
+fn near(a: Point, b: Point) -> bool {
+    (a - b).hypot() < 1e-9
+}
+
+#[test]
+fn click_move_and_marquee() {
+    let mut d = drawing(&[(Shape::Rectangle, [0.0, 0.0, 100.0, 100.0], 0.0), (Shape::Ellipse, [300.0, 0.0, 400.0, 100.0], 0.0)]);
+    let mut s = Selection::default();
+    assert!(!drag(&mut s, &mut d, (50.0, 50.0), (51.0, 50.0), false));
+    assert_eq!(s.len(), 1);
+    assert!(drag(&mut s, &mut d, (50.0, 50.0), (60.0, 80.0), false));
+    assert_eq!(d.elements[0].from, Point::new(10.0, 30.0));
+    // a marquee takes only what is wholly inside
+    drag(&mut s, &mut d, (-50.0, -50.0), (350.0, 200.0), false);
+    assert_eq!(s.len(), 1);
+    drag(&mut s, &mut d, (-50.0, -50.0), (450.0, 200.0), false);
+    assert_eq!(s.len(), 2);
+    // a click on one of several selects just that one
+    drag(&mut s, &mut d, (60.0, 80.0), (60.0, 80.0), false);
+    assert_eq!(s.len(), 1);
+    drag(&mut s, &mut d, (-200.0, -200.0), (-200.0, -200.0), false);
+    assert!(s.is_empty());
+}
+
+#[test]
+fn a_corner_drag_keeps_the_opposite_corner() {
+    for angle in [0.0, 0.7] {
+        let mut d = drawing(&[(Shape::Rectangle, [0.0, 0.0, 100.0, 50.0], angle)]);
+        let mut s = Selection::default();
+        s.only(1);
+        let anchor = d.elements[0].turn() * Point::new(0.0, 0.0);
+        let (_, corner) = s.handles(&d, 1.0)[3];
+        assert!(drag(&mut s, &mut d, corner.into(), (corner + Vec2::new(40.0, 30.0)).into(), false), "{angle}");
+        let e = &d.elements[0];
+        assert!(near(e.turn() * e.rect().origin(), anchor), "{angle}");
+        assert_eq!(e.angle, angle);
+    }
+}
+
+#[test]
+fn turning_and_cancelling() {
+    let mut d = drawing(&[(Shape::Rectangle, [0.0, 0.0, 100.0, 50.0], 0.0), (Shape::Line, [200.0, 0.0, 300.0, 50.0], 0.0)]);
+    let mut s = Selection::default();
+    s.all(&d);
+    assert!(s.rotate(&mut d, PI));
+    assert!(near(d.elements[0].rect().center(), Point::new(250.0, 25.0)));
+    assert!(near(d.elements[1].from, Point::new(100.0, 50.0)));
+    assert!(s.rotate(&mut d, PI));
+    assert_eq!(d.elements[0].angle, 0.0);
+    let before = d.elements.clone();
+    s.press(&d, Point::new(50.0, 25.0), false, 1.0);
+    assert!(s.drag(&mut d, Point::new(90.0, 90.0), false, 1.0));
+    assert!(s.cancel(&mut d) && *before == *d.elements);
+}
+
+#[test]
+fn a_line_has_end_handles_and_ovals_become_circles() {
+    let mut d = drawing(&[(Shape::Line, [0.0, 0.0, 100.0, 0.0], 0.0), (Shape::Ellipse, [200.0, 0.0, 300.0, 50.0], 0.0)]);
+    let mut s = Selection::default();
+    s.only(1);
+    assert!(s.frame(&d).is_none());
+    assert!(drag(&mut s, &mut d, (100.0, 0.0), (100.0, 90.0), false));
+    assert_eq!(d.elements[0].to, Point::new(100.0, 90.0));
+    s.only(2);
+    assert!(s.has_oval(&d) && s.make_circle(&mut d));
+    assert_eq!(d.elements[1].rect(), Rect::new(212.5, -12.5, 287.5, 62.5));
+    assert!(s.delete(&mut d) && d.elements.len() == 1 && s.is_empty());
+}

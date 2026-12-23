@@ -14,6 +14,7 @@ const ANGLE_STEP: f64 = std::f64::consts::PI / 12.0;
 pub enum Tool {
     /// Drag to move the view.
     Hand,
+    Select,
     Draw(Shape),
 }
 
@@ -23,8 +24,9 @@ pub struct Draft {
 }
 
 impl Draft {
-    pub fn new(shape: Shape, style: Style, seed: u64, at: Point) -> Self {
-        Self { element: Element { shape, from: at, to: at, style, seed } }
+    /// `number` is new for every shape: it is its id and fixes its wobble.
+    pub fn new(shape: Shape, style: Style, number: u64, at: Point) -> Self {
+        Self { element: Element { id: number, shape, from: at, to: at, angle: 0.0, style, seed: number } }
     }
 
     /// Move the free end to `to`. `constrain` (Shift): square, circle, or a 15 degree step.
@@ -44,7 +46,7 @@ impl Draft {
     }
 }
 
-fn constrained(shape: Shape, from: Point, to: Point) -> Point {
+pub fn constrained(shape: Shape, from: Point, to: Point) -> Point {
     let d = to - from;
     if shape.is_line() {
         let angle = (d.atan2() / ANGLE_STEP).round() * ANGLE_STEP;

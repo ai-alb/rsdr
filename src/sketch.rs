@@ -43,6 +43,10 @@ pub fn element(e: &Element) -> shapes::Element {
     items.push(Item { path: outline, paint: Paint::Stroke(style.width), color: style.stroke });
     // a shape too small for any hachure line has an empty path, whose box would be at the origin
     items.retain(|i| !i.path.elements().is_empty());
+    if e.angle != 0.0 {
+        let turn = e.turn();
+        items.iter_mut().for_each(|i| i.path.apply_affine(turn));
+    }
     let margin = style.width + 2.0;
     let bounds = items.iter().map(|i| i.path.bounding_box()).reduce(|a, b| a.union(b)).unwrap_or_else(|| e.rect());
     shapes::Element::new(bounds.inflate(margin, margin), items, Vec::new(), false)
@@ -207,7 +211,7 @@ mod tests {
 
     fn made(shape: Shape, fill: Fill, look: Look) -> shapes::Element {
         let style = Style { fill, look, ..Style::default() };
-        element(&Element { shape, from: Point::new(500.0, 400.0), to: Point::new(700.0, 520.0), style, seed: 7 })
+        element(&Element { id: 7, shape, from: Point::new(500.0, 400.0), to: Point::new(700.0, 520.0), angle: 0.0, style, seed: 7 })
     }
 
     #[test]

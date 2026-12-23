@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use vello_common::kurbo::{Point, Rect};
+use vello_common::kurbo::{Affine, Point, Rect};
 
 use crate::shapes::Rgb;
 
@@ -69,10 +69,14 @@ impl Default for Style {
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Element {
+    /// Stays with the element through every change, so a selection survives undo.
+    pub id: u64,
     pub shape: Shape,
     /// Drawing coordinates. A box shape has these as opposite corners.
     pub from: Point,
     pub to: Point,
+    /// Clockwise turn of a box shape about its centre, in radians. Lines turn their points instead.
+    pub angle: f64,
     pub style: Style,
     /// Fixes the wobble, so a shape looks the same every time it is drawn.
     pub seed: u64,
@@ -81,6 +85,11 @@ pub struct Element {
 impl Element {
     pub fn rect(&self) -> Rect {
         Rect::from_points(self.from, self.to)
+    }
+
+    /// Takes a box shape from its upright form to where it is drawn.
+    pub fn turn(&self) -> Affine {
+        Affine::rotate_about(self.angle, self.rect().center())
     }
 }
 
