@@ -6,6 +6,8 @@ use std::io::Cursor;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
 
+mod avif;
+
 use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader};
 
@@ -42,7 +44,7 @@ impl std::fmt::Debug for Picture {
 
 /// Whether the first bytes of a file are those of a kind of picture that can be read.
 pub fn known(start: &[u8]) -> bool {
-    matches!(image::guess_format(start), Ok(ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::WebP | ImageFormat::Gif))
+    avif::is_avif(start) || matches!(image::guess_format(start), Ok(ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::WebP | ImageFormat::Gif))
 }
 
 /// A number for the bytes (FNV-1a), the same on every run, below 2^53 as other ids are.
@@ -71,13 +73,16 @@ impl Picture {
             return Err("the picture is over 500 MB".into());
         }
         if !known(&bytes) {
-            return Err("not a PNG, JPG, WebP or GIF picture".into());
+            return Err("not a PNG, JPG, WebP, GIF or AVIF picture".into());
         }
-        let (width, height) = {
+        let (w, h, turn) = if avif::is_avif(&bytes) {
+            avif::header(&bytes)?
+        } else {
             let (decoder, turn) = decoder(&bytes)?;
             let (w, h) = decoder.dimensions();
-            if sideways(turn) { (h, w) } else { (w, h) }
+            (w, h, turn)
         };
+        let (width, height) = if sideways(turn) { (h, w) } else { (w, h) };
         if width == 0 || height == 0 || u64::from(width) * u64::from(height) > MOST_PIXELS {
             return Err(format!("the picture is {width} x {height} pixels, which cannot be shown"));
         }
@@ -86,6 +91,9 @@ impl Picture {
 
     /// The kind of file the bytes are.
     pub fn kind(&self) -> &'static str {
+        if avif::is_avif(&self.bytes) {
+            return "AVIF";
+        }
         match image::guess_format(&self.bytes) {
             Ok(ImageFormat::Png) => "PNG",
             Ok(ImageFormat::Jpeg) => "JPG",
@@ -98,8 +106,13 @@ impl Picture {
     /// The pixels as drawn: turned as the file says, neither side over `side`, four bytes
     /// each. A GIF gives its first frame.
     pub fn pixels(&self, side: u32) -> Result<(u32, u32, Vec<u8>), String> {
-        let (decoder, turn) = decoder(&self.bytes)?;
-        let mut image = DynamicImage::from_decoder(decoder).map_err(|e| e.to_string())?;
+        let (mut image, turn) = if avif::is_avif(&self.bytes) {
+            let (_, _, turn) = avif::header(&self.bytes)?;
+            (avif::decode(&self.bytes)?, turn)
+        } else {
+            let (decoder, turn) = decoder(&self.bytes)?;
+            (DynamicImage::from_decoder(decoder).map_err(|e| e.to_string())?, turn)
+        };
         image.apply_orientation(turn);
         if image.width() > side || image.height() > side {
             image = image.thumbnail(side, side);

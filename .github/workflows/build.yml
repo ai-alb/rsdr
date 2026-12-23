@@ -24,6 +24,11 @@ jobs:
       - name: Toolchain
         shell: bash
         run: rustup update stable --no-self-update
+      - name: NASM (assembly of the AVIF decoder)
+        shell: bash
+        run: |
+          choco install nasm -y --no-progress
+          echo 'C:\Program Files\NASM' >> "$GITHUB_PATH"
       - name: Build
         shell: bash
         env:

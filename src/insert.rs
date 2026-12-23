@@ -18,7 +18,7 @@ use crate::picture::{self, Picture};
 use crate::text;
 
 /// File name endings offered in the picture dialog.
-pub const PICTURES: [&str; 5] = ["png", "jpg", "jpeg", "webp", "gif"];
+pub const PICTURES: [&str; 6] = ["png", "jpg", "jpeg", "webp", "gif", "avif"];
 /// A larger drawing file is not one of ours.
 const LARGEST_DRAWING: u64 = 1024 * 1024 * 1024;
 /// Room a picture leaves around it when it is made to fit the window.
@@ -78,7 +78,7 @@ fn read_picture(path: &Path) -> Result<Picture, String> {
     let mut bytes = Vec::new();
     (&mut file).take(64).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
     if !picture::known(&bytes) {
-        return Err("not a PNG, JPG, WebP or GIF picture".into());
+        return Err("not a PNG, JPG, WebP, GIF or AVIF picture".into());
     }
     let most = picture::MOST_BYTES as u64;
     file.take(most).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
