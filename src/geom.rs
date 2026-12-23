@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use vello_common::kurbo::{Point, Rect};
+use vello_common::kurbo::{ParamCurveNearest as _, Point, Rect};
 
 use crate::doc::{Element, Fill, Shape};
 
@@ -15,7 +15,7 @@ pub fn corners(r: Rect) -> [Point; 4] {
 
 /// The upright box around the element's geometry, turn included, line width not.
 pub fn bounds(e: &Element) -> Rect {
-    let r = e.rect();
+    let r = e.extent();
     if e.angle == 0.0 {
         return r;
     }
@@ -46,7 +46,10 @@ fn inside(p: Point, poly: &[Point; 4]) -> bool {
 pub fn hit(e: &Element, p: Point, tolerance: f64) -> bool {
     let reach = tolerance + e.style.width / 2.0;
     if e.shape.is_line() {
-        return to_segment(p, e.from, e.to) <= reach;
+        if e.mid.is_empty() {
+            return to_segment(p, e.from, e.to) <= reach;
+        }
+        return e.line_path().segments().any(|s| s.nearest(p, 0.01).distance_sq <= reach * reach);
     }
     let p = if e.angle == 0.0 { p } else { e.turn().inverse() * p };
     let r = e.rect();
@@ -77,7 +80,7 @@ mod tests {
 
     fn made(shape: Shape, fill: Fill, angle: f64) -> Element {
         let style = Style { fill, ..Style::default() };
-        Element { id: 1, shape, from: Point::ZERO, to: Point::new(100.0, 40.0), angle, style, seed: 1 }
+        Element { id: 1, shape, from: Point::ZERO, to: Point::new(100.0, 40.0), mid: Vec::new(), angle, style, seed: 1 }
     }
 
     #[test]

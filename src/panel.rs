@@ -97,6 +97,9 @@ impl App {
             if let Some(rect) = selected.iter().find(|e| e.shape == Shape::Rectangle) {
                 style.round = rect.style.round;
             }
+            if let Some(line) = selected.iter().find(|e| e.shape.is_line()) {
+                style.curved = line.style.curved;
+            }
             if let Some(arrow) = selected.iter().find(|e| e.shape == Shape::Arrow) {
                 (style.tail, style.head) = (arrow.style.tail, arrow.style.head);
             }
@@ -153,6 +156,11 @@ impl App {
         if let Some(v) = choices(ui, "Sloppiness", style.look, &looks) {
             self.set_prop(Prop::Look(v), None);
         }
+        if fits(Prop::Curve(false)) {
+            if let Some(v) = choices(ui, "Line shape", style.curved, &[(false, "Straight", "Straight pieces"), (true, "Curved", "A smooth curve through the points")]) {
+                self.set_prop(Prop::Curve(v), None);
+            }
+        }
         if fits(Prop::Head(Head::None)) {
             // the two lists have the same names, so each needs ids of its own
             if let Some(v) = ui.push_id("tail", |ui| choices(ui, "Start", style.tail, &HEADS)).inner {
@@ -187,6 +195,10 @@ impl App {
         let oval = self.selection.has_oval(&self.drawing);
         if ui.add_enabled(oval, egui::Button::new("Make circle")).on_hover_text("Make selected ellipses round").clicked() {
             self.edit(|s, d| s.make_circle(d));
+        }
+        let bent = self.selection.has_bends(&self.drawing);
+        if ui.add_enabled(bent, egui::Button::new("Straighten")).on_hover_text("Remove every bend (S)").clicked() {
+            self.edit(|s, d| s.straighten(d));
         }
         ui.label("Flip");
         ui.horizontal(|ui| {

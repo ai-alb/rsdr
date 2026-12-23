@@ -59,6 +59,24 @@ fn colour(text: &str) -> Option<[u8; 3]> {
     parts.try_into().ok()
 }
 
+/// The bends of a line as stored: `x,y;x,y`.
+fn bends_text(points: &[Point]) -> String {
+    points.iter().map(|p| format!("{},{}", p.x, p.y)).collect::<Vec<_>>().join(";")
+}
+
+/// `None`: damaged.
+fn bends(text: &str) -> Option<Vec<Point>> {
+    if text.is_empty() {
+        return Some(Vec::new());
+    }
+    text.split(';')
+        .map(|pair| {
+            let (x, y) = pair.split_once(',')?;
+            Some(Point::new(x.parse().ok()?, y.parse().ok()?))
+        })
+        .collect()
+}
+
 impl Store {
     /// Open the database in `folder`, making it if there is none, and read it.
     pub fn open(folder: &Path) -> Result<(Self, Book, Settings), String> {
@@ -79,7 +97,8 @@ impl Store {
                 angle REAL NOT NULL, stroke BLOB NOT NULL, fill_color BLOB NOT NULL, fill TEXT NOT NULL,
                 width REAL NOT NULL, look TEXT NOT NULL, seed INTEGER NOT NULL, round INTEGER NOT NULL DEFAULT 0,
                 dash TEXT NOT NULL DEFAULT 'solid', opacity INTEGER NOT NULL DEFAULT 100,
-                tail TEXT NOT NULL DEFAULT 'none', head TEXT NOT NULL DEFAULT 'arrow', PRIMARY KEY (drawing, place));
+                tail TEXT NOT NULL DEFAULT 'none', head TEXT NOT NULL DEFAULT 'arrow',
+                mid TEXT NOT NULL DEFAULT '', curved INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (drawing, place));
              CREATE TABLE IF NOT EXISTS setting (key TEXT PRIMARY KEY, value TEXT NOT NULL);
              ",
         )
@@ -95,7 +114,9 @@ impl Store {
         if layout == 1 || layout == 2 {
             db.execute_batch(
                 "ALTER TABLE element ADD COLUMN tail TEXT NOT NULL DEFAULT 'none';
-                 ALTER TABLE element ADD COLUMN head TEXT NOT NULL DEFAULT 'arrow';",
+                 ALTER TABLE element ADD COLUMN head TEXT NOT NULL DEFAULT 'arrow';
+                 ALTER TABLE element ADD COLUMN mid TEXT NOT NULL DEFAULT '';
+                 ALTER TABLE element ADD COLUMN curved INTEGER NOT NULL DEFAULT 0;",
             )
             .map_err(said)?;
         }
@@ -129,7 +150,7 @@ impl Store {
     fn elements(&self, drawing: u64) -> Result<Vec<Element>, String> {
         let mut query = self
             .db
-            .prepare("SELECT id, shape, x0, y0, x1, y1, angle, stroke, fill_color, fill, width, look, seed, round, dash, opacity, tail, head FROM element WHERE drawing = ?1 ORDER BY place")
+            .prepare("SELECT id, shape, x0, y0, x1, y1, angle, stroke, fill_color, fill, width, look, seed, round, dash, opacity, tail, head, mid, curved FROM element WHERE drawing = ?1 ORDER BY place")
             .map_err(said)?;
         let rows = query
             .query_map([drawing as i64], |r| {
@@ -145,9 +166,10 @@ impl Store {
                 let (angle, width): (f64, f64) = (r.get(6)?, r.get(10)?);
                 let names = format::shape_named(&shape).zip(format::fill_named(&fill)).zip(format::look_named(&look).zip(format::dash_named(&dash)));
                 let heads = format::head_named(&tail).zip(format::head_named(&head));
-                Ok(names.zip(heads).map(|(((shape, fill), (look, dash)), (tail, head))| {
-                    let style = Style { stroke, fill_color, fill, width, look, round, dash, opacity, tail, head };
-                    Element { id: id as u64, shape, from, to, angle, style, seed: seed as u64 }
+                let (mid, curved): (String, bool) = (r.get(18)?, r.get(19)?);
+                Ok(names.zip(heads).zip(bends(&mid)).map(|((((shape, fill), (look, dash)), (tail, head)), mid)| {
+                    let style = Style { stroke, fill_color, fill, width, look, round, dash, opacity, tail, head, curved };
+                    Element { id: id as u64, shape, from, to, mid, angle, style, seed: seed as u64 }
                 }))
             })
             .map_err(said)?;
@@ -175,6 +197,7 @@ impl Store {
                 opacity: map.get("opacity").and_then(|v| v.parse().ok()).filter(|o| (10..=100).contains(o)).unwrap_or(d.style.opacity),
                 tail: map.get("tail").and_then(|v| format::head_named(v)).unwrap_or(d.style.tail),
                 head: map.get("head").and_then(|v| format::head_named(v)).unwrap_or(d.style.head),
+                curved: flag("curved", d.style.curved),
             },
             keep_tool: flag("keep_tool", d.keep_tool),
         };
@@ -196,7 +219,7 @@ impl Store {
         change.execute("DELETE FROM drawing", [])?;
         {
             let mut add_sheet = change.prepare("INSERT INTO drawing VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")?;
-            let mut add = change.prepare("INSERT INTO element VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)")?;
+            let mut add = change.prepare("INSERT INTO element VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)")?;
             for (order, sheet) in book.sheets.iter().enumerate() {
                 let drawing = sheet.id as i64;
                 add_sheet.execute(params![order as i64, drawing, &*sheet.name, sheet.open, sheet.zoom, sheet.x, sheet.y])?;
@@ -226,6 +249,8 @@ impl Store {
                         e.style.opacity,
                         format::head_name(e.style.tail),
                         format::head_name(e.style.head),
+                        bends_text(&e.mid),
+                        e.style.curved,
                     ])?;
                 }
             }
@@ -245,6 +270,7 @@ impl Store {
                 ("opacity", s.style.opacity.to_string()),
                 ("tail", format::head_name(s.style.tail).to_string()),
                 ("head", format::head_name(s.style.head).to_string()),
+                ("curved", flag(s.style.curved)),
                 ("keep_tool", flag(s.keep_tool)),
             ] {
                 set.execute(params![key, value])?;
@@ -267,8 +293,8 @@ mod tests {
         let (mut store, mut book, settings) = Store::open(&folder).unwrap();
         assert!(book.sheets.len() == 1 && book.sheets[0].elements.is_empty() && settings == Settings::default());
         assert!(Store::open(&folder).err().is_some_and(|e| e.contains("another")));
-        let style = Style { fill: Fill::Solid, look: Look::Sketch, round: true, dash: Dash::Dashed, opacity: 60, tail: crate::doc::Head::Bar, head: crate::doc::Head::HollowDot, ..Style::default() };
-        let e = Element { id: 3, shape: Shape::Arrow, from: Point::new(1.5, -2.0), to: Point::new(30.0, 40.0), angle: 0.0, style, seed: 8 };
+        let style = Style { fill: Fill::Solid, look: Look::Sketch, round: true, dash: Dash::Dashed, opacity: 60, curved: true, tail: crate::doc::Head::Bar, head: crate::doc::Head::HollowDot, ..Style::default() };
+        let e = Element { id: 3, shape: Shape::Arrow, from: Point::new(1.5, -2.0), to: Point::new(30.0, 40.0), mid: vec![Point::new(5.5, -6.25), Point::new(0.1, 7.0)], angle: 0.0, style, seed: 8 };
         let new_shapes = Style { stroke: [9, 8, 7], fill: Fill::Hatch, look: Look::Rough, width: 2.0, ..style };
         let s = Settings { grid: true, dark: false, style: new_shapes, keep_tool: true };
         book.sheets[0].elements = Arc::new(vec![Arc::new(e.clone()), Arc::new(e.clone())]);

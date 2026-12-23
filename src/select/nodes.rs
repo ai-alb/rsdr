@@ -1,0 +1,59 @@
+//! The points of a line or arrow: moving, removing and straightening.
+//! No `egui` here, so it can be tested on its own.
+
+use vello_common::kurbo::{Point, Vec2};
+
+use super::{change, Handle, Selection};
+use crate::doc::{Document, Element, Shape};
+use crate::tools;
+
+impl Selection {
+    /// Remove the point under `at` from the single selected line. Returns whether one went.
+    pub fn remove_node(&self, drawing: &mut Document, at: Point, zoom: f64) -> bool {
+        let Some(Handle::Node(node)) = self.handle_at(drawing, at, zoom) else { return false };
+        let Some(line) = self.single_line(drawing).cloned() else { return false };
+        let mut points = line.points();
+        if points.len() <= 2 || node >= points.len() {
+            return false;
+        }
+        points.remove(node);
+        change(drawing, &[line], |e| with_points(e, &points))
+    }
+
+    /// Whether `straighten` would change anything.
+    pub fn has_bends(&self, drawing: &Document) -> bool {
+        self.elements(drawing).any(|e| !e.mid.is_empty())
+    }
+
+    /// Back to plain two-point lines: the ends stay, every bend goes.
+    pub fn straighten(&self, drawing: &mut Document) -> bool {
+        let chosen: Vec<_> = self.elements(drawing).filter(|e| !e.mid.is_empty()).cloned().collect();
+        change(drawing, &chosen, |e| {
+            let mut new = e.clone();
+            new.mid.clear();
+            new
+        })
+    }
+}
+
+/// `e` with these points, of which there are at least two.
+fn with_points(e: &Element, points: &[Point]) -> Element {
+    let mut new = e.clone();
+    if let [from, mid @ .., to] = points {
+        (new.from, new.to, new.mid) = (*from, *to, mid.to_vec());
+    }
+    new
+}
+
+/// Point `node` of a line moved by as far as the pointer has, so it does not jump to it.
+/// `steps`: keep to 15 degree steps from the point before it (after it, for the first).
+pub(super) fn node_moved(e: &Element, node: usize, by: Vec2, steps: bool) -> Element {
+    let mut points = e.points();
+    if node >= points.len() {
+        return e.clone();
+    }
+    let other = points[if node == 0 { 1 } else { node - 1 }];
+    let to = points[node] + by;
+    points[node] = if steps { tools::constrained(Shape::Line, other, to) } else { to };
+    with_points(e, &points)
+}

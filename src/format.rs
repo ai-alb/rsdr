@@ -14,6 +14,7 @@ const VERSION: u64 = 3;
 /// Coordinates further out than this are a damaged file.
 const FAR: f64 = 1e9;
 const WIDEST: f64 = 1000.0;
+const MOST_BENDS: usize = 10_000;
 /// Ids and seeds count up from the largest one read, so none may be near the end of the range.
 const MOST: u64 = 1 << 53;
 
@@ -90,7 +91,8 @@ pub fn head_named(name: &str) -> Option<Head> {
 /// Whether the numbers of an element from a file or the database can be drawn.
 pub fn sound(e: &Element) -> bool {
     let near = [e.from.x, e.from.y, e.to.x, e.to.y].iter().all(|v| v.is_finite() && v.abs() <= FAR);
-    near && e.id < MOST && e.seed < MOST && e.angle.is_finite() && e.style.width > 0.0 && e.style.width <= WIDEST && (1..=100).contains(&e.style.opacity)
+    let bends = e.mid.len() <= MOST_BENDS && e.mid.iter().all(|p| [p.x, p.y].iter().all(|v| v.is_finite() && v.abs() <= FAR));
+    near && bends && e.id < MOST && e.seed < MOST && e.angle.is_finite() && e.style.width > 0.0 && e.style.width <= WIDEST && (1..=100).contains(&e.style.opacity)
 }
 
 pub fn write(elements: &[Arc<Element>]) -> String {
@@ -101,6 +103,8 @@ pub fn write(elements: &[Arc<Element>]) -> String {
                 "type": shape_name(e.shape),
                 "x0": e.from.x, "y0": e.from.y, "x1": e.to.x, "y1": e.to.y,
                 "angle": e.angle,
+                "mid": e.mid.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>(),
+                "curved": e.style.curved,
                 "stroke": e.style.stroke,
                 "fillColor": e.style.fill_color,
                 "fill": fill_name(e.style.fill),
@@ -139,8 +143,15 @@ fn element(v: &Value) -> Option<Element> {
         opacity: v.get("opacity").map_or(Some(100), |o| o.as_u64().and_then(|o| u8::try_from(o).ok()))?,
         tail: head("tail", Head::None)?,
         head: head("head", Head::Open)?,
+        curved: v.get("curved").map_or(Some(false), Value::as_bool)?,
     };
+    let point = |p: &Value| match p.as_array()?.as_slice() {
+        [x, y] => Some(Point::new(x.as_f64()?, y.as_f64()?)),
+        _ => None,
+    };
+    let mid = v.get("mid").map_or(Some(Vec::new()), |m| m.as_array()?.iter().map(point).collect())?;
     let e = Element {
+        mid,
         id: 0,
         shape: shape_named(text("type")?)?,
         from: Point::new(number("x0")?, number("y0")?),
@@ -172,8 +183,8 @@ mod tests {
 
     #[test]
     fn a_file_reads_back_as_written() {
-        let style = Style { fill: Fill::Hatch, look: Look::Rough, round: true, dash: Dash::Dotted, opacity: 30, tail: Head::Dot, head: Head::Crow, ..Style::default() };
-        let e = Element { id: 0, shape: Shape::Diamond, from: Point::new(-3.5, 0.1), to: Point::new(100.0, 40.0), angle: 0.7, style, seed: 9 };
+        let style = Style { fill: Fill::Hatch, look: Look::Rough, round: true, dash: Dash::Dotted, opacity: 30, curved: true, tail: Head::Dot, head: Head::Crow, ..Style::default() };
+        let e = Element { id: 0, shape: Shape::Diamond, from: Point::new(-3.5, 0.1), to: Point::new(100.0, 40.0), mid: vec![Point::new(7.5, -2.0)], angle: 0.7, style, seed: 9 };
         let text = write(&[Arc::new(e.clone())]);
         assert_eq!(read(&text), Ok(vec![e]));
         assert!(read(&text.replace("diamond", "star")).is_err());

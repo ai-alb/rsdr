@@ -34,8 +34,7 @@ pub fn duplicate(selection: &mut Selection, drawing: &mut Document, next: &mut u
             let mut copy = Element::clone(e);
             copy.id = *next;
             *next += 1;
-            copy.from += OFFSET;
-            copy.to += OFFSET;
+            copy.map_points(|p| p + OFFSET);
             copy
         })
         .collect();
@@ -109,8 +108,7 @@ pub fn flip(selection: &Selection, drawing: &mut Document, across: bool) -> bool
     let mut changed = false;
     for slot in Arc::make_mut(&mut drawing.elements).iter_mut().filter(|e| ids.contains(&e.id)) {
         let mut new = Element::clone(slot);
-        new.from = mirror(new.from);
-        new.to = mirror(new.to);
+        new.map_points(mirror);
         // lines carry their turn in their points; a box turns the other way round
         new.angle = -new.angle;
         if new != **slot {
@@ -130,7 +128,7 @@ mod tests {
         let mut d = Document::default();
         for id in 1..=n {
             let from = Point::new(id as f64 * 100.0, 0.0);
-            d.add(Element { id, shape: Shape::Line, from, to: from + Vec2::new(40.0, 10.0), angle: 0.0, style: Style::default(), seed: id });
+            d.add(Element { id, shape: Shape::Line, from, to: from + Vec2::new(40.0, 10.0), mid: Vec::new(), angle: 0.0, style: Style::default(), seed: id });
         }
         d
     }

@@ -51,8 +51,11 @@ pub fn paint(painter: &egui::Painter, origin: Pos2, view: View, selection: &Sele
                 }
                 painter.circle(at, KNOB, Color32::WHITE, line);
             }
-            Handle::End(_) => {
+            Handle::Node(_) => {
                 painter.circle(at, KNOB, Color32::WHITE, line);
+            }
+            Handle::Mid(_) => {
+                painter.circle_filled(at, KNOB * 0.75, SEL.gamma_multiply(0.45));
             }
         }
     }

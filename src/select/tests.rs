@@ -6,7 +6,7 @@ fn drawing(boxes: &[(Shape, [f64; 4], f64)]) -> Document {
     for (i, &(shape, [x0, y0, x1, y1], angle)) in boxes.iter().enumerate() {
         let id = i as u64 + 1;
         let style = Style { fill: Fill::Solid, ..Style::default() };
-        d.add(Element { id, shape, from: Point::new(x0, y0), to: Point::new(x1, y1), angle, style, seed: id });
+        d.add(Element { id, shape, from: Point::new(x0, y0), to: Point::new(x1, y1), mid: Vec::new(), angle, style, seed: id });
     }
     d
 }
@@ -99,4 +99,28 @@ fn a_click_on_a_handle_changes_nothing() {
         }
     }
     assert_eq!(*before, *d.elements);
+}
+
+#[test]
+fn a_line_gains_bends_and_loses_them() {
+    let mut d = drawing(&[(Shape::Line, [0.0, 0.0, 100.0, 0.0], 0.0)]);
+    let mut s = Selection::default();
+    s.only(1);
+    // a click on the middle does nothing
+    assert!(!drag(&mut s, &mut d, (50.0, 0.0), (51.0, 0.0), false));
+    assert!(drag(&mut s, &mut d, (50.0, 0.0), (50.0, 40.0), false));
+    assert_eq!(d.elements[0].points(), [Point::new(0.0, 0.0), Point::new(50.0, 40.0), Point::new(100.0, 0.0)]);
+    assert!(geom::hit(&d.elements[0], Point::new(25.0, 20.0), 1.0));
+    assert_eq!(geom::bounds(&d.elements[0]), Rect::new(0.0, 0.0, 100.0, 40.0));
+    // the bend moves with the rest, and drags on its own
+    assert!(s.nudge(&mut d, Vec2::new(0.0, 10.0)));
+    assert_eq!(d.elements[0].mid, [Point::new(50.0, 50.0)]);
+    assert!(drag(&mut s, &mut d, (50.0, 50.0), (60.0, 70.0), false));
+    assert_eq!(d.elements[0].mid, [Point::new(60.0, 70.0)]);
+    assert!(!s.remove_node(&mut d, Point::new(30.0, 30.0), 1.0));
+    assert!(s.remove_node(&mut d, Point::new(60.0, 70.0), 1.0));
+    // the last two points stay
+    assert!(d.elements[0].mid.is_empty() && !s.remove_node(&mut d, Point::new(0.0, 10.0), 1.0));
+    assert!(drag(&mut s, &mut d, (50.0, 10.0), (50.0, 90.0), false));
+    assert!(s.has_bends(&d) && s.straighten(&mut d) && !s.straighten(&mut d));
 }

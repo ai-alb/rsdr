@@ -6,12 +6,11 @@ use std::collections::{BTreeSet, HashMap};
 use std::f64::consts::{PI, TAU};
 use std::sync::Arc;
 
-use vello_common::kurbo::{Affine, Point, Rect, Vec2};
+use vello_common::kurbo::{Affine, ParamCurve as _, Point, Rect, Vec2};
 
 use crate::doc::{Document, Element, Shape};
 use crate::geom;
 use crate::history::Snapshot;
-use crate::tools;
 
 /// All in screen points: space between the shapes and the frame, height of the turn handle above
 /// it, how close counts as on a handle or a shape, and movement that is still a click.
@@ -30,8 +29,10 @@ pub enum Handle {
     Turn,
     /// Top left, top right, bottom right, bottom left.
     Corner(usize),
-    /// First or second end of a single line or arrow.
-    End(usize),
+    /// A point of a single line or arrow: an end or a bend.
+    Node(usize),
+    /// The middle of its piece after point `.0`; dragged, it makes a new bend.
+    Mid(usize),
 }
 
 /// The frame around the selection: an upright box, turned by `angle` about its centre.
@@ -57,7 +58,9 @@ enum Action {
     Move { click: Option<u64> },
     Resize { corner: usize, frame: Frame },
     Turn { centre: Point, from: f64 },
-    End(usize),
+    Node(usize),
+    /// Not a bend yet: it becomes one when the pointer moves.
+    Bend(usize),
     Marquee { base: BTreeSet<u64> },
 }
 
@@ -148,7 +151,11 @@ impl Selection {
     /// Where the handles are.
     pub fn handles(&self, drawing: &Document, zoom: f64) -> Vec<(Handle, Point)> {
         if let Some(line) = self.single_line(drawing) {
-            return vec![(Handle::End(0), line.from), (Handle::End(1), line.to)];
+            // points first, so they win over a middle lying under them
+            let mut handles: Vec<(Handle, Point)> = line.points().into_iter().enumerate().map(|(i, p)| (Handle::Node(i), p)).collect();
+            let pieces = line.line_path();
+            handles.extend(pieces.segments().enumerate().map(|(i, s)| (Handle::Mid(i), s.eval(0.5))));
+            return handles;
         }
         let Some(frame) = self.frame(drawing) else { return Vec::new() };
         let pad = PAD / zoom;
@@ -172,7 +179,8 @@ impl Selection {
     pub fn press(&mut self, drawing: &Document, at: Point, shift: bool, zoom: f64) {
         let action = if let Some(handle) = self.handle_at(drawing, at, zoom) {
             match handle {
-                Handle::End(end) => Action::End(end),
+                Handle::Node(i) => Action::Node(i),
+                Handle::Mid(i) => Action::Bend(i),
                 Handle::Turn => {
                     let centre = self.frame(drawing).map_or(at, |f| f.rect.center());
                     Action::Turn { centre, from: (at - centre).atan2() }
@@ -208,7 +216,7 @@ impl Selection {
     /// The box around the selected geometry, without line widths; upright for a single shape.
     fn tight(&self, drawing: &Document) -> Option<Rect> {
         if self.ids.len() == 1 {
-            return self.elements(drawing).next().map(|e| e.rect());
+            return self.elements(drawing).next().map(|e| e.extent());
         }
         geom::group(self.elements(drawing))
     }
@@ -268,21 +276,20 @@ impl Selection {
                 }
                 change(drawing, &g.original, |e| turned(e, centre, angle))
             }
-            Action::End(end) => {
-                let end = *end;
-                change(drawing, &g.original, |e| {
-                    let mut new = e.clone();
-                    let other = if end == 0 { e.to } else { e.from };
-                    // moved by as far as the pointer has, so the end does not jump to it
-                    let to = if end == 0 { e.from } else { e.to } + (at - start);
-                    let to = if shift { tools::constrained(Shape::Line, other, to) } else { to };
-                    if end == 0 {
-                        new.from = to;
-                    } else {
-                        new.to = to;
-                    }
-                    new
-                })
+            Action::Bend(piece) => {
+                let piece = *piece;
+                // put the new point in once, then it is dragged like any other
+                let Some(line) = g.original.first_mut() else { return false };
+                let Some(middle) = line.line_path().segments().nth(piece).map(|s| s.eval(0.5)) else { return false };
+                let mut new = Element::clone(line);
+                new.mid.insert(piece.min(new.mid.len()), middle);
+                *line = Arc::new(new);
+                g.action = Action::Node(piece + 1);
+                change(drawing, &g.original, |e| node_moved(e, piece + 1, at - start, shift))
+            }
+            Action::Node(node) => {
+                let node = *node;
+                change(drawing, &g.original, |e| node_moved(e, node, at - start, shift))
             }
             Action::Marquee { base } => {
                 let area = Rect::from_points(start, at);
@@ -382,8 +389,7 @@ fn change(drawing: &mut Document, original: &[Arc<Element>], make: impl Fn(&Elem
 
 fn moved_by(e: &Element, by: Vec2) -> Element {
     let mut new = e.clone();
-    new.from += by;
-    new.to += by;
+    new.map_points(|p| p + by);
     new
 }
 
@@ -391,8 +397,7 @@ fn turned(e: &Element, centre: Point, angle: f64) -> Element {
     let turn = Affine::rotate_about(angle, centre);
     let mut new = e.clone();
     if e.shape.is_line() {
-        new.from = turn * e.from;
-        new.to = turn * e.to;
+        new.map_points(|p| turn * p);
     } else {
         let middle = e.rect().center();
         new = moved_by(e, turn * middle - middle);
@@ -419,8 +424,7 @@ impl Scale {
 /// One element on its own, scaled along its own sides.
 fn resized(e: &Element, scale: Scale) -> Element {
     let mut new = e.clone();
-    new.from = scale.point(e.from);
-    new.to = scale.point(e.to);
+    new.map_points(|p| scale.point(p));
     if e.angle != 0.0 {
         // the element turns about its own centre, which has moved: shift it so that the
         // anchored corner stays where it was on screen
@@ -434,8 +438,7 @@ fn resized(e: &Element, scale: Scale) -> Element {
 fn scaled(e: &Element, scale: Scale) -> Element {
     let mut new = e.clone();
     if e.angle == 0.0 {
-        new.from = scale.point(e.from);
-        new.to = scale.point(e.to);
+        new.map_points(|p| scale.point(p));
     } else {
         // `scale` is even here: size by it, and a mirrored shape turns the other way
         let r = e.rect();
@@ -449,6 +452,9 @@ fn scaled(e: &Element, scale: Scale) -> Element {
     }
     new
 }
+
+mod nodes;
+use nodes::node_moved;
 
 #[cfg(test)]
 mod tests;

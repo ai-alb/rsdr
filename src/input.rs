@@ -218,6 +218,13 @@ impl App {
             }
         }
 
+        if self.tool == Tool::Select && !space && resp.double_clicked_by(egui::PointerButton::Primary) {
+            if let Some(p) = at {
+                let (at, zoom) = (to_drawing(p), view.zoom);
+                self.edit(|s, d| s.remove_node(d, at, zoom));
+            }
+        }
+
         let hand = self.tool == Tool::Hand || space;
         let panning = resp.dragged_by(egui::PointerButton::Middle)
             || resp.dragged_by(egui::PointerButton::Secondary)
@@ -241,7 +248,7 @@ impl App {
         let zoom = self.view.zoom;
         match self.selection.handle_at(&self.drawing, at, zoom) {
             Some(Handle::Turn) => egui::CursorIcon::Grab,
-            Some(Handle::End(_)) => egui::CursorIcon::Move,
+            Some(Handle::Node(_) | Handle::Mid(_)) => egui::CursorIcon::Move,
             Some(Handle::Corner(_)) => {
                 let from_middle = self.selection.frame(&self.drawing).map_or(Vec2::ZERO, |f| at - f.rect.center());
                 if from_middle.x * from_middle.y > 0.0 {
@@ -296,6 +303,9 @@ impl App {
                 }
                 if i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace) {
                     self.edit(|s, d| s.delete(d));
+                }
+                if !shift && i.key_pressed(egui::Key::S) {
+                    self.edit(|s, d| s.straighten(d));
                 }
                 if i.key_pressed(egui::Key::OpenBracket) {
                     self.reorder(Order::Backward);

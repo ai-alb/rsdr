@@ -3,7 +3,7 @@
 
 use vello_common::kurbo::{self, BezPath, Ellipse, Point, Rect, Shape as _, Vec2};
 
-use crate::doc::{Dash, Element, Fill, Head, Shape};
+use crate::doc::{self, Dash, Element, Fill, Head, Shape};
 use crate::shapes::{self, Item, Paint, Rng};
 
 /// How far a flattened curve may stray, in drawing units.
@@ -26,18 +26,36 @@ pub fn element(e: &Element) -> shapes::Element {
     if e.shape.is_line() {
         let arrow = e.shape == Shape::Arrow;
         let (tail, tip) = if arrow { (style.tail, style.head) } else { (Head::None, Head::None) };
-        let d = e.to - e.from;
-        let length = d.hypot();
+        let mut points = e.points();
+        let last = points.len() - 1;
+        let curved = style.curved && last > 1;
+        let length: f64 = points.windows(2).map(|p| p[0].distance(p[1])).sum();
         let size = (style.width * 4.0 + 8.0).max(12.0).min(length * 0.5);
-        let along = if length > 0.0 { d / length } else { Vec2::new(1.0, 0.0) };
+        // which way the line runs where it starts and where it ends
+        let along = |a: Point, b: Point| {
+            let d = b - a;
+            if d.hypot() > 0.0 { d / d.hypot() } else { Vec2::new(1.0, 0.0) }
+        };
+        let pieces = curved.then(|| doc::curves(&points));
+        let (start, end) = match &pieces {
+            Some(c) => (along(c[0].p0, c[0].p1), along(c[last - 1].p2, c[last - 1].p3)),
+            None => (along(points[0], points[1]), along(points[last - 1], points[last])),
+        };
         // the shaft stops at the back of a hollow head instead of running through it
-        let (from, to) = (e.from + along * (head_back(tail) * size), e.to - along * (head_back(tip) * size));
-        line(&mut outline, from, to, amount, 2, &mut rng);
+        points[0] += start * (head_back(tail) * size);
+        points[last] = points[last] - end * (head_back(tip) * size);
+        if curved {
+            curved_line(&mut outline, &points, amount, &mut rng);
+        } else {
+            for pair in points.windows(2) {
+                line(&mut outline, pair[0], pair[1], amount, 2, &mut rng);
+            }
+        }
         outline = dashed(outline, style.dash, style.width);
         // the heads are never broken up
         let mut solid = BezPath::new();
-        head(&mut outline, &mut solid, tip, e.to, along, size, amount, &mut rng);
-        head(&mut outline, &mut solid, tail, e.from, -along, size, amount, &mut rng);
+        head(&mut outline, &mut solid, tip, e.to, end, size, amount, &mut rng);
+        head(&mut outline, &mut solid, tail, e.from, -start, size, amount, &mut rng);
         if !solid.elements().is_empty() {
             items.push(Item { path: solid, paint: Paint::Solid, color: style.stroke });
         }
@@ -281,6 +299,17 @@ fn smooth(path: &mut BezPath, points: &[Point]) {
     path.line_to(points[points.len() - 1]);
 }
 
+/// A smooth curve through `points`; hand-drawn: two strokes through slightly moved points.
+fn curved_line(path: &mut BezPath, points: &[Point], amount: f64, rng: &mut Rng) {
+    for _ in 0..if amount == 0.0 { 1 } else { 2 } {
+        let moved: Vec<Point> = if amount == 0.0 { points.to_vec() } else { points.iter().map(|&p| rng.near(p, amount * 1.3)).collect() };
+        path.move_to(moved[0]);
+        for c in doc::curves(&moved) {
+            path.curve_to(c.p1, c.p2, c.p3);
+        }
+    }
+}
+
 /// How much of the shaft a hollow head takes, as a part of the head's size.
 fn head_back(kind: Head) -> f64 {
     match kind {
@@ -359,7 +388,7 @@ mod tests {
 
     fn made(shape: Shape, fill: Fill, look: Look) -> shapes::Element {
         let style = Style { fill, look, ..Style::default() };
-        element(&Element { id: 7, shape, from: Point::new(500.0, 400.0), to: Point::new(700.0, 520.0), angle: 0.0, style, seed: 7 })
+        element(&Element { id: 7, shape, from: Point::new(500.0, 400.0), to: Point::new(700.0, 520.0), mid: Vec::new(), angle: 0.0, style, seed: 7 })
     }
 
     #[test]
@@ -392,7 +421,7 @@ mod tests {
     fn corners_dashes_and_opacity() {
         let of = |round, dash, look, opacity| {
             let style = Style { round, dash, look, opacity, fill: Fill::Hatch, ..Style::default() };
-            element(&Element { id: 1, shape: Shape::Rectangle, from: Point::ZERO, to: Point::new(200.0, 120.0), angle: 0.0, style, seed: 1 })
+            element(&Element { id: 1, shape: Shape::Rectangle, from: Point::ZERO, to: Point::new(200.0, 120.0), mid: Vec::new(), angle: 0.0, style, seed: 1 })
         };
         let moves = |e: &shapes::Element| e.items(false)[1].path.elements().iter().filter(|p| matches!(p, kurbo::PathEl::MoveTo(_))).count();
         assert_eq!(moves(&of(false, Dash::Solid, Look::Clean, 100)), 1);
@@ -421,7 +450,7 @@ mod tests {
         use Head::*;
         let of = |shape, tail, head| {
             let style = Style { tail, head, ..Style::default() };
-            element(&Element { id: 1, shape, from: Point::ZERO, to: Point::new(200.0, 0.0), angle: 0.0, style, seed: 1 })
+            element(&Element { id: 1, shape, from: Point::ZERO, to: Point::new(200.0, 0.0), mid: Vec::new(), angle: 0.0, style, seed: 1 })
         };
         let bare = of(Shape::Arrow, None, None).items(false)[0].path.elements().len();
         for kind in [Open, Double, Half, Triangle, HollowTriangle, Diamond, HollowDiamond, Dot, HollowDot, Bar, Crow, Cross] {

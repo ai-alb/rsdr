@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use vello_common::kurbo::{Affine, Point, Rect};
+use vello_common::kurbo::{Affine, BezPath, CubicBez, Point, Rect, Shape as _};
 
 use crate::shapes::Rgb;
 
@@ -90,6 +90,8 @@ pub struct Style {
     pub dash: Dash,
     /// Percent.
     pub opacity: u8,
+    /// Lines and arrows only: a smooth curve through the points instead of straight pieces.
+    pub curved: bool,
     /// Arrows only: the head where the arrow starts (`tail`) and where it ends (`head`).
     pub tail: Head,
     pub head: Head,
@@ -97,7 +99,7 @@ pub struct Style {
 
 impl Default for Style {
     fn default() -> Self {
-        Self { stroke: [30, 30, 30], fill_color: [165, 216, 255], fill: Fill::None, width: 4.0, look: Look::Clean, round: false, dash: Dash::Solid, opacity: 100, tail: Head::None, head: Head::Open }
+        Self { stroke: [30, 30, 30], fill_color: [165, 216, 255], fill: Fill::None, width: 4.0, look: Look::Clean, round: false, dash: Dash::Solid, opacity: 100, tail: Head::None, head: Head::Open, curved: false }
     }
 }
 
@@ -114,6 +116,7 @@ pub enum Prop {
     Opacity(u8),
     Tail(Head),
     Head(Head),
+    Curve(bool),
 }
 
 impl Prop {
@@ -123,6 +126,7 @@ impl Prop {
             Prop::Background(_) | Prop::Fill(_) => !shape.is_line(),
             Prop::Round(_) => shape == Shape::Rectangle,
             Prop::Tail(_) | Prop::Head(_) => shape == Shape::Arrow,
+            Prop::Curve(_) => shape.is_line(),
             _ => true,
         }
     }
@@ -145,6 +149,7 @@ impl Prop {
             Prop::Opacity(opacity) => style.opacity = opacity,
             Prop::Tail(tail) => style.tail = tail,
             Prop::Head(head) => style.head = head,
+            Prop::Curve(curved) => style.curved = curved,
         }
     }
 }
@@ -157,6 +162,8 @@ pub struct Element {
     /// Drawing coordinates. A box shape has these as opposite corners.
     pub from: Point,
     pub to: Point,
+    /// Lines and arrows only: the points they bend through between `from` and `to`.
+    pub mid: Vec<Point>,
     /// Clockwise turn of a box shape about its centre, in radians. Lines turn their points instead.
     pub angle: f64,
     pub style: Style,
@@ -169,10 +176,57 @@ impl Element {
         Rect::from_points(self.from, self.to)
     }
 
+    /// The points of a line: `from`, the bends, `to`.
+    pub fn points(&self) -> Vec<Point> {
+        std::iter::once(self.from).chain(self.mid.iter().copied()).chain(std::iter::once(self.to)).collect()
+    }
+
+    /// The line through the points as `points` gives them, without any wobble.
+    pub fn line_path(&self) -> BezPath {
+        let points = self.points();
+        let mut path = BezPath::new();
+        path.move_to(points[0]);
+        if self.style.curved && points.len() > 2 {
+            for c in curves(&points) {
+                path.curve_to(c.p1, c.p2, c.p3);
+            }
+        } else {
+            points[1..].iter().for_each(|&p| path.line_to(p));
+        }
+        path
+    }
+
+    /// The box around the geometry before any turn, line width not included.
+    pub fn extent(&self) -> Rect {
+        if self.shape.is_line() && !self.mid.is_empty() {
+            self.line_path().bounding_box()
+        } else {
+            self.rect()
+        }
+    }
+
+    /// Change every point of the element.
+    pub fn map_points(&mut self, change: impl Fn(Point) -> Point) {
+        self.from = change(self.from);
+        self.to = change(self.to);
+        self.mid.iter_mut().for_each(|p| *p = change(*p));
+    }
+
     /// Takes a box shape from its upright form to where it is drawn.
     pub fn turn(&self) -> Affine {
         Affine::rotate_about(self.angle, self.rect().center())
     }
+}
+
+/// The smooth curve through `points` (Catmull-Rom), one piece for each pair of neighbours.
+pub fn curves(points: &[Point]) -> Vec<CubicBez> {
+    let last = points.len().saturating_sub(1);
+    (0..last)
+        .map(|i| {
+            let (p0, p1, p2, p3) = (points[i.saturating_sub(1)], points[i], points[i + 1], points[(i + 2).min(last)]);
+            CubicBez::new(p1, p1 + (p2 - p0) / 6.0, p2 - (p3 - p1) / 6.0, p2)
+        })
+        .collect()
 }
 
 #[derive(Clone, Default)]
