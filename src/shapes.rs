@@ -27,6 +27,8 @@ const SIMPLE_BELOW: f64 = 16.0;
 pub enum Paint {
     Fill,
     Stroke(f64),
+    /// Filled, in the colour of an outline (a solid arrowhead).
+    Solid,
 }
 
 pub struct Item {
@@ -88,7 +90,7 @@ impl Element {
         let area = area - self.origin;
         let cut = |item: &Item| {
             let path = match item.paint {
-                Paint::Fill => clip::fill(&item.path, area),
+                Paint::Fill | Paint::Solid => clip::fill(&item.path, area),
                 Paint::Stroke(width) => clip::stroke(&item.path, area.inflate(width * 2.0, width * 2.0)),
             };
             Item { path, paint: item.paint, color: item.color }

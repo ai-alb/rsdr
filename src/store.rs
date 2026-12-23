@@ -16,8 +16,8 @@ use crate::history::Snapshot;
 
 pub const FILE: &str = "rsdraw.db";
 /// Layout of the tables; a database with a higher number is left alone. 1 had no corners, dashes
-/// or opacity.
-const LAYOUT: i64 = 2;
+/// or opacity; 2 no arrowhead kinds.
+const LAYOUT: i64 = 3;
 
 /// What is remembered besides the drawings.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -78,7 +78,8 @@ impl Store {
                 shape TEXT NOT NULL, x0 REAL NOT NULL, y0 REAL NOT NULL, x1 REAL NOT NULL, y1 REAL NOT NULL,
                 angle REAL NOT NULL, stroke BLOB NOT NULL, fill_color BLOB NOT NULL, fill TEXT NOT NULL,
                 width REAL NOT NULL, look TEXT NOT NULL, seed INTEGER NOT NULL, round INTEGER NOT NULL DEFAULT 0,
-                dash TEXT NOT NULL DEFAULT 'solid', opacity INTEGER NOT NULL DEFAULT 100, PRIMARY KEY (drawing, place));
+                dash TEXT NOT NULL DEFAULT 'solid', opacity INTEGER NOT NULL DEFAULT 100,
+                tail TEXT NOT NULL DEFAULT 'none', head TEXT NOT NULL DEFAULT 'arrow', PRIMARY KEY (drawing, place));
              CREATE TABLE IF NOT EXISTS setting (key TEXT PRIMARY KEY, value TEXT NOT NULL);
              ",
         )
@@ -91,7 +92,14 @@ impl Store {
             )
             .map_err(said)?;
         }
-        db.execute_batch("PRAGMA user_version = 2; COMMIT").map_err(said)?;
+        if layout == 1 || layout == 2 {
+            db.execute_batch(
+                "ALTER TABLE element ADD COLUMN tail TEXT NOT NULL DEFAULT 'none';
+                 ALTER TABLE element ADD COLUMN head TEXT NOT NULL DEFAULT 'arrow';",
+            )
+            .map_err(said)?;
+        }
+        db.execute_batch("PRAGMA user_version = 3; COMMIT").map_err(said)?;
         let mut store = Self { db, written: HashMap::new() };
         let sheets = store.sheets()?;
         store.written = sheets.iter().map(|s| (s.id, s.elements.clone())).collect();
@@ -121,7 +129,7 @@ impl Store {
     fn elements(&self, drawing: u64) -> Result<Vec<Element>, String> {
         let mut query = self
             .db
-            .prepare("SELECT id, shape, x0, y0, x1, y1, angle, stroke, fill_color, fill, width, look, seed, round, dash, opacity FROM element WHERE drawing = ?1 ORDER BY place")
+            .prepare("SELECT id, shape, x0, y0, x1, y1, angle, stroke, fill_color, fill, width, look, seed, round, dash, opacity, tail, head FROM element WHERE drawing = ?1 ORDER BY place")
             .map_err(said)?;
         let rows = query
             .query_map([drawing as i64], |r| {
@@ -129,14 +137,16 @@ impl Store {
                 let fill: String = r.get(9)?;
                 let look: String = r.get(11)?;
                 let dash: String = r.get(14)?;
+                let (tail, head): (String, String) = (r.get(16)?, r.get(17)?);
                 let (round, opacity): (bool, u8) = (r.get(13)?, r.get(15)?);
                 let (stroke, fill_color): ([u8; 3], [u8; 3]) = (r.get(7)?, r.get(8)?);
                 let (id, seed): (i64, i64) = (r.get(0)?, r.get(12)?);
                 let (from, to) = (Point::new(r.get(2)?, r.get(3)?), Point::new(r.get(4)?, r.get(5)?));
                 let (angle, width): (f64, f64) = (r.get(6)?, r.get(10)?);
                 let names = format::shape_named(&shape).zip(format::fill_named(&fill)).zip(format::look_named(&look).zip(format::dash_named(&dash)));
-                Ok(names.map(|((shape, fill), (look, dash))| {
-                    let style = Style { stroke, fill_color, fill, width, look, round, dash, opacity };
+                let heads = format::head_named(&tail).zip(format::head_named(&head));
+                Ok(names.zip(heads).map(|(((shape, fill), (look, dash)), (tail, head))| {
+                    let style = Style { stroke, fill_color, fill, width, look, round, dash, opacity, tail, head };
                     Element { id: id as u64, shape, from, to, angle, style, seed: seed as u64 }
                 }))
             })
@@ -163,6 +173,8 @@ impl Store {
                 round: flag("round", d.style.round),
                 dash: map.get("dash").and_then(|v| format::dash_named(v)).unwrap_or(d.style.dash),
                 opacity: map.get("opacity").and_then(|v| v.parse().ok()).filter(|o| (10..=100).contains(o)).unwrap_or(d.style.opacity),
+                tail: map.get("tail").and_then(|v| format::head_named(v)).unwrap_or(d.style.tail),
+                head: map.get("head").and_then(|v| format::head_named(v)).unwrap_or(d.style.head),
             },
             keep_tool: flag("keep_tool", d.keep_tool),
         };
@@ -184,7 +196,7 @@ impl Store {
         change.execute("DELETE FROM drawing", [])?;
         {
             let mut add_sheet = change.prepare("INSERT INTO drawing VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")?;
-            let mut add = change.prepare("INSERT INTO element VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)")?;
+            let mut add = change.prepare("INSERT INTO element VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20)")?;
             for (order, sheet) in book.sheets.iter().enumerate() {
                 let drawing = sheet.id as i64;
                 add_sheet.execute(params![order as i64, drawing, &*sheet.name, sheet.open, sheet.zoom, sheet.x, sheet.y])?;
@@ -212,6 +224,8 @@ impl Store {
                         e.style.round,
                         format::dash_name(e.style.dash),
                         e.style.opacity,
+                        format::head_name(e.style.tail),
+                        format::head_name(e.style.head),
                     ])?;
                 }
             }
@@ -229,6 +243,8 @@ impl Store {
                 ("round", flag(s.style.round)),
                 ("dash", format::dash_name(s.style.dash).to_string()),
                 ("opacity", s.style.opacity.to_string()),
+                ("tail", format::head_name(s.style.tail).to_string()),
+                ("head", format::head_name(s.style.head).to_string()),
                 ("keep_tool", flag(s.keep_tool)),
             ] {
                 set.execute(params![key, value])?;
@@ -251,7 +267,7 @@ mod tests {
         let (mut store, mut book, settings) = Store::open(&folder).unwrap();
         assert!(book.sheets.len() == 1 && book.sheets[0].elements.is_empty() && settings == Settings::default());
         assert!(Store::open(&folder).err().is_some_and(|e| e.contains("another")));
-        let style = Style { fill: Fill::Solid, look: Look::Sketch, round: true, dash: Dash::Dashed, opacity: 60, ..Style::default() };
+        let style = Style { fill: Fill::Solid, look: Look::Sketch, round: true, dash: Dash::Dashed, opacity: 60, tail: crate::doc::Head::Bar, head: crate::doc::Head::HollowDot, ..Style::default() };
         let e = Element { id: 3, shape: Shape::Arrow, from: Point::new(1.5, -2.0), to: Point::new(30.0, 40.0), angle: 0.0, style, seed: 8 };
         let new_shapes = Style { stroke: [9, 8, 7], fill: Fill::Hatch, look: Look::Rough, width: 2.0, ..style };
         let s = Settings { grid: true, dark: false, style: new_shapes, keep_tool: true };
@@ -279,7 +295,7 @@ mod tests {
         }
         let left: i64 = store.db.query_row("SELECT count(*) FROM element", [], |r| r.get(0)).unwrap();
         assert_eq!(left, 2);
-        store.db.execute_batch("PRAGMA user_version = 3").unwrap();
+        store.db.execute_batch("PRAGMA user_version = 4").unwrap();
         drop(store);
         assert!(Store::open(&folder).err().is_some_and(|e| e.contains("newer")));
         std::fs::remove_dir_all(&folder).unwrap();

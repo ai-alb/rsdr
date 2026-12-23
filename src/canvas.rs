@@ -324,7 +324,7 @@ fn color(c: Rgb) -> Color {
 fn paint(item: &Item, alpha: f32, dark: bool) -> Color {
     let role = match item.paint {
         Paint::Fill => Role::Fill,
-        Paint::Stroke(_) => Role::Stroke,
+        Paint::Stroke(_) | Paint::Solid => Role::Stroke,
     };
     color(theme::shown(item.color, role, dark)).multiply_alpha(alpha)
 }
@@ -332,7 +332,7 @@ fn paint(item: &Item, alpha: f32, dark: bool) -> Color {
 fn encode(scene: &mut vello::Scene, view: Affine, items: &[Item], alpha: f32, dark: bool) {
     for item in items {
         match item.paint {
-            Paint::Fill => scene.fill(vello::peniko::Fill::NonZero, view, paint(item, alpha, dark), None, &item.path),
+            Paint::Fill | Paint::Solid => scene.fill(vello::peniko::Fill::NonZero, view, paint(item, alpha, dark), None, &item.path),
             Paint::Stroke(width) => scene.stroke(&Stroke::new(width), view, paint(item, alpha, dark), None, &item.path),
         }
     }
@@ -377,7 +377,7 @@ fn build<'a>(scene: &mut vello_gpu::Scene, dark: bool, view: Affine, lines: Opti
         for item in element.items(simple) {
             scene.set_paint(paint(item, element.alpha, dark));
             match item.paint {
-                Paint::Fill => scene.fill_path(&item.path),
+                Paint::Fill | Paint::Solid => scene.fill_path(&item.path),
                 Paint::Stroke(width) => {
                     scene.set_stroke(Stroke::new(width));
                     scene.stroke_path(&item.path);

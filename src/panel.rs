@@ -5,7 +5,7 @@ use eframe::egui;
 
 use crate::app::App;
 use crate::arrange::Order;
-use crate::doc::{Dash, Fill, Look, Prop, Shape, Style};
+use crate::doc::{Dash, Fill, Head, Look, Prop, Shape, Style};
 use crate::shapes::Rgb;
 use crate::theme::{self, Role};
 use crate::tools::Tool;
@@ -25,6 +25,22 @@ const BACKGROUNDS: [Rgb; 18] = [
 ];
 /// Near white: on a dark canvas it is drawn near black, like the first stroke colour is drawn light.
 const PAPER: Rgb = [248, 249, 250];
+
+const HEADS: [(Head, &str, &str); 13] = [
+    (Head::None, "None", "No head"),
+    (Head::Open, "Open", "Open arrow"),
+    (Head::Double, "Double", "Two open arrows"),
+    (Head::Half, "Half", "One side of an open arrow"),
+    (Head::Triangle, "Triangle", "Filled triangle"),
+    (Head::HollowTriangle, "Hollow tri.", "Hollow triangle"),
+    (Head::Diamond, "Diamond", "Filled diamond"),
+    (Head::HollowDiamond, "Hollow dia.", "Hollow diamond"),
+    (Head::Dot, "Dot", "Filled dot"),
+    (Head::HollowDot, "Hollow dot", "Hollow dot"),
+    (Head::Bar, "Bar", "A bar across the end"),
+    (Head::Crow, "Crow", "Crow\u{2019}s foot"),
+    (Head::Cross, "Cross", "Cross"),
+];
 
 /// Buttons side by side, one per choice; the chosen one is highlighted.
 fn choices<T: PartialEq + Copy>(ui: &mut egui::Ui, title: &str, now: T, list: &[(T, &str, &str)]) -> Option<T> {
@@ -81,6 +97,9 @@ impl App {
             if let Some(rect) = selected.iter().find(|e| e.shape == Shape::Rectangle) {
                 style.round = rect.style.round;
             }
+            if let Some(arrow) = selected.iter().find(|e| e.shape == Shape::Arrow) {
+                (style.tail, style.head) = (arrow.style.tail, arrow.style.head);
+            }
             return (style, selected.iter().map(|e| e.shape).collect());
         }
         match self.tool {
@@ -133,6 +152,15 @@ impl App {
         let looks = [(Look::Clean, "Clean", "Straight, exact outline"), (Look::Sketch, "Sketch", "Hand-drawn"), (Look::Rough, "Rough", "Loosely hand-drawn")];
         if let Some(v) = choices(ui, "Sloppiness", style.look, &looks) {
             self.set_prop(Prop::Look(v), None);
+        }
+        if fits(Prop::Head(Head::None)) {
+            // the two lists have the same names, so each needs ids of its own
+            if let Some(v) = ui.push_id("tail", |ui| choices(ui, "Start", style.tail, &HEADS)).inner {
+                self.set_prop(Prop::Tail(v), None);
+            }
+            if let Some(v) = ui.push_id("head", |ui| choices(ui, "End", style.head, &HEADS)).inner {
+                self.set_prop(Prop::Head(v), None);
+            }
         }
         ui.label("Opacity");
         let mut opacity = style.opacity;

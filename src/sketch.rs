@@ -3,15 +3,17 @@
 
 use vello_common::kurbo::{self, BezPath, Ellipse, Point, Rect, Shape as _, Vec2};
 
-use crate::doc::{Dash, Element, Fill, Shape};
+use crate::doc::{Dash, Element, Fill, Head, Shape};
 use crate::shapes::{self, Item, Paint, Rng};
 
 /// How far a flattened curve may stray, in drawing units.
 const TOLERANCE: f64 = 0.001;
 /// Steps of one rounded corner in the outline that fill and hachure are cut to.
 const CORNER_STEPS: usize = 6;
-/// Angle between an arrowhead side and the shaft, in radians.
+/// Angle between an open arrowhead's side and the shaft, in radians.
 const HEAD_ANGLE: f64 = 0.45;
+/// The same for a triangle.
+const TRIANGLE_ANGLE: f64 = 0.4;
 
 pub fn element(e: &Element) -> shapes::Element {
     let style = e.style;
@@ -22,11 +24,22 @@ pub fn element(e: &Element) -> shapes::Element {
     let mut items = Vec::new();
     let mut outline = BezPath::new();
     if e.shape.is_line() {
-        line(&mut outline, e.from, e.to, amount, 2, &mut rng);
+        let arrow = e.shape == Shape::Arrow;
+        let (tail, tip) = if arrow { (style.tail, style.head) } else { (Head::None, Head::None) };
+        let d = e.to - e.from;
+        let length = d.hypot();
+        let size = (style.width * 4.0 + 8.0).max(12.0).min(length * 0.5);
+        let along = if length > 0.0 { d / length } else { Vec2::new(1.0, 0.0) };
+        // the shaft stops at the back of a hollow head instead of running through it
+        let (from, to) = (e.from + along * (head_back(tail) * size), e.to - along * (head_back(tip) * size));
+        line(&mut outline, from, to, amount, 2, &mut rng);
         outline = dashed(outline, style.dash, style.width);
-        // the head is never broken up
-        if e.shape == Shape::Arrow {
-            head(&mut outline, e.from, e.to, style.width, amount, &mut rng);
+        // the heads are never broken up
+        let mut solid = BezPath::new();
+        head(&mut outline, &mut solid, tip, e.to, along, size, amount, &mut rng);
+        head(&mut outline, &mut solid, tail, e.from, -along, size, amount, &mut rng);
+        if !solid.elements().is_empty() {
+            items.push(Item { path: solid, paint: Paint::Solid, color: style.stroke });
         }
     } else {
         let r = e.rect();
@@ -268,13 +281,74 @@ fn smooth(path: &mut BezPath, points: &[Point]) {
     path.line_to(points[points.len() - 1]);
 }
 
-fn head(path: &mut BezPath, from: Point, to: Point, width: f64, amount: f64, rng: &mut Rng) {
-    let d = to - from;
-    let len = (width * 4.0 + 8.0).max(12.0).min(d.hypot() * 0.5);
-    let angle = d.atan2();
-    for side in [-HEAD_ANGLE, HEAD_ANGLE] {
-        let (sin, cos) = (angle + side).sin_cos();
-        line(path, to, to - Vec2::new(cos, sin) * len, amount, 1, rng);
+/// How much of the shaft a hollow head takes, as a part of the head's size.
+fn head_back(kind: Head) -> f64 {
+    match kind {
+        Head::HollowTriangle => 0.92,
+        Head::HollowDiamond => 1.0,
+        Head::HollowDot => 0.6,
+        _ => 0.0,
+    }
+}
+
+/// One arrowhead at `tip`, pointing along `dir` (of length 1). Strokes go to `path`, the areas of
+/// filled heads to `solid` too.
+#[allow(clippy::too_many_arguments)]
+fn head(path: &mut BezPath, solid: &mut BezPath, kind: Head, tip: Point, dir: Vec2, size: f64, amount: f64, rng: &mut Rng) {
+    let side = Vec2::new(-dir.y, dir.x);
+    // `back` from the tip along the shaft, `across` to one side of it
+    let at = |back: f64, across: f64| tip - dir * back - side * across;
+    let wing = |angle: f64| tip - Vec2::from_angle(dir.atan2() + angle) * size;
+    let mut vee = |path: &mut BezPath, base: Point, angles: &[f64]| {
+        for &a in angles {
+            line(path, base, base - Vec2::from_angle(dir.atan2() + a) * size, amount, 1, rng);
+        }
+    };
+    let segment = |path: &mut BezPath, a: Point, b: Point| {
+        path.move_to(a);
+        path.line_to(b);
+    };
+    match kind {
+        Head::None => {}
+        Head::Open => vee(path, tip, &[-HEAD_ANGLE, HEAD_ANGLE]),
+        Head::Half => vee(path, tip, &[HEAD_ANGLE]),
+        Head::Double => {
+            vee(path, tip, &[-HEAD_ANGLE, HEAD_ANGLE]);
+            vee(path, at(size * 0.7, 0.0), &[-HEAD_ANGLE, HEAD_ANGLE]);
+        }
+        Head::Triangle | Head::HollowTriangle => {
+            let corners = [tip, wing(-TRIANGLE_ANGLE), wing(TRIANGLE_ANGLE)];
+            polyline(path, &corners);
+            if kind == Head::Triangle {
+                polyline(solid, &corners);
+            }
+        }
+        Head::Diamond | Head::HollowDiamond => {
+            let corners = [tip, at(size / 2.0, size * 0.35), at(size, 0.0), at(size / 2.0, -size * 0.35)];
+            polyline(path, &corners);
+            if kind == Head::Diamond {
+                polyline(solid, &corners);
+            }
+        }
+        Head::Dot | Head::HollowDot => {
+            let middle = if kind == Head::Dot { tip } else { at(size * 0.3, 0.0) };
+            let circle = kurbo::Circle::new(middle, size * 0.3);
+            path.extend(circle.path_elements(TOLERANCE));
+            if kind == Head::Dot {
+                solid.extend(circle.path_elements(TOLERANCE));
+            }
+        }
+        Head::Bar => segment(path, at(0.0, -size * 0.5), at(0.0, size * 0.5)),
+        Head::Crow => {
+            for p in [-0.45, 0.0, 0.45] {
+                segment(path, at(size, 0.0), at(0.0, p * size));
+            }
+        }
+        Head::Cross => {
+            let k = size * 0.35;
+            segment(path, at(k, k), at(-k, -k));
+            segment(path, at(k, -k), at(-k, k));
+        }
     }
 }
 
@@ -340,5 +414,27 @@ mod tests {
         let a = made(Shape::Ellipse, Fill::Hatch, Look::Sketch);
         let b = made(Shape::Ellipse, Fill::Hatch, Look::Sketch);
         assert_eq!(a.items(false)[1].path.elements(), b.items(false)[1].path.elements());
+    }
+
+    #[test]
+    fn every_arrowhead_is_drawn_where_it_belongs() {
+        use Head::*;
+        let of = |shape, tail, head| {
+            let style = Style { tail, head, ..Style::default() };
+            element(&Element { id: 1, shape, from: Point::ZERO, to: Point::new(200.0, 0.0), angle: 0.0, style, seed: 1 })
+        };
+        let bare = of(Shape::Arrow, None, None).items(false)[0].path.elements().len();
+        for kind in [Open, Double, Half, Triangle, HollowTriangle, Diamond, HollowDiamond, Dot, HollowDot, Bar, Crow, Cross] {
+            for made in [of(Shape::Arrow, None, kind), of(Shape::Arrow, kind, None)] {
+                let items = made.items(false);
+                let filled = matches!(kind, Triangle | Diamond | Dot);
+                assert_eq!(items.len(), if filled { 2 } else { 1 }, "{kind:?}");
+                assert!(items.last().unwrap().path.elements().len() > bare, "{kind:?}");
+                let b = made.bounds();
+                assert!(b.x0 >= -20.0 && b.x1 <= 220.0 && b.y0 >= -20.0 && b.y1 <= 20.0, "{kind:?} {b:?}");
+            }
+        }
+        // a plain line has no heads, whatever its style says
+        assert_eq!(of(Shape::Line, Triangle, Triangle).items(false).len(), 1);
     }
 }

@@ -59,6 +59,24 @@ impl Look {
     }
 }
 
+/// What an arrow carries at an end.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Head {
+    None,
+    Open,
+    Double,
+    Half,
+    Triangle,
+    HollowTriangle,
+    Diamond,
+    HollowDiamond,
+    Dot,
+    HollowDot,
+    Bar,
+    Crow,
+    Cross,
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Style {
     pub stroke: Rgb,
@@ -72,11 +90,14 @@ pub struct Style {
     pub dash: Dash,
     /// Percent.
     pub opacity: u8,
+    /// Arrows only: the head where the arrow starts (`tail`) and where it ends (`head`).
+    pub tail: Head,
+    pub head: Head,
 }
 
 impl Default for Style {
     fn default() -> Self {
-        Self { stroke: [30, 30, 30], fill_color: [165, 216, 255], fill: Fill::None, width: 4.0, look: Look::Clean, round: false, dash: Dash::Solid, opacity: 100 }
+        Self { stroke: [30, 30, 30], fill_color: [165, 216, 255], fill: Fill::None, width: 4.0, look: Look::Clean, round: false, dash: Dash::Solid, opacity: 100, tail: Head::None, head: Head::Open }
     }
 }
 
@@ -91,6 +112,8 @@ pub enum Prop {
     Dash(Dash),
     Look(Look),
     Opacity(u8),
+    Tail(Head),
+    Head(Head),
 }
 
 impl Prop {
@@ -99,6 +122,7 @@ impl Prop {
         match self {
             Prop::Background(_) | Prop::Fill(_) => !shape.is_line(),
             Prop::Round(_) => shape == Shape::Rectangle,
+            Prop::Tail(_) | Prop::Head(_) => shape == Shape::Arrow,
             _ => true,
         }
     }
@@ -119,6 +143,8 @@ impl Prop {
             Prop::Dash(dash) => style.dash = dash,
             Prop::Look(look) => style.look = look,
             Prop::Opacity(opacity) => style.opacity = opacity,
+            Prop::Tail(tail) => style.tail = tail,
+            Prop::Head(head) => style.head = head,
         }
     }
 }

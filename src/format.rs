@@ -6,11 +6,11 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 use vello_common::kurbo::Point;
 
-use crate::doc::{Dash, Element, Fill, Look, Shape, Style};
+use crate::doc::{Dash, Element, Fill, Head, Look, Shape, Style};
 
 const APP: &str = "rsdraw";
-/// Version 1 had no corners, dashes or opacity.
-const VERSION: u64 = 2;
+/// Version 1 had no corners, dashes or opacity; version 2 no arrowhead kinds.
+const VERSION: u64 = 3;
 /// Coordinates further out than this are a damaged file.
 const FAR: f64 = 1e9;
 const WIDEST: f64 = 1000.0;
@@ -22,6 +22,22 @@ const SHAPES: [(Shape, &str); 5] =
 const FILLS: [(Fill, &str); 3] = [(Fill::None, "none"), (Fill::Hatch, "hatch"), (Fill::Solid, "solid")];
 const DASHES: [(Dash, &str); 3] = [(Dash::Solid, "solid"), (Dash::Dashed, "dashed"), (Dash::Dotted, "dotted")];
 const LOOKS: [(Look, &str); 3] = [(Look::Clean, "clean"), (Look::Sketch, "sketch"), (Look::Rough, "rough")];
+
+const HEADS: [(Head, &str); 13] = [
+    (Head::None, "none"),
+    (Head::Open, "arrow"),
+    (Head::Double, "double"),
+    (Head::Half, "half"),
+    (Head::Triangle, "triangle"),
+    (Head::HollowTriangle, "otriangle"),
+    (Head::Diamond, "diamond"),
+    (Head::HollowDiamond, "odiamond"),
+    (Head::Dot, "dot"),
+    (Head::HollowDot, "odot"),
+    (Head::Bar, "bar"),
+    (Head::Crow, "crow"),
+    (Head::Cross, "cross"),
+];
 
 fn name_of<T: Copy + PartialEq>(table: &[(T, &'static str)], value: T) -> &'static str {
     table.iter().find(|(v, _)| *v == value).map_or("", |(_, n)| *n)
@@ -63,6 +79,14 @@ pub fn dash_named(name: &str) -> Option<Dash> {
     named(&DASHES, name)
 }
 
+pub fn head_name(v: Head) -> &'static str {
+    name_of(&HEADS, v)
+}
+
+pub fn head_named(name: &str) -> Option<Head> {
+    named(&HEADS, name)
+}
+
 /// Whether the numbers of an element from a file or the database can be drawn.
 pub fn sound(e: &Element) -> bool {
     let near = [e.from.x, e.from.y, e.to.x, e.to.y].iter().all(|v| v.is_finite() && v.abs() <= FAR);
@@ -85,6 +109,8 @@ pub fn write(elements: &[Arc<Element>]) -> String {
                 "round": e.style.round,
                 "dash": dash_name(e.style.dash),
                 "opacity": e.style.opacity,
+                "tail": head_name(e.style.tail),
+                "head": head_name(e.style.head),
                 "seed": e.seed,
             })
         })
@@ -100,6 +126,7 @@ fn element(v: &Value) -> Option<Element> {
         let byte = |i: usize| u8::try_from(list.get(i)?.as_u64()?).ok();
         (list.len() == 3).then_some([byte(0)?, byte(1)?, byte(2)?])
     };
+    let head = |key: &str, missing: Head| v.get(key).map_or(Some(missing), |h| h.as_str().and_then(head_named));
     let style = Style {
         stroke: color("stroke")?,
         fill_color: color("fillColor")?,
@@ -110,6 +137,8 @@ fn element(v: &Value) -> Option<Element> {
         round: v.get("round").map_or(Some(false), Value::as_bool)?,
         dash: v.get("dash").map_or(Some(Dash::Solid), |d| d.as_str().and_then(dash_named))?,
         opacity: v.get("opacity").map_or(Some(100), |o| o.as_u64().and_then(|o| u8::try_from(o).ok()))?,
+        tail: head("tail", Head::None)?,
+        head: head("head", Head::Open)?,
     };
     let e = Element {
         id: 0,
@@ -143,16 +172,17 @@ mod tests {
 
     #[test]
     fn a_file_reads_back_as_written() {
-        let style = Style { fill: Fill::Hatch, look: Look::Rough, round: true, dash: Dash::Dotted, opacity: 30, ..Style::default() };
+        let style = Style { fill: Fill::Hatch, look: Look::Rough, round: true, dash: Dash::Dotted, opacity: 30, tail: Head::Dot, head: Head::Crow, ..Style::default() };
         let e = Element { id: 0, shape: Shape::Diamond, from: Point::new(-3.5, 0.1), to: Point::new(100.0, 40.0), angle: 0.7, style, seed: 9 };
         let text = write(&[Arc::new(e.clone())]);
         assert_eq!(read(&text), Ok(vec![e]));
         assert!(read(&text.replace("diamond", "star")).is_err());
         assert!(read(&text.replace("100.0", "1e300")).is_err());
-        assert!(read(&text.replace("\"version\":2", "\"version\":3")).is_err());
+        assert!(read(&text.replace("\"version\":3", "\"version\":4")).is_err());
         assert!(read(&text.replace("dotted", "wavy")).is_err());
         let old = r#"{"app":"rsdraw","version":1,"elements":[{"type":"line","x0":0,"y0":0,"x1":1,"y1":1,"angle":0,"stroke":[0,0,0],"fillColor":[0,0,0],"fill":"none","width":2,"look":"clean","seed":1}]}"#;
         assert_eq!(read(old).map(|e| (e[0].style.dash, e[0].style.opacity)), Ok((Dash::Solid, 100)));
+        assert!(read(&text.replace("crow", "claw")).is_err());
         assert!(read("{}").is_err() && read("nonsense").is_err());
         assert_eq!(read(&write(&[])), Ok(Vec::new()));
     }
