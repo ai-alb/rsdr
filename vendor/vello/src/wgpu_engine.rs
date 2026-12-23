@@ -814,6 +814,16 @@ impl WgpuEngine {
         self.downloads.remove(&buf.id);
     }
 
+    /// Patched: hand a downloaded buffer to the caller, to map later.
+    pub(crate) fn take_download(&mut self, buf: BufferProxy) -> Option<Buffer> {
+        self.downloads.remove(&buf.id)
+    }
+
+    /// Patched: free every pooled buffer (buffers in use are not in the pool).
+    pub(crate) fn clear_pool(&mut self) {
+        self.pool.bufs.clear();
+    }
+
     fn create_bind_group_layout_entries(
         layout: impl Iterator<Item = (BindType, wgpu::ShaderStages)>,
     ) -> Vec<wgpu::BindGroupLayoutEntry> {

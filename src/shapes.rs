@@ -88,7 +88,7 @@ fn huge(segments: usize) -> Element {
         path.close_path();
     }
     let bounds = path.bounding_box().inflate(2.0, 2.0);
-    // the fill is dark enough to count in the benchmark's `lost` check
+    // the fill is dark enough to count in the benchmark's `ink` check
     let full = vec![
         Item { path: path.clone(), paint: Paint::Fill, color: HATCH },
         Item { path, paint: Paint::Stroke(1.0), color: LINE },

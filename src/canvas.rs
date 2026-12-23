@@ -4,6 +4,7 @@ use std::time::Instant;
 
 use eframe::{egui, egui_wgpu::RenderState, wgpu};
 use vello_common::kurbo::{Affine, Rect, Stroke};
+use vello::OverflowState;
 use vello_common::peniko::Color;
 
 use crate::bench::{Kind, Sample};
@@ -33,10 +34,17 @@ pub struct Canvas {
     pieces: Vec<[Option<vello::Scene>; 2]>,
     /// Times of the last drawn frame (`interval` is left at 0).
     pub times: Sample,
+    /// Zoom and content that compute `vello` cannot draw even with grown buffers.
+    stuck: Option<(f64, Content)>,
+    /// The last frame of `Kind::Grow` was drawn with `vello_gpu` for that reason.
+    pub fallback: bool,
+    /// Size of compute `vello`'s bump buffers, as last reported.
+    buffer_bytes: u64,
 }
 
 impl Canvas {
     /// `wait`: also time how long the GPU takes to finish (benchmark only, it stalls the frame).
+    /// The benchmark also gets no `vello_gpu` fallback, so it shows what compute `vello` alone does.
     /// `clear`: wipe the canvas before compute `vello`, so a frame it fails to draw shows as blank.
     #[allow(clippy::too_many_arguments)]
     pub fn draw(&mut self, rs: &RenderState, size: (u16, u16), kind: Kind, view: Affine, content: Content, always: bool, wait: bool, clear: bool) -> Option<egui::TextureId> {
@@ -48,9 +56,32 @@ impl Canvas {
             self.last = None;
         }
         let id = self.target.as_ref()?.id;
-        if !always && self.last == Some((kind, view, content)) {
+        // what the GPU says about earlier `Kind::Grow` frames; never waits
+        let report = self.vello.as_mut().and_then(|r| r.poll_overflow(&rs.device));
+        let mut redraw = false;
+        let (mut grew, mut failed, mut stuck) = (0, 0, false);
+        if let Some(report) = report {
+            self.buffer_bytes = report.bytes;
+            failed = report.failed;
+            match report.state {
+                OverflowState::Fit => {}
+                OverflowState::Grew => {
+                    grew = 1;
+                    redraw = true;
+                }
+                OverflowState::Stuck => {
+                    stuck = true;
+                    if let Some((_, drawn_view, drawn)) = self.last {
+                        self.stuck = Some((drawn_view.as_coeffs()[0], drawn));
+                        redraw = !wait;
+                    }
+                }
+            }
+        }
+        if !always && !redraw && self.last == Some((kind, view, content)) {
             return Some(id);
         }
+        self.fallback = kind == Kind::Grow && !wait && self.stuck == Some((view.as_coeffs()[0], content));
         if clear && kind != Kind::Gpu {
             self.clear(rs);
         }
@@ -61,23 +92,15 @@ impl Canvas {
         }
         self.times = match kind {
             Kind::Gpu => self.draw_gpu(rs, view),
-            Kind::Vello | Kind::Reuse => self.draw_vello(rs, kind, view),
-            Kind::Check => {
-                let first = self.draw_vello(rs, kind, view);
-                if first.failed == 0 {
-                    first
-                } else {
-                    let again = self.draw_gpu(rs, view);
-                    Sample {
-                        cull: first.cull + again.cull,
-                        scene: first.scene + again.scene,
-                        render: first.render + again.render,
-                        failed: first.failed,
-                        ..again
-                    }
-                }
-            }
+            Kind::Grow if self.fallback => self.draw_gpu(rs, view),
+            Kind::Vello | Kind::Reuse | Kind::Grow => self.draw_vello(rs, kind, view),
         };
+        if kind == Kind::Grow {
+            self.times.grew = grew;
+            self.times.failed = failed;
+            self.times.stuck = stuck;
+            self.times.buffer_bytes = self.buffer_bytes;
+        }
         if wait {
             let start = Instant::now();
             finish(rs);
@@ -85,6 +108,26 @@ impl Canvas {
         }
         self.last = Some((kind, view, content));
         Some(id)
+    }
+
+    /// Whether an overflow answer is still on its way, so another frame is needed to read it.
+    pub fn pending(&self) -> bool {
+        self.vello.as_ref().is_some_and(|r| r.overflow_pending())
+    }
+
+    /// Number of elements in the drawing.
+    pub fn total(&self) -> usize {
+        self.elements.len()
+    }
+
+    /// Forget grown buffers, so the next benchmark case starts from the defaults.
+    pub fn reset_growth(&mut self) {
+        if let Some(renderer) = self.vello.as_mut() {
+            renderer.reset_growth();
+        }
+        self.stuck = None;
+        self.buffer_bytes = 0;
+        self.last = None;
     }
 
     fn clear(&self, rs: &RenderState) {
@@ -154,20 +197,15 @@ impl Canvas {
             height: t.size.1.into(),
             antialiasing_method: vello::AaConfig::Area,
         };
-        let mut failed = 0;
-        if kind == Kind::Check {
-            // waits for the GPU between its two halves, to read the counters
-            #[allow(deprecated)]
-            let job = renderer.render_to_texture_async(&rs.device, &rs.queue, &self.frame, &t.view, &params, vello::low_level::DebugLayers::none());
-            match vello::util::block_on_wgpu(&rs.device, job) {
-                // no counters = cannot tell, so treat as failed
-                Ok(counters) => failed = counters.map_or(u32::MAX, |c| c.failed),
-                Err(e) => panic!("render failed: {e}"),
-            }
-        } else if let Err(e) = renderer.render_to_texture(&rs.device, &rs.queue, &self.frame, &t.view, &params) {
+        let done = if kind == Kind::Grow {
+            renderer.render_tracked(&rs.device, &rs.queue, &self.frame, &t.view, &params)
+        } else {
+            renderer.render_to_texture(&rs.device, &rs.queue, &self.frame, &t.view, &params)
+        };
+        if let Err(e) = done {
             panic!("render failed: {e}");
         }
-        Sample { cull: (culled - start).as_secs_f32() * 1000.0, scene: (built - culled).as_secs_f32() * 1000.0, render: millis(built), shown: shown.len(), failed, ..Default::default() }
+        Sample { cull: (culled - start).as_secs_f32() * 1000.0, scene: (built - culled).as_secs_f32() * 1000.0, render: millis(built), shown: shown.len(), ..Default::default() }
     }
 
     /// The red channel of every canvas pixel. Compute `vello` has fixed GPU buffers and can

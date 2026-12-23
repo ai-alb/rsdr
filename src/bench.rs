@@ -17,13 +17,11 @@ const SAMPLES: usize = 30;
 /// Slow cases (frames longer than `SLOW_MS`) stop at this many samples.
 const SLOW_SAMPLES: usize = 10;
 const SLOW_MS: f32 = 200.0;
-/// Red channel values: below `INKED` a pixel is clearly drawn, above `BLANK` clearly empty.
-/// The gap between them ignores edge smoothing differences between renderers.
-const INKED: u8 = 160;
+/// Red channel values above this are clearly empty.
 const BLANK: u8 = 230;
 const GRID_SCENES: usize = GRID_COUNTS.len() * GRID_ZOOMS.len();
-/// Each scene is drawn by every renderer before the next one.
-const CASES: usize = (GRID_SCENES + HUGE_COUNTS.len() * HUGE_ZOOMS.len()) * Kind::ALL.len();
+/// Each scene is drawn by both benchmarked renderers before the next one.
+const CASES: usize = (GRID_SCENES + HUGE_COUNTS.len() * HUGE_ZOOMS.len()) * Kind::BENCH.len();
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Kind {
@@ -33,19 +31,21 @@ pub enum Kind {
     Vello,
     /// Compute `vello`, each shape encoded once and only moved / zoomed after.
     Reuse,
-    /// `Reuse` that reads the overflow flag back and redraws with `vello_gpu` if it is set.
-    Check,
+    /// `Reuse` that reads the buffer counters back later, grows what overflowed and draws again.
+    Grow,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 4] = [Kind::Gpu, Kind::Vello, Kind::Reuse, Kind::Check];
+    pub const ALL: [Kind; 4] = [Kind::Gpu, Kind::Vello, Kind::Reuse, Kind::Grow];
+    /// Compute `vello` only: as it comes, and with growing buffers.
+    pub const BENCH: [Kind; 2] = [Kind::Reuse, Kind::Grow];
 
     pub fn name(self) -> &'static str {
         match self {
             Kind::Gpu => "vello_gpu",
             Kind::Vello => "vello",
             Kind::Reuse => "vello reuse",
-            Kind::Check => "reuse check",
+            Kind::Grow => "vello grow",
         }
     }
 }
@@ -65,8 +65,15 @@ pub struct Sample {
     pub gpu: f32,
     /// Time since the previous frame.
     pub interval: f32,
-    /// Compute `vello` overflow bits, `Kind::Check` only. Not 0: the frame was redrawn with `vello_gpu`.
+    /// The rest is `Kind::Grow` only, and tells about earlier frames.
+    /// Overflow bits of the newest frame reported.
     pub failed: u32,
+    /// 1 if an overflow was answered with bigger buffers.
+    pub grew: u32,
+    /// An overflow that bigger buffers cannot solve.
+    pub stuck: bool,
+    /// Total size of the bump buffers.
+    pub buffer_bytes: u64,
 }
 
 impl Sample {
@@ -81,10 +88,9 @@ pub struct Bench {
     samples: Vec<Sample>,
     report: String,
     ink: Option<f32>,
-    /// Percent of the `vello_gpu` drawn pixels missing from this case.
-    lost: Option<f32>,
-    /// The `vello_gpu` picture of the current scene.
-    reference: Option<Vec<u8>>,
+    /// Counted over every frame of the case, warm-up included.
+    grows: u32,
+    stuck: bool,
 }
 
 impl Bench {
@@ -92,9 +98,10 @@ impl Bench {
         let report = format!(
             "{header}\ngrid = heavy shapes (count = shapes). path = one huge filled + outlined path (count = curve segments).\n\
              Median ms of {SAMPLES} frames ({SLOW_SAMPLES} if over {SLOW_MS:.0} ms). worst = longest frame interval.\n\
-             lost = part of the vello_gpu picture missing.\n\
-             reuse check: failed = overflow bits, not 0 = redrawn with vello_gpu (both times counted).\n\
-             renderer    load   count  zoom  |  shown |   cull  scene  render    cpu    gpu | interval  worst |    ink   lost failed\n"
+             ink = part of the canvas drawn on; 0.0% = blank.\n\
+             vello reuse: default buffers, no check. vello grow: grows = overflows answered with bigger buffers,\n\
+             MB = size of those buffers, failed = flag of the last frame (0x0 = fitted), stuck = cannot grow enough.\n\
+             renderer    load   count  zoom  |  shown |   cull  scene  render    cpu    gpu | interval  worst |    ink grows    MB failed\n"
         );
         Self {
             case: 0,
@@ -102,8 +109,8 @@ impl Bench {
             samples: Vec::with_capacity(SAMPLES),
             report,
             ink: None,
-            lost: None,
-            reference: None,
+            grows: 0,
+            stuck: false,
         }
     }
 
@@ -123,33 +130,22 @@ impl Bench {
         format!("{}running: {} {} {} {:.0}%\n", self.report, kind.name(), load_name(content.load), content.count, zoom * 100.0)
     }
 
-    /// True on the first frame of a case (a warm-up frame), where the picture is checked.
+    /// True on the last warm-up frame of a case, where the picture is checked: by then the
+    /// buffers have had time to grow.
     pub fn wants_pixels(&self) -> bool {
-        self.frame == 0
+        self.frame == WARMUP - 1
     }
 
     /// The red channel of the picture just drawn for the current case.
     pub fn set_pixels(&mut self, pixels: Option<Vec<u8>>) {
-        let (kind, _, _) = self.case();
-        self.ink = pixels.as_ref().map(|p| percent(p.iter().filter(|&&v| v < BLANK).count(), p.len()));
-        if kind == Kind::Gpu {
-            self.lost = None;
-            self.reference = pixels;
-        } else {
-            self.lost = match (&self.reference, &pixels) {
-                (Some(want), Some(got)) if want.len() == got.len() => {
-                    let drawn = want.iter().filter(|&&v| v < INKED).count();
-                    let missing = want.iter().zip(got).filter(|(&w, &g)| w < INKED && g > BLANK).count();
-                    Some(percent(missing, drawn))
-                }
-                _ => None,
-            };
-        }
+        self.ink = pixels.map(|p| percent(p.iter().filter(|&&v| v < BLANK).count(), p.len()));
     }
 
     /// Record the frame just drawn. Returns the report after the last case.
     pub fn push(&mut self, sample: Sample) -> Option<String> {
         self.frame += 1;
+        self.grows += sample.grew;
+        self.stuck |= sample.stuck;
         if self.frame <= WARMUP {
             return None;
         }
@@ -165,8 +161,15 @@ impl Bench {
             (all[(all.len() - 1) / 2] + all[all.len() / 2]) / 2.0
         };
         let worst = self.samples.iter().map(|s| s.interval).fold(0.0, f32::max);
+        let (grows, megabytes, failed) = if kind == Kind::Grow {
+            let last = self.samples.last().copied().unwrap_or_default();
+            let failed = if self.stuck { "stuck".into() } else { format!("{:#x}", last.failed) };
+            (self.grows.to_string(), format!("{:.0}", last.buffer_bytes as f64 / f64::from(1 << 20)), failed)
+        } else {
+            ("-".into(), "-".into(), "-".into())
+        };
         let row = format!(
-            "{:<11} {:<4} {:>7}  {:>3.0}%  | {:>6} | {:>6.2} {:>6.2} {:>7.2} {:>6.2} {:>6.2} | {:>8.1} {worst:>6.1} | {:>6} {:>6} {:>6}\n",
+            "{:<11} {:<4} {:>7}  {:>3.0}%  | {:>6} | {:>6.2} {:>6.2} {:>7.2} {:>6.2} {:>6.2} | {:>8.1} {worst:>6.1} | {:>6} {grows:>5} {megabytes:>5} {failed:>6}\n",
             kind.name(),
             load_name(content.load),
             content.count,
@@ -179,15 +182,12 @@ impl Bench {
             median(|s| s.gpu),
             median(|s| s.interval),
             self.ink.map_or("?".into(), |v| format!("{v:.1}%")),
-            match self.lost {
-                Some(v) => format!("{v:.1}%"),
-                None if kind == Kind::Gpu => "ref".into(),
-                None => "?".into(),
-            },
-            if kind == Kind::Check { format!("{:#x}", self.samples[0].failed) } else { "-".into() },
         );
         self.report.push_str(&row);
         self.samples.clear();
+        self.ink = None;
+        self.grows = 0;
+        self.stuck = false;
         self.frame = 0;
         self.case += 1;
         (self.case == CASES).then(|| std::mem::take(&mut self.report))
@@ -195,8 +195,8 @@ impl Bench {
 }
 
 fn case_at(case: usize) -> (Kind, Content, f64) {
-    let kind = Kind::ALL[case % Kind::ALL.len()];
-    let scene = case / Kind::ALL.len();
+    let kind = Kind::BENCH[case % Kind::BENCH.len()];
+    let scene = case / Kind::BENCH.len();
     let (load, count, zoom) = if scene < GRID_SCENES {
         (Load::Grid, GRID_COUNTS[scene / GRID_ZOOMS.len()], GRID_ZOOMS[scene % GRID_ZOOMS.len()])
     } else {

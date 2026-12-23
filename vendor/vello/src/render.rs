@@ -27,6 +27,10 @@ pub struct Render {
 
     #[cfg(feature = "debug_layers")]
     captured_buffers: Option<CapturedBuffers>,
+
+    /// Patched: smallest bump buffer sizes to use, and what this frame got (`grow.rs`).
+    pub(crate) floor: [u32; 7],
+    pub(crate) used: crate::grow::Used,
 }
 
 #[cfg(feature = "debug_layers")]
@@ -125,6 +129,8 @@ impl Render {
             mask_buf: None,
             #[cfg(feature = "debug_layers")]
             captured_buffers: None,
+            floor: [0; 7],
+            used: Default::default(),
         }
     }
 
@@ -201,8 +207,9 @@ impl Render {
         for image in images.images {
             recording.write_image(image_atlas, image.1, image.2, image.0.clone());
         }
-        let cpu_config =
+        let mut cpu_config =
             RenderConfig::new(&layout, params.width, params.height, &params.base_color);
+        self.used = crate::grow::apply(&mut cpu_config, &self.floor);
         // HACK: The coarse workgroup counts is the number of active bins.
         if (cpu_config.workgroup_counts.coarse.0
             * cpu_config.workgroup_counts.coarse.1

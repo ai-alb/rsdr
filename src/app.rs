@@ -28,7 +28,7 @@ impl App {
             view: Affine::IDENTITY,
             count: 1_000,
             heavy: true,
-            kind: Kind::Gpu,
+            kind: Kind::Grow,
             continuous: false,
             bench: None,
             note: String::new(),
@@ -67,7 +67,7 @@ impl eframe::App for App {
                             Kind::Gpu => "Paths prepared on the CPU",
                             Kind::Vello => "Paths prepared on the GPU",
                             Kind::Reuse => "Prepared on the GPU, shapes encoded once",
-                            Kind::Check => "Same, checks for overflow and falls back to vello_gpu",
+                            Kind::Grow => "Same, grows GPU buffers when a frame does not fit",
                         };
                         if ui.selectable_label(self.kind == kind, kind.name()).on_hover_text(tip).clicked() {
                             self.kind = kind;
@@ -84,10 +84,11 @@ impl eframe::App for App {
                 });
                 ui.separator();
                 let run = egui::Button::new("Run benchmark");
-                if ui.add_enabled(!running, run).on_hover_text("Measure many shapes and one huge path on a 4K canvas, copy the report (several minutes)").clicked() {
+                if ui.add_enabled(!running, run).on_hover_text("Measure compute vello on a 4K canvas, many shapes and one huge path, copy the report (several minutes)").clicked() {
                     match frame.wgpu_render_state() {
                         Some(rs) => {
                             self.bench = Some(Bench::new(gpu_line(rs)));
+                            self.canvas.reset_growth();
                             self.note.clear();
                         }
                         None => self.note = "Benchmark not started: no graphics device".into(),
@@ -95,6 +96,7 @@ impl eframe::App for App {
                 }
                 if ui.add_enabled(running, egui::Button::new("Stop")).on_hover_text("Cancel the benchmark").clicked() {
                     self.bench = None;
+                    self.canvas.reset_growth();
                     self.note = "Benchmark stopped".into();
                 }
             });
@@ -107,14 +109,16 @@ impl eframe::App for App {
                     format!("Benchmark {current} of {total}: keep this window in front, do not touch it")
                 }
                 None => format!(
-                    "Zoom {:.0} %   |   canvas CPU {:.2} ms   |   frame interval {dt:.1} ms",
+                    "Zoom {:.0} %   |   drawn {} of {}   |   canvas CPU {:.2} ms   |   frame interval {dt:.1} ms",
                     self.view.as_coeffs()[0] * 100.0,
+                    self.canvas.times.shown,
+                    self.canvas.total(),
                     self.canvas.times.cpu()
                 ),
             };
             ui.label(state);
-            if self.bench.is_none() && self.canvas.times.failed != 0 {
-                ui.label(format!("Overflow (flag {:#x}): drawn with vello_gpu", self.canvas.times.failed));
+            if self.bench.is_none() && self.canvas.fallback {
+                ui.label("Too big for compute vello: drawn with vello_gpu");
             }
             if !self.note.is_empty() {
                 ui.label(&self.note);
@@ -151,8 +155,9 @@ impl eframe::App for App {
                         ((w, h), self.kind, content, Affine::scale(ppp) * self.view, self.continuous)
                     }
                 };
-                // clearing costs an upload, so a benchmark does it only on the frame it checks
-                let clear = self.bench.as_ref().map_or(true, |b| b.wants_pixels());
+                // clearing costs an upload, so a benchmark does it only on the frame it checks.
+                // `Grow` keeps the old picture while its buffers grow.
+                let clear = self.bench.as_ref().map_or(kind != Kind::Grow, |b| b.wants_pixels());
                 let drawn = self.canvas.draw(rs, size, kind, view, content, always, self.bench.is_some(), clear);
                 if let Some(id) = drawn {
                     let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
@@ -171,9 +176,11 @@ impl eframe::App for App {
                             ui.ctx().copy_text(report.clone());
                             self.note = save(&report);
                             self.bench = None;
+                            self.canvas.reset_growth();
                             // one more frame, so the status bar and canvas leave the benchmark
                             ui.ctx().request_repaint();
                         } else if bench.progress().0 != running_case {
+                            self.canvas.reset_growth();
                             // keep the finished rows on disk, in case a heavier case ends the app
                             let saved = save(&bench.partial());
                             if saved.contains("failed") {
@@ -184,7 +191,8 @@ impl eframe::App for App {
                 }
             }
         });
-        if self.continuous || self.bench.is_some() {
+        // an overflow answer is read by drawing one more frame
+        if self.continuous || self.bench.is_some() || self.canvas.pending() {
             ui.ctx().request_repaint();
         }
     }

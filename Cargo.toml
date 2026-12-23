@@ -11,7 +11,7 @@ vello_common = { version = "=0.5.0", default-features = false, features = ["std"
 vello = { version = "=0.12.1", default-features = false, features = ["wgpu"] } # compute renderer, under test
 rfd = { version = "0.18.0", default-features = false } # message box: no console in release
 
-# Local copy with one patch: the async render reads the buffer overflow flag back (`vendor/vello/src/lib.rs`).
+# Local copy with one patch: GPU buffers grow after an overflow (`vendor/vello/src/grow.rs`).
 [patch.crates-io]
 vello = { path = "vendor/vello" }
 

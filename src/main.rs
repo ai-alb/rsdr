@@ -11,11 +11,28 @@ fn message(text: String) {
     rfd::MessageDialog::new().set_level(rfd::MessageLevel::Error).set_title("rsdraw").set_description(text).show();
 }
 
+/// Ask for the card's own buffer limits, so compute `vello`'s buffers have room to grow.
+fn device(adapter: &eframe::wgpu::Adapter) -> eframe::wgpu::DeviceDescriptor<'static> {
+    let card = adapter.limits();
+    eframe::wgpu::DeviceDescriptor {
+        label: Some("rsdraw device"),
+        required_limits: eframe::wgpu::Limits {
+            // as egui asks: large enough for a 4K+ window
+            max_texture_dimension_2d: 8192,
+            max_buffer_size: card.max_buffer_size,
+            max_storage_buffer_binding_size: card.max_storage_buffer_binding_size,
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
+
 fn main() -> eframe::Result {
     std::panic::set_hook(Box::new(|p| message(format!("rsdraw crashed.\n\n{p}"))));
     let mut wgpu_cfg = eframe::egui_wgpu::WgpuConfiguration::default();
     if let eframe::egui_wgpu::WgpuSetup::CreateNew(c) = &mut wgpu_cfg.wgpu_setup {
         c.instance_descriptor.backends = eframe::wgpu::Backends::DX12;
+        c.device_descriptor = std::sync::Arc::new(device);
     }
     let viewport = egui::ViewportBuilder::default().with_title("rsdraw").with_inner_size([1280.0, 800.0]);
     let opts = eframe::NativeOptions { viewport, wgpu_options: wgpu_cfg, ..Default::default() };

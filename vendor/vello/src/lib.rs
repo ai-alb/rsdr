@@ -109,6 +109,9 @@
 )]
 
 mod debug;
+/// Patched in: grow the fixed GPU buffers after an overflow.
+#[cfg(feature = "wgpu")]
+mod grow;
 mod recording;
 mod render;
 mod scene;
@@ -134,6 +137,8 @@ pub mod low_level {
 
     pub use vello_encoding;
 }
+#[cfg(feature = "wgpu")]
+pub use grow::{Overflow, OverflowState};
 /// Styling and composition primitives.
 pub use peniko;
 /// 2D geometry, with a focus on curves.
@@ -334,6 +339,7 @@ pub struct Renderer {
     resolver: Resolver,
     image_atlas: Option<recording::ImageProxy>,
     shaders: FullShaders,
+    growth: grow::Growth,
     #[cfg(feature = "debug_layers")]
     debug: debug::DebugRenderer,
     #[cfg(feature = "wgpu-profiler")]
@@ -450,6 +456,7 @@ impl Renderer {
             resolver: Resolver::new(),
             image_atlas: None,
             shaders,
+            growth: Default::default(),
             #[cfg(feature = "debug_layers")]
             debug,
             #[cfg(feature = "wgpu-profiler")]
@@ -734,9 +741,7 @@ impl Renderer {
         // TODO: turn this on; the download feature interacts with CPU dispatch.
         // Currently this is always enabled when the `debug_layers` setting is enabled as the bump
         // counts are used for debug visualiation.
-        // Patched: always read the bump counters back, so callers can see `failed` (buffer overflow)
-        // without `debug_layers`, whose `lines` download panics when that buffer overflows.
-        let robust = true;
+        let robust = cfg!(feature = "debug_layers");
         let recording = render.render_encoding_coarse(
             encoding,
             &mut self.resolver,
