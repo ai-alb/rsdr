@@ -1,67 +1,171 @@
-//! The floating cards and their buttons. Only `egui` and the icons, so it compiles on its own.
+//! The look of the floating cards and everything on them. Only `egui` and the icons, so it
+//! compiles on its own.
 
-use eframe::egui::{self, Color32};
+use eframe::egui::{self, pos2, vec2, Align2, Color32, FontId, Rect, Sense, Stroke, StrokeKind, Vec2};
 
 use super::icons::{self, Icon};
 
 pub const RED: Color32 = Color32::from_rgb(224, 49, 49);
-/// Side of the usual button.
+/// Side of a button inside a card.
 pub const BUTTON: f32 = 32.0;
+/// Side of a button of a bar.
+pub const BAR: f32 = 36.0;
+/// Width inside the style card.
+pub const PANEL_WIDTH: f32 = 200.0;
+/// Width inside the menu card.
+pub const MENU_WIDTH: f32 = 224.0;
+const SWATCH: f32 = 24.0;
 
-/// Background of a chosen button, and the colour of its icon.
-pub fn accent(dark: bool) -> (Color32, Color32) {
+/// The colours of the interface.
+pub struct Paint {
+    pub card: Color32,
+    pub button: Color32,
+    pub hover: Color32,
+    /// Behind a chosen tool, and the colour of its icon.
+    pub chosen: Color32,
+    pub chosen_ink: Color32,
+    /// Behind the chosen word of a row, and the word itself.
+    pub accent: Color32,
+    pub accent_ink: Color32,
+    pub text: Color32,
+    pub faint: Color32,
+    pub line: Color32,
+}
+
+pub fn colors(dark: bool) -> Paint {
+    let c = Color32::from_rgb;
     if dark {
-        (Color32::from_rgb(64, 62, 106), Color32::from_rgb(224, 223, 255))
+        Paint {
+            card: c(35, 35, 41),
+            button: c(46, 45, 57),
+            hover: c(56, 55, 69),
+            chosen: c(64, 62, 106),
+            chosen_ink: c(224, 223, 255),
+            accent: c(168, 165, 255),
+            accent_ink: c(18, 18, 18),
+            text: c(227, 227, 232),
+            faint: c(139, 139, 149),
+            line: c(61, 61, 72),
+        }
     } else {
-        (Color32::from_rgb(224, 223, 255), Color32::from_rgb(48, 46, 110))
+        Paint {
+            card: Color32::WHITE,
+            button: c(241, 240, 245),
+            hover: c(231, 230, 238),
+            chosen: c(224, 223, 255),
+            chosen_ink: c(48, 46, 110),
+            accent: c(91, 87, 209),
+            accent_ink: Color32::WHITE,
+            text: c(27, 27, 31),
+            faint: c(110, 110, 120),
+            line: c(222, 222, 228),
+        }
+    }
+}
+
+fn paint_of(ui: &egui::Ui) -> Paint {
+    colors(ui.visuals().dark_mode)
+}
+
+/// Give the things `egui` draws itself (popups, text boxes, plain buttons) the same colours.
+pub fn set_style(ctx: &egui::Context) {
+    for (theme, dark) in [(egui::Theme::Dark, true), (egui::Theme::Light, false)] {
+        let p = colors(dark);
+        let mut v = if dark { egui::Visuals::dark() } else { egui::Visuals::light() };
+        v.window_fill = p.card;
+        v.window_stroke = Stroke::new(1.0, p.line);
+        v.weak_text_color = Some(p.faint);
+        v.selection.bg_fill = p.chosen;
+        v.selection.stroke = Stroke::new(1.0, p.chosen_ink);
+        v.widgets.noninteractive.fg_stroke.color = p.text;
+        v.widgets.noninteractive.bg_stroke.color = p.line;
+        v.widgets.inactive.fg_stroke.color = p.text;
+        v.widgets.inactive.weak_bg_fill = p.button;
+        v.widgets.hovered.weak_bg_fill = p.hover;
+        v.widgets.active.weak_bg_fill = p.hover;
+        ctx.set_visuals_of(theme, v);
     }
 }
 
 /// The box a card sits in.
-pub fn frame(dark: bool) -> egui::Frame {
-    let fill = if dark { Color32::from_rgb(35, 35, 41) } else { Color32::WHITE };
-    let edge = if dark { Color32::from_rgb(52, 52, 60) } else { Color32::from_rgb(222, 222, 228) };
+pub fn frame(dark: bool, margin: f32) -> egui::Frame {
     egui::Frame::NONE
-        .fill(fill)
-        .stroke(egui::Stroke::new(1.0, edge))
+        .fill(colors(dark).card)
         .corner_radius(8.0)
-        .inner_margin(4.0)
-        .shadow(egui::Shadow { offset: [0, 1], blur: 8, spread: 0, color: Color32::from_black_alpha(70) })
+        .inner_margin(margin)
+        .shadow(egui::Shadow { offset: [0, 5], blur: 14, spread: 0, color: Color32::from_black_alpha(72) })
 }
 
-/// A square button with an icon. `chosen` highlights it; `key` is printed in its corner.
-pub fn button(ui: &mut egui::Ui, icon: Icon, chosen: bool, key: &str, tip: &str) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(egui::Vec2::splat(BUTTON), egui::Sense::click());
+fn icon_button(ui: &mut egui::Ui, side: f32, rest: bool, icon: Icon, chosen: bool, key: &str, tip: &str) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(side), Sense::click());
     let enabled = ui.is_enabled();
-    let dark = ui.visuals().dark_mode;
-    let (back, ink) = accent(dark);
-    if chosen {
-        ui.painter().rect_filled(rect, 6.0, back);
+    let p = paint_of(ui);
+    let back = if chosen {
+        Some(p.chosen)
     } else if enabled && resp.hovered() {
-        ui.painter().rect_filled(rect, 6.0, ui.visuals().widgets.hovered.weak_bg_fill);
+        Some(p.hover)
+    } else {
+        rest.then_some(p.button)
+    };
+    if let Some(back) = back {
+        ui.painter().rect_filled(rect, 8.0, back);
     }
     let color = if !enabled {
-        ui.visuals().weak_text_color().gamma_multiply(0.5)
+        p.faint.gamma_multiply(0.6)
     } else if icon == Icon::Delete {
         RED
     } else if chosen {
-        ink
+        p.chosen_ink
     } else {
-        ui.visuals().text_color()
+        p.text
     };
     icons::paint(ui.painter(), icons::square(rect, 18.0), icon, color);
     if !key.is_empty() {
-        let corner = rect.right_bottom() - egui::vec2(3.0, 1.0);
-        ui.painter().text(corner, egui::Align2::RIGHT_BOTTOM, key, egui::FontId::proportional(9.0), color.gamma_multiply(0.7));
+        let corner = rect.right_bottom() - vec2(3.0, 1.0);
+        ui.painter().text(corner, Align2::RIGHT_BOTTOM, key, FontId::proportional(10.0), p.faint);
     }
     resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, chosen, tip));
     resp.on_hover_text(tip).on_disabled_hover_text(tip)
 }
 
+/// A square button with an icon inside a card. `chosen` highlights it.
+pub fn button(ui: &mut egui::Ui, icon: Icon, chosen: bool, tip: &str) -> egui::Response {
+    icon_button(ui, BUTTON, true, icon, chosen, "", tip)
+}
+
+/// The button of a bar: flat until chosen. `key` is printed in its corner.
+pub fn bar_button(ui: &mut egui::Ui, icon: Icon, chosen: bool, key: &str, tip: &str) -> egui::Response {
+    icon_button(ui, BAR, false, icon, chosen, key, tip)
+}
+
+/// A button with words. `rest`: it has a background when not chosen.
+pub fn chip(ui: &mut egui::Ui, text: &str, size: f32, min: Vec2, chosen: bool, rest: bool, tip: &str) -> egui::Response {
+    let p = paint_of(ui);
+    let ink = if chosen { p.chosen_ink } else { p.text };
+    let galley = ui.painter().layout_no_wrap(text.to_owned(), FontId::proportional(size), ink);
+    let want = vec2((galley.size().x + 16.0).max(min.x), min.y);
+    let (rect, resp) = ui.allocate_exact_size(want, Sense::click());
+    let enabled = ui.is_enabled();
+    let back = if chosen {
+        Some(p.chosen)
+    } else if enabled && resp.hovered() {
+        Some(p.hover)
+    } else {
+        rest.then_some(p.button)
+    };
+    if let Some(back) = back {
+        ui.painter().rect_filled(rect, 8.0, back);
+    }
+    let at = rect.center() - galley.size() / 2.0;
+    ui.painter().galley(at, galley, ink);
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, chosen, tip));
+    resp.on_hover_text(tip)
+}
+
 /// The small name above a group of buttons.
 pub fn heading(ui: &mut egui::Ui, text: &str) {
-    ui.add_space(4.0);
-    ui.label(egui::RichText::new(text).small().weak());
+    ui.add_space(5.0);
+    ui.label(egui::RichText::new(text).size(12.0));
 }
 
 /// One button per choice, side by side; the chosen one is highlighted.
@@ -69,8 +173,9 @@ pub fn choices<T: PartialEq + Copy>(ui: &mut egui::Ui, title: &str, now: T, list
     let mut picked = None;
     heading(ui, title);
     ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
         for &(value, icon, tip) in list {
-            if button(ui, icon, now == value, "", tip).clicked() {
+            if button(ui, icon, now == value, tip).clicked() {
                 picked = Some(value);
             }
         }
@@ -78,14 +183,163 @@ pub fn choices<T: PartialEq + Copy>(ui: &mut egui::Ui, title: &str, now: T, list
     picked
 }
 
+/// A setting with two answers: its name, then both words in one outline, the chosen one filled.
+/// `now` is true when the first word holds. Returns the answer clicked.
+pub fn pair(ui: &mut egui::Ui, title: &str, now: bool, names: [&str; 2], tips: [&str; 2]) -> Option<bool> {
+    let p = paint_of(ui);
+    let width = ui.available_width();
+    let (row, _) = ui.allocate_exact_size(vec2(width, BUTTON), Sense::hover());
+    let painter = ui.painter().clone();
+    painter.text(row.left_center() + vec2(8.0, 0.0), Align2::LEFT_CENTER, title, FontId::proportional(13.0), p.text);
+    let galleys = names.map(|n| painter.layout_no_wrap(n.to_owned(), FontId::proportional(12.0), Color32::PLACEHOLDER));
+    let widths = [0, 1].map(|i| (galleys[i].size().x + 18.0).max(32.0));
+    let right = row.right() - 8.0;
+    let outline = Rect::from_min_max(pos2(right - widths[0] - widths[1] - 4.0, row.center().y - 14.0), pos2(right, row.center().y + 14.0));
+    painter.rect_stroke(outline, 8.0, Stroke::new(1.0, p.line), StrokeKind::Inside);
+    let mut left = outline.left() + 2.0;
+    let mut picked = None;
+    for (i, galley) in galleys.into_iter().enumerate() {
+        let part = Rect::from_min_size(pos2(left, outline.top() + 2.0), vec2(widths[i], 24.0));
+        left += widths[i];
+        let resp = ui.interact(part, ui.id().with((title, i)), Sense::click());
+        let chosen = now == (i == 0);
+        if chosen {
+            painter.rect_filled(part, 6.0, p.accent);
+        } else if resp.hovered() {
+            painter.rect_filled(part, 6.0, p.hover);
+        }
+        let ink = if chosen { p.accent_ink } else { p.text };
+        painter.galley(part.center() - galley.size() / 2.0, galley, ink);
+        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, chosen, names[i]));
+        if resp.on_hover_text(tips[i]).clicked() {
+            picked = Some(i == 0);
+        }
+    }
+    picked
+}
+
+/// A line of the menu: an icon and words, the whole width.
+pub fn item(ui: &mut egui::Ui, icon: Icon, text: &str, tip: &str) -> egui::Response {
+    let p = paint_of(ui);
+    let width = ui.available_width();
+    let (row, resp) = ui.allocate_exact_size(vec2(width, BUTTON), Sense::click());
+    if resp.hovered() {
+        ui.painter().rect_filled(row, 6.0, p.hover);
+    }
+    let at = Rect::from_center_size(row.left_center() + vec2(18.0, 0.0), Vec2::splat(18.0));
+    icons::paint(ui.painter(), at, icon, p.text);
+    ui.painter().text(row.left_center() + vec2(38.0, 0.0), Align2::LEFT_CENTER, text, FontId::proportional(13.0), p.text);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, text));
+    resp.on_hover_text(tip)
+}
+
+/// The thin line between groups of the menu.
+pub fn divider(ui: &mut egui::Ui) {
+    let p = paint_of(ui);
+    let width = ui.available_width();
+    let (rect, _) = ui.allocate_exact_size(vec2(width, 3.0), Sense::hover());
+    ui.painter().hline(rect.x_range(), rect.center().y, Stroke::new(1.0, p.line));
+}
+
+/// The short upright line between groups of a row.
+pub fn upright(ui: &mut egui::Ui, height: f32) {
+    let p = paint_of(ui);
+    let (rect, _) = ui.allocate_exact_size(vec2(5.0, height), Sense::hover());
+    ui.painter().vline(rect.center().x, rect.y_range(), Stroke::new(1.0, p.line));
+}
+
+/// A colour square. `colour` `None` = no colour, drawn as a chequer board.
+pub fn swatch(ui: &mut egui::Ui, colour: Option<Color32>, chosen: bool, tip: &str) -> egui::Response {
+    let p = paint_of(ui);
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(SWATCH), Sense::click());
+    match colour {
+        Some(colour) => {
+            ui.painter().rect_filled(rect, 6.0, colour);
+        }
+        None => {
+            ui.painter().rect_filled(rect, 6.0, p.button);
+            let step = SWATCH / 6.0;
+            for x in 0..6 {
+                for y in 0..6 {
+                    // the corners stay round
+                    if (x + y) % 2 == 0 || ((x == 0 || x == 5) && (y == 0 || y == 5)) {
+                        continue;
+                    }
+                    let square = Rect::from_min_size(rect.min + vec2(x as f32, y as f32) * step, Vec2::splat(step));
+                    ui.painter().rect_filled(square, 0.0, p.line);
+                }
+            }
+        }
+    }
+    if chosen {
+        ui.painter().rect_stroke(rect.expand(3.0), 8.0, Stroke::new(2.0, p.accent), StrokeKind::Inside);
+    } else if resp.hovered() {
+        ui.painter().rect_stroke(rect.expand(2.0), 7.0, Stroke::new(1.0, p.faint), StrokeKind::Inside);
+    }
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, chosen, tip));
+    resp.on_hover_text(tip)
+}
+
+/// A square that opens a box under it. Clicking the square again leaves the box open: it closes
+/// by `Esc` or a click elsewhere.
+pub fn popup(ui: &mut egui::Ui, anchor: &egui::Response, add: impl FnOnce(&mut egui::Ui)) {
+    let open = anchor.clicked().then_some(egui::SetOpenCommand::Bool(true));
+    let id = egui::Popup::default_response_id(anchor);
+    egui::Popup::menu(anchor)
+        .open_memory(open)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .gap(6.0)
+        .show(add);
+    if anchor.clicked() {
+        egui::Popup::open_id(ui.ctx(), id);
+    }
+}
+
+/// The opacity bar with its ends named. Returns true when the value changed.
+pub fn opacity(ui: &mut egui::Ui, value: &mut u8) -> bool {
+    let p = paint_of(ui);
+    heading(ui, "Opacity");
+    let width = ui.available_width();
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, 16.0), Sense::click_and_drag());
+    let mut new = *value;
+    if let Some(at) = resp.interact_pointer_pos() {
+        let part = ((at.x - rect.left()) / rect.width()).clamp(0.0, 1.0);
+        // steps of 10, never fully clear
+        new = ((part * 10.0).round() as u8 * 10).clamp(10, 100);
+    }
+    let bar = Rect::from_center_size(rect.center(), vec2(rect.width(), 4.0));
+    ui.painter().rect_filled(bar, 2.0, p.button);
+    let filled = Rect::from_min_size(bar.min, vec2(bar.width() * f32::from(new) / 100.0, 4.0));
+    ui.painter().rect_filled(filled, 2.0, p.accent);
+    let ends = FontId::proportional(11.0);
+    let (under, _) = ui.allocate_exact_size(vec2(width, 13.0), Sense::hover());
+    ui.painter().text(under.left_center(), Align2::LEFT_CENTER, "0", ends.clone(), p.faint);
+    ui.painter().text(under.right_center(), Align2::RIGHT_CENTER, "100", ends, p.faint);
+    let changed = new != *value;
+    *value = new;
+    resp.on_hover_text(format!("How solid the shape is: {new} %"));
+    changed
+}
+
 /// A small cross, for closing a tab or a message.
 pub fn close(ui: &mut egui::Ui, tip: &str) -> egui::Response {
-    let (rect, resp) = ui.allocate_exact_size(egui::Vec2::splat(20.0), egui::Sense::click());
+    let (rect, resp) = ui.allocate_exact_size(Vec2::splat(20.0), Sense::click());
+    cross(ui, rect, resp, tip)
+}
+
+/// The cross at `rect`, for one that lies over something else.
+pub fn cross_at(ui: &mut egui::Ui, rect: Rect, tip: &str) -> egui::Response {
+    let resp = ui.interact(rect, ui.id().with(tip), Sense::click());
+    cross(ui, rect, resp, tip)
+}
+
+fn cross(ui: &egui::Ui, rect: Rect, resp: egui::Response, tip: &str) -> egui::Response {
+    let p = paint_of(ui);
     let enabled = ui.is_enabled();
     if enabled && resp.hovered() {
-        ui.painter().rect_filled(rect, 4.0, ui.visuals().widgets.hovered.weak_bg_fill);
+        ui.painter().rect_filled(rect, 6.0, p.hover);
     }
-    let color = if enabled { ui.visuals().text_color() } else { ui.visuals().weak_text_color().gamma_multiply(0.5) };
+    let color = if enabled { p.text } else { p.faint.gamma_multiply(0.6) };
     icons::paint(ui.painter(), icons::square(rect, 14.0), Icon::Close, color);
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, tip));
     resp.on_hover_text(tip)
