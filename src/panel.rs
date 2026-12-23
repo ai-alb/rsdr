@@ -6,6 +6,7 @@ use eframe::egui;
 use crate::app::App;
 use crate::arrange::Order;
 use crate::doc::{Dash, Element, Face, Fill, Head, LineShape, Look, Prop, Shape, Style, TEXT_SIZES};
+use crate::picture::size_text;
 use crate::shapes::Rgb;
 use crate::theme::{self, Role};
 use crate::tools::Tool;
@@ -160,10 +161,33 @@ impl App {
 
     pub(crate) fn style_panel(&mut self, ui: &mut egui::Ui) {
         let (style, kinds) = self.shown_style();
+        self.picture_section(ui);
         self.style_sections(ui, style, &kinds);
         if !self.selection.is_empty() {
             self.selection_sections(ui);
         }
+    }
+
+    /// What the one selected picture is.
+    fn picture_section(&self, ui: &mut egui::Ui) {
+        let mut chosen = self.selection.elements(&self.drawing);
+        let (Some(e), None) = (chosen.next(), chosen.next()) else { return };
+        let Some(picture) = &e.picture else { return };
+        let (width, height) = (picture.width, picture.height);
+        heading(ui, "Picture");
+        ui.label(format!("Type: {}", picture.kind()));
+        ui.label(format!("Resolution: {width} \u{d7} {height} px"));
+        ui.label(format!("Megapixels: {:.1}", f64::from(width) * f64::from(height) / 1e6));
+        ui.label(format!("File size: {}", size_text(picture.bytes.len())));
+        // on the canvas one unit is one pixel at 100 %; the two sides differ once stretched
+        let shown = e.rect();
+        let (across, down) = (shown.width() / f64::from(width) * 100.0, shown.height() / f64::from(height) * 100.0);
+        if (across - down).abs() < 0.5 {
+            ui.label(format!("Scale: {across:.0} %"));
+        } else {
+            ui.label(format!("Scale: {across:.0} % \u{d7} {down:.0} %"));
+        }
+        ui.label(format!("Angle: {:.1}\u{b0}", e.angle.to_degrees()));
     }
 
     fn style_sections(&mut self, ui: &mut egui::Ui, style: Style, kinds: &[Shape]) {

@@ -2,6 +2,7 @@
 //! No `egui` here, so it can be tested on its own.
 
 use std::f64::consts::{FRAC_PI_2, TAU};
+use std::sync::Arc;
 
 use vello_common::kurbo::{Affine, Point, Vec2};
 
@@ -17,6 +18,13 @@ pub(super) fn top_knob(frame: Frame, pad: f64, gap: f64) -> Point {
     // the nearer of the two pairs of sides; a side that runs along the line gives infinity
     let reach = (out.width() / 2.0 / sin.abs()).min(out.height() / 2.0 / cos.abs());
     frame.rect.center() - Vec2::new(0.0, reach + gap)
+}
+
+/// The angle all the shapes that keep one are turned by; 0 if they differ. Lines keep none.
+pub(super) fn shared_angle(elements: &[Arc<Element>]) -> f64 {
+    let mut angles = elements.iter().filter(|e| !e.shape.is_line()).map(|e| e.angle);
+    let Some(first) = angles.next() else { return 0.0 };
+    if angles.all(|a| (a - first).abs() < 1e-9) { first } else { 0.0 }
 }
 
 pub(super) fn moved_by(e: &Element, by: Vec2) -> Element {

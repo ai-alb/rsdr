@@ -324,7 +324,9 @@ impl Selection {
                 let centre = *centre;
                 let mut angle = (at - centre).atan2() - *from;
                 if shift {
-                    angle = (angle / ANGLE_STEP).round() * ANGLE_STEP;
+                    // steps of the angle it ends up at, so that upright can always be reached
+                    let base = shared_angle(&g.original);
+                    angle = ((base + angle) / ANGLE_STEP).round() * ANGLE_STEP - base;
                 }
                 *by = angle;
                 change(drawing, &g.original, |e| turned(e, centre, angle))
@@ -483,7 +485,7 @@ use nodes::node_moved;
 mod pins;
 use pins::PinDrag;
 mod transform;
-use transform::{moved_by, resized, scaled, top_knob, turned, Scale};
+use transform::{moved_by, resized, scaled, shared_angle, top_knob, turned, Scale};
 
 #[cfg(test)]
 mod tests;

@@ -84,6 +84,17 @@ impl Picture {
         Ok(Self { id: number(&bytes), bytes, width, height })
     }
 
+    /// The kind of file the bytes are.
+    pub fn kind(&self) -> &'static str {
+        match image::guess_format(&self.bytes) {
+            Ok(ImageFormat::Png) => "PNG",
+            Ok(ImageFormat::Jpeg) => "JPG",
+            Ok(ImageFormat::WebP) => "WebP",
+            Ok(ImageFormat::Gif) => "GIF",
+            _ => "Unknown",
+        }
+    }
+
     /// The pixels as drawn: turned as the file says, neither side over `side`, four bytes
     /// each. A GIF gives its first frame.
     pub fn pixels(&self, side: u32) -> Result<(u32, u32, Vec<u8>), String> {
@@ -95,6 +106,18 @@ impl Picture {
         }
         let image = image.into_rgba8();
         Ok((image.width(), image.height(), image.into_raw()))
+    }
+}
+
+/// A file size in words, in steps of 1024 as Explorer counts.
+pub fn size_text(bytes: usize) -> String {
+    let kb = bytes as f64 / 1024.0;
+    if bytes < 1024 {
+        format!("{bytes} bytes")
+    } else if kb < 1024.0 {
+        format!("{kb:.0} KB")
+    } else {
+        format!("{:.1} MB", kb / 1024.0)
     }
 }
 
