@@ -63,6 +63,8 @@ enum Action {
     Node(usize),
     /// Not a bend yet: it becomes one when the pointer moves.
     Bend(usize),
+    /// A piece of an elbow arrow's route, pinned once it is dragged.
+    Pin(PinDrag),
     Marquee { base: BTreeSet<u64> },
 }
 
@@ -167,9 +169,10 @@ impl Selection {
         if let Some(line) = self.single_line(drawing) {
             // points first, so they win over a middle lying under them
             let mut handles: Vec<(Handle, Point)> = line.points().into_iter().enumerate().map(|(i, p)| (Handle::Node(i), p)).collect();
-            // an elbow arrow's corners are its route: only the ends can be taken hold of
+            // an elbow arrow's corners are its route: the ends and the pieces can be taken hold of
             if line.style.line == LineShape::Elbow {
                 handles.retain(|(h, _)| *h == Handle::Node(0) || *h == Handle::Node(line.mid.len() + 1));
+                handles.extend(pins::pieces(line, zoom));
                 return handles;
             }
             let pieces = line.line_path();
@@ -199,7 +202,13 @@ impl Selection {
         let action = if let Some(handle) = self.handle_at(drawing, at, zoom) {
             match handle {
                 Handle::Node(i) => Action::Node(i),
-                Handle::Mid(i) => Action::Bend(i),
+                Handle::Mid(i) => match self.single_line(drawing) {
+                    Some(line) if line.style.line == LineShape::Elbow => match PinDrag::new(line, i) {
+                        Some(pin) => Action::Pin(pin),
+                        None => return,
+                    },
+                    _ => Action::Bend(i),
+                },
                 Handle::Turn => {
                     let centre = self.frame(drawing).map_or(at, |f| f.rect.center());
                     Action::Turn { centre, from: (at - centre).atan2() }
@@ -311,6 +320,14 @@ impl Selection {
                     angle = (angle / ANGLE_STEP).round() * ANGLE_STEP;
                 }
                 change(drawing, &g.original, |e| turned(e, centre, angle))
+            }
+            Action::Pin(pin) => {
+                let pins = pin.moved(at - start);
+                change(drawing, &g.original, |e| {
+                    let mut new = e.clone();
+                    new.pins = pins.clone();
+                    new
+                })
             }
             Action::Bend(piece) => {
                 let piece = *piece;
@@ -455,6 +472,8 @@ fn change_then(drawing: &mut Document, original: &[Arc<Element>], make: impl Fn(
 
 mod nodes;
 use nodes::node_moved;
+mod pins;
+use pins::PinDrag;
 mod transform;
 use transform::{moved_by, resized, scaled, turned, Scale};
 

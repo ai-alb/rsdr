@@ -6,7 +6,7 @@ fn drawing(boxes: &[(Shape, [f64; 4], f64)]) -> Document {
     for (i, &(shape, [x0, y0, x1, y1], angle)) in boxes.iter().enumerate() {
         let id = i as u64 + 1;
         let style = Style { fill: Fill::Solid, ..Style::default() };
-        d.add(Element { id, shape, from: Point::new(x0, y0), to: Point::new(x1, y1), mid: Vec::new(), angle, style, seed: id, text: String::new(), bind: [None; 2] });
+        d.add(Element { id, shape, from: Point::new(x0, y0), to: Point::new(x1, y1), mid: Vec::new(), angle, style, seed: id, text: String::new(), bind: [None; 2], pins: Vec::new() });
     }
     d
 }
@@ -169,7 +169,7 @@ fn a_drag_snaps_to_other_shapes_only_when_asked() {
 
 #[test]
 fn a_dragged_end_slides_round_a_shape_before_the_release() {
-    let base = Element { id: 1, shape: Shape::Rectangle, from: Point::new(200.0, 0.0), to: Point::new(300.0, 100.0), mid: Vec::new(), angle: 0.0, style: Style::default(), seed: 1, text: String::new(), bind: [None; 2] };
+    let base = Element { id: 1, shape: Shape::Rectangle, from: Point::new(200.0, 0.0), to: Point::new(300.0, 100.0), mid: Vec::new(), angle: 0.0, style: Style::default(), seed: 1, text: String::new(), bind: [None; 2], pins: Vec::new() };
     let line = Element { id: 2, shape: Shape::Arrow, from: Point::new(0.0, 50.0), to: Point::new(100.0, 50.0), ..base.clone() };
     let mut d = Document::default();
     d.add(base);

@@ -347,6 +347,51 @@ fn around(start: &End, end: &End) -> Option<Vec<Point>> {
     Some(path)
 }
 
+/// Whether the piece `a`-`b` runs level rather than upright.
+pub(crate) fn flat(a: Point, b: Point) -> bool {
+    (a.y - b.y).abs() < (a.x - b.x).abs() || (a.y - b.y).abs() < 0.01
+}
+
+/// The route through the pinned pieces in turn, joined by square corners. Shapes are not
+/// avoided: a pin is taken as it is.
+fn chain(start: &End, end: &End, pins: &[[Point; 2]]) -> Vec<Point> {
+    let mut points = vec![start.at];
+    let (mut prev, mut level_pin) = (start.at, true);
+    for &[a, b] in pins {
+        level_pin = flat(a, b);
+        let corner = if level_pin { Point::new(prev.x, a.y) } else { Point::new(a.x, prev.y) };
+        points.extend([corner, a, b]);
+        prev = b;
+    }
+    // into an attached end the way it leaves its shape; into a free one across the last pin
+    let upright = if end.shape.is_some() { !level(end.out) } else { !level_pin };
+    points.push(if upright { Point::new(end.at.x, prev.y) } else { Point::new(prev.x, end.at.y) });
+    points.push(end.at);
+    points
+}
+
+/// Where an attached end starts from, and which way it goes, to reach a pinned piece without
+/// crossing its own shape: along the piece's own line if that meets the shape, else out of the
+/// side that faces it. `far`: the end of the piece further along the line from this end.
+fn toward_pin(shape: &Element, spot: Point, pin: [Point; 2], far: Point, gap: f64) -> (Point, Vec2) {
+    let centre = shape.rect().center();
+    if flat(pin[0], pin[1]) {
+        let y = pin[0].y;
+        if y > links::exit(shape, centre, UP, gap).y && y < links::exit(shape, centre, DOWN, gap).y {
+            (Point::new(centre.x, y), if far.x < centre.x { LEFT } else { RIGHT })
+        } else {
+            (spot, if y < centre.y { UP } else { DOWN })
+        }
+    } else {
+        let x = pin[0].x;
+        if x > links::exit(shape, centre, LEFT, gap).x && x < links::exit(shape, centre, RIGHT, gap).x {
+            (Point::new(x, centre.y), if far.y < centre.y { UP } else { DOWN })
+        } else {
+            (spot, if x < centre.x { LEFT } else { RIGHT })
+        }
+    }
+}
+
 /// Drop repeated and straight-through points and square up anything left slanting.
 fn tidy(mut points: Vec<Point>) -> Vec<Point> {
     let flat = |a: Point, b: Point| (a.y - b.y).abs() < (a.x - b.x).abs();
@@ -383,7 +428,7 @@ fn leaves(shape: &Element, bind: Bind, toward: Point) -> Vec2 {
         return side_of(geom::bounds(shape), toward);
     }
     let side = if bind.fx.abs() >= bind.fy.abs() { Vec2::new(bind.fx.signum(), 0.0) } else { Vec2::new(0.0, bind.fy.signum()) };
-    heading((shape.turn() * side.to_point() - shape.turn() * Point::ZERO))
+    heading(shape.turn() * side.to_point() - shape.turn() * Point::ZERO)
 }
 
 /// Lay out `line` again: put its attached ends on their shapes and route between the ends.
@@ -398,14 +443,20 @@ pub fn lay(line: &mut Element, shapes: [Option<&Element>; 2]) {
         let other = spots[1 - k];
         match (shapes[k], line.bind[k]) {
             (Some(s), Some(b)) => {
-                let out = leaves(s, b, other);
-                End { at: links::exit(s, spots[k], out, GAP + line.style.width / 2.0), out, shape: Some(s), head: heads[k] }
+                let gap = GAP + line.style.width / 2.0;
+                let pin = if k == 0 { line.pins.first().map(|&p| (p, p[1])) } else { line.pins.last().map(|&p| (p, p[0])) };
+                let (from, out) = match pin {
+                    Some((pin, far)) => toward_pin(s, spots[k], pin, far, gap),
+                    None => (spots[k], leaves(s, b, other)),
+                };
+                End { at: links::exit(s, from, out, gap), out, shape: Some(s), head: heads[k] }
             }
             _ => End { at: spots[k], out: heading(other - spots[k]), shape: None, head: heads[k] },
         }
     };
     let (a, b) = (end(0), end(1));
-    let points = tidy(simple(&a, &b).or_else(|| around(&a, &b)).unwrap_or_else(|| vec![a.at, b.at]));
+    let route = if line.pins.is_empty() { simple(&a, &b).or_else(|| around(&a, &b)).unwrap_or_else(|| vec![a.at, b.at]) } else { chain(&a, &b, &line.pins) };
+    let points = tidy(route);
     (line.from, line.to) = (a.at, b.at);
     line.mid = points[1..points.len() - 1].to_vec();
 }

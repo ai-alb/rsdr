@@ -6,13 +6,13 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 use vello_common::kurbo::Point;
 
-use crate::doc::{Bind, Dash, Element, Face, Fill, Head, LineShape, Look, Shape, Style, MOST_BENDS, TEXT_SIZES};
+use crate::doc::{Bind, Dash, Element, Face, Fill, Head, LineShape, Look, Shape, Style, MOST_BENDS, MOST_PINS, TEXT_SIZES};
 
 const APP: &str = "rsdraw";
 /// Version 1 had no corners, dashes or opacity; version 2 no arrowhead kinds;
 /// version 3 no text; version 4 no ids or attached ends;
 /// version 6 no elbow arrows.
-const VERSION: u64 = 7;
+const VERSION: u64 = 8;
 /// The longest text of one element, in bytes.
 pub const MOST_TEXT: usize = 100_000;
 /// Coordinates further out than this are a damaged file.
@@ -109,8 +109,9 @@ pub fn bind_sound(b: &Bind) -> bool {
 pub fn sound(e: &Element) -> bool {
     let near = [e.from.x, e.from.y, e.to.x, e.to.y].iter().all(|v| v.is_finite() && v.abs() <= FAR);
     let bends = e.mid.len() <= MOST_BENDS && e.mid.iter().all(|p| [p.x, p.y].iter().all(|v| v.is_finite() && v.abs() <= FAR));
+    let pins = e.pins.len() <= MOST_PINS && e.pins.iter().flatten().all(|p| [p.x, p.y].iter().all(|v| v.is_finite() && v.abs() <= FAR));
     let text = e.text.len() <= MOST_TEXT && (TEXT_SIZES.0..=TEXT_SIZES.1).contains(&e.style.size);
-    near && bends && text && e.bind.iter().flatten().all(bind_sound) && e.id < MOST && e.seed < MOST && e.angle.is_finite() && e.style.width > 0.0 && e.style.width <= WIDEST && (1..=100).contains(&e.style.opacity)
+    near && bends && pins && text && e.bind.iter().flatten().all(bind_sound) && e.id < MOST && e.seed < MOST && e.angle.is_finite() && e.style.width > 0.0 && e.style.width <= WIDEST && (1..=100).contains(&e.style.opacity)
 }
 
 pub fn write(elements: &[Arc<Element>]) -> String {
@@ -124,6 +125,7 @@ pub fn write(elements: &[Arc<Element>]) -> String {
                 "x0": e.from.x, "y0": e.from.y, "x1": e.to.x, "y1": e.to.y,
                 "angle": e.angle,
                 "mid": e.mid.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>(),
+                "pins": e.pins.iter().map(|[a, b]| [a.x, a.y, b.x, b.y]).collect::<Vec<_>>(),
                 "curved": e.style.line == LineShape::Curved,
                 "elbow": e.style.line == LineShape::Elbow,
                 "stroke": e.style.stroke,
@@ -180,6 +182,11 @@ fn element(v: &Value) -> Option<Element> {
         _ => None,
     };
     let mid = v.get("mid").map_or(Some(Vec::new()), |m| m.as_array()?.iter().map(point).collect())?;
+    let pin = |p: &Value| match p.as_array()?.as_slice() {
+        [a, b, c, d] => Some([Point::new(a.as_f64()?, b.as_f64()?), Point::new(c.as_f64()?, d.as_f64()?)]),
+        _ => None,
+    };
+    let pins = v.get("pins").map_or(Some(Vec::new()), |m| m.as_array()?.iter().map(pin).collect())?;
     let bound = |b: &Value| match b {
         Value::Null => Some(None),
         _ => match b.as_array()?.as_slice() {
@@ -198,6 +205,7 @@ fn element(v: &Value) -> Option<Element> {
     let typed = v.get("text").map_or(Some(""), Value::as_str)?.to_string();
     let mut e = Element {
         mid,
+        pins,
         // as in the file: only good for finding what is attached to what
         id: v.get("id").map_or(Some(0), Value::as_u64)?,
         bind,
@@ -238,7 +246,7 @@ mod tests {
     #[test]
     fn a_file_reads_back_as_written() {
         let style = Style { fill: Fill::Hatch, look: Look::Rough, round: true, dash: Dash::Dotted, opacity: 30, line: LineShape::Curved, tail: Head::Dot, head: Head::Crow, ..Style::default() };
-        let e = Element { id: 0, shape: Shape::Diamond, from: Point::new(-3.5, 0.1), to: Point::new(100.0, 40.0), mid: vec![Point::new(7.5, -2.0)], angle: 0.7, style, seed: 9, text: String::new(), bind: [None; 2] };
+        let e = Element { id: 0, shape: Shape::Diamond, from: Point::new(-3.5, 0.1), to: Point::new(100.0, 40.0), mid: vec![Point::new(7.5, -2.0)], angle: 0.7, style, seed: 9, text: String::new(), bind: [None; 2], pins: Vec::new() };
         let text = write(&[Arc::new(e.clone())]);
         assert_eq!(read(&text), Ok(vec![e]));
         assert!(read(&text.replace("diamond", "star")).is_err());
@@ -254,7 +262,7 @@ mod tests {
 
     #[test]
     fn attached_ends_come_back() {
-        let mut e = Element { id: 4, shape: Shape::Arrow, from: Point::ZERO, to: Point::new(10.0, 0.0), mid: Vec::new(), angle: 0.0, style: Style::default(), seed: 4, text: String::new(), bind: [None; 2] };
+        let mut e = Element { id: 4, shape: Shape::Arrow, from: Point::ZERO, to: Point::new(10.0, 0.0), mid: Vec::new(), angle: 0.0, style: Style::default(), seed: 4, text: String::new(), bind: [None; 2], pins: Vec::new() };
         e.bind = [None, Some(Bind { id: 2, fx: -1.0, fy: 0.25, inside: true })];
         let text = write(&[Arc::new(e.clone())]);
         assert_eq!(read(&text), Ok(vec![e]));
@@ -264,7 +272,7 @@ mod tests {
     #[test]
     fn text_comes_back_with_its_font_and_size() {
         let style = Style { face: Face::Code, size: 52.0, ..Style::default() };
-        let mut e = Element { id: 0, shape: Shape::Text, from: Point::new(5.0, 6.0), to: Point::new(5.0, 6.0), mid: Vec::new(), angle: 0.0, style, seed: 3, text: "one\ntwo \"three\"".into(), bind: [None; 2] };
+        let mut e = Element { id: 0, shape: Shape::Text, from: Point::new(5.0, 6.0), to: Point::new(5.0, 6.0), mid: Vec::new(), angle: 0.0, style, seed: 3, text: "one\ntwo \"three\"".into(), bind: [None; 2], pins: Vec::new() };
         e.fit();
         assert_eq!(read(&write(&[Arc::new(e.clone())])).unwrap(), [e]);
     }

@@ -31,6 +31,7 @@ impl Selection {
         change(drawing, &chosen, |e| {
             let mut new = e.clone();
             new.mid.clear();
+            new.pins.clear();
             new
         })
     }
@@ -38,7 +39,7 @@ impl Selection {
 
 /// The points of a freehand stroke are not bends.
 fn is_bent(e: &Element) -> bool {
-    e.shape.is_line() && e.style.line != LineShape::Elbow && !e.mid.is_empty()
+    e.shape.is_line() && if e.style.line == LineShape::Elbow { !e.pins.is_empty() } else { !e.mid.is_empty() }
 }
 
 /// `e` with these points, of which there are at least two.

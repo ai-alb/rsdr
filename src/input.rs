@@ -282,7 +282,13 @@ impl App {
             if let Some(p) = at {
                 let (at, zoom) = (to_drawing(p), view.zoom);
                 // on text or on nothing: type. On a line: remove the point there
-                if !self.type_at(at, false) {
+                // on a pinned piece of an elbow arrow: release it
+                let mut released = false;
+                self.edit(|s, d| {
+                    released = s.release_pin(d, at, zoom);
+                    released
+                });
+                if !released && !self.type_at(at, false) {
                     self.edit(|s, d| s.remove_node(d, at, zoom));
                 }
             }

@@ -1,7 +1,7 @@
 //! What a move, turn or resize does to one element.
 //! No `egui` here, so it can be tested on its own.
 
-use std::f64::consts::TAU;
+use std::f64::consts::{FRAC_PI_2, TAU};
 
 use vello_common::kurbo::{Affine, Point, Vec2};
 
@@ -18,6 +18,11 @@ pub(super) fn turned(e: &Element, centre: Point, angle: f64) -> Element {
     let mut new = e.clone();
     if e.shape.is_line() {
         new.map_points(|p| turn * p);
+        // pinned pieces stay level or upright through quarter turns only
+        let quarters = angle / FRAC_PI_2;
+        if (quarters - quarters.round()).abs() > 1e-9 {
+            new.pins.clear();
+        }
     } else {
         let middle = e.extent().center();
         new = moved_by(e, turn * middle - middle);

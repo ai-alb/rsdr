@@ -232,7 +232,13 @@ pub struct Element {
     pub text: String,
     /// Lines and arrows only: what the start and the end are attached to.
     pub bind: [Option<Bind>; 2],
+    /// Elbow arrows only: the pieces of the route held where they were dragged to, each by its
+    /// two ends, in route order.
+    pub pins: Vec<[Point; 2]>,
 }
+
+/// Most pinned pieces of one elbow arrow.
+pub const MOST_PINS: usize = 1000;
 
 impl Element {
     /// Give a text element the box its letters take now, keeping its top left corner where it
@@ -285,6 +291,7 @@ impl Element {
         self.from = change(self.from);
         self.to = change(self.to);
         self.mid.iter_mut().for_each(|p| *p = change(*p));
+        self.pins.iter_mut().flatten().for_each(|p| *p = change(*p));
     }
 
     /// Takes a box shape from its upright form to where it is drawn.

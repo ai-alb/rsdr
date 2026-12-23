@@ -3,7 +3,7 @@ use crate::doc::{LineShape, Style};
 
 fn made(id: u64, shape: Shape, from: (f64, f64), to: (f64, f64)) -> Element {
     let style = Style { width: 4.0, ..Style::default() };
-    Element { id, shape, from: from.into(), to: to.into(), mid: Vec::new(), angle: 0.0, style, seed: id, text: String::new(), bind: [None; 2] }
+    Element { id, shape, from: from.into(), to: to.into(), mid: Vec::new(), angle: 0.0, style, seed: id, text: String::new(), bind: [None; 2], pins: Vec::new() }
 }
 
 fn near(a: Point, b: (f64, f64)) -> bool {
