@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
-use crate::history::Snapshot;
+use crate::book::Book;
 use crate::store::{Settings, Store};
 
 /// Wait for this long without a change before writing, but never longer than `LATEST`.
@@ -15,17 +15,11 @@ const LATEST: Duration = Duration::from_secs(2);
 const RETRY: Duration = Duration::from_secs(5);
 
 /// Everything that is saved, as it was at one moment.
-#[derive(Clone)]
+/// Comparing is cheap: see `Sheet`.
+#[derive(Clone, PartialEq)]
 pub struct State {
-    pub drawing: Snapshot,
+    pub book: Book,
     pub settings: Settings,
-}
-
-impl State {
-    /// Cheap: a drawing that changed is a new list.
-    pub fn same(&self, other: &Self) -> bool {
-        Arc::ptr_eq(&self.drawing, &other.drawing) && self.settings == other.settings
-    }
 }
 
 #[derive(Default)]
@@ -110,7 +104,7 @@ fn run(mut store: Store, queue: &Receiver<(u64, State)>, shared: &Mutex<Shared>,
                 Err(RecvTimeoutError::Disconnected) => return store,
             }
         }
-        let result = store.save(&next.1.drawing, &next.1.settings);
+        let result = store.save(&next.1.book, &next.1.settings);
         {
             let mut shared = shared.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             match result {
@@ -138,9 +132,9 @@ mod tests {
         let folder = std::env::temp_dir().join(format!("rsdraw-saver-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let _ = std::fs::remove_file(folder.join(crate::store::FILE));
-        let (store, _, settings) = Store::open(&folder).unwrap();
+        let (store, book, settings) = Store::open(&folder).unwrap();
         let mut saver = Saver::new(store, || {});
-        saver.save(State { drawing: Snapshot::default(), settings: Settings { grid: true, ..settings } });
+        saver.save(State { book, settings: Settings { grid: true, ..settings } });
         assert_eq!(saver.status(), Status::Saving);
         std::thread::sleep(QUIET * 3);
         assert_eq!(saver.status(), Status::Saved);
