@@ -196,3 +196,31 @@ fn a_dragged_end_slides_round_a_shape_before_the_release() {
     assert!(d.elements[1].bind[1].is_none() && d.elements[1].to == Point::new(230.0, 75.0));
     s.release();
 }
+
+fn square(points: &[Point]) -> bool {
+    points.windows(2).all(|p| (p[0].x - p[1].x).abs() < 0.01 || (p[0].y - p[1].y).abs() < 0.01)
+}
+
+#[test]
+fn a_dragged_piece_of_an_elbow_arrow_stays_until_released() {
+    let style = Style { line: LineShape::Elbow, ..Style::default() };
+    let mut line = Element { id: 1, shape: Shape::Arrow, from: Point::new(0.0, 0.0), to: Point::new(200.0, 100.0), mid: Vec::new(), angle: 0.0, style, seed: 1, text: String::new(), bind: [None; 2], pins: Vec::new() };
+    crate::elbow::lay(&mut line, [None, None]);
+    let mut d = Document::default();
+    d.add(line);
+    let mut s = Selection::default();
+    s.only(1);
+    let free = d.elements[0].mid.clone();
+    let (_, handle) = *s.handles(&d, 1.0).iter().find(|(h, _)| matches!(h, Handle::Mid(_))).unwrap();
+    let route = d.elements[0].points();
+    let piece = route.windows(2).find(|p| p[0].midpoint(p[1]) == handle).unwrap();
+    let across = if crate::elbow::flat(piece[0], piece[1]) { Vec2::new(0.0, 40.0) } else { Vec2::new(40.0, 0.0) };
+    s.press(&d, handle, false, 1.0);
+    assert!(s.drag(&mut d, handle + across, false, 1.0));
+    s.release();
+    let held = d.elements[0].clone();
+    assert!(held.pins.len() == 1 && square(&held.points()));
+    assert!(held.from == Point::new(0.0, 0.0) && held.to == Point::new(200.0, 100.0));
+    assert!(s.release_pin(&mut d, handle + across, 1.0));
+    assert!(d.elements[0].pins.is_empty() && d.elements[0].mid == free);
+}
