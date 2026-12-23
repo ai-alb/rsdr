@@ -24,6 +24,7 @@ pub struct App {
     canvas: Canvas,
     view: View,
     grid: bool,
+    dark: bool,
     count: usize,
     heavy: bool,
     kind: Kind,
@@ -36,13 +37,14 @@ pub struct App {
 
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        cc.egui_ctx.set_theme(egui::Theme::Light);
+        cc.egui_ctx.set_theme(egui::Theme::Dark);
         // Ctrl with plus, minus and 0 belong to the drawing, not to the size of the interface
         cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
         Self {
             canvas: Canvas::default(),
             view: View::default(),
             grid: false,
+            dark: true,
             count: 1_000,
             heavy: true,
             kind: Kind::Grow,
@@ -140,6 +142,16 @@ impl eframe::App for App {
                     if ui.selectable_label(!self.grid, "Hide").on_hover_text("Hide the grid (G)").clicked() {
                         self.grid = false;
                     }
+                    ui.separator();
+                    ui.label("Theme");
+                    if ui.selectable_label(self.dark, "Dark").on_hover_text("Dark interface and canvas").clicked() {
+                        self.dark = true;
+                        ui.ctx().set_theme(egui::Theme::Dark);
+                    }
+                    if ui.selectable_label(!self.dark, "Light").on_hover_text("Light interface and canvas").clicked() {
+                        self.dark = false;
+                        ui.ctx().set_theme(egui::Theme::Light);
+                    }
                 });
             });
             let dt = ui.input(|i| i.unstable_dt) * 1000.0;
@@ -202,7 +214,9 @@ impl eframe::App for App {
                 // `Grow` keeps the old picture while its buffers grow.
                 let clear = self.bench.as_ref().map_or(kind != Kind::Grow, |b| b.wants_pixels());
                 let grid = (self.bench.is_none() && self.grid).then_some(ppp);
-                let drawn = self.canvas.draw(rs, size, kind, view, content, grid, always, self.bench.is_some(), clear);
+                // the benchmark stays light, so its numbers compare with earlier reports
+                let dark = self.bench.is_none() && self.dark;
+                let drawn = self.canvas.draw(rs, size, kind, view, content, grid, dark, always, self.bench.is_some(), clear);
                 if let Some(id) = drawn {
                     let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
                     ui.painter().image(id, rect, uv, egui::Color32::WHITE);

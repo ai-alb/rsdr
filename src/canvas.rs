@@ -9,10 +9,9 @@ use vello_common::peniko::Color;
 
 use crate::bench::{Kind, Sample};
 use crate::doc::Document;
+use crate::theme::{self, Role};
 use crate::view::grid_lines;
 use crate::shapes::{elements, from_document, is_simple, visible, Content, Element, Item, Load, Paint, Rgb};
-
-const GRID: Rgb = [230, 233, 238];
 
 struct Target {
     texture: wgpu::Texture,
@@ -27,6 +26,8 @@ struct Target {
 #[derive(Default)]
 pub struct Canvas {
     target: Option<Target>,
+    /// Colours are mapped for a dark canvas.
+    dark: bool,
     last: Option<(Kind, Affine, Content, bool)>,
     /// Compute `vello`: built on first use (compiles shaders).
     vello: Option<vello::Renderer>,
@@ -54,7 +55,14 @@ impl Canvas {
     /// `clear`: wipe the canvas before compute `vello`, so a frame it fails to draw shows as blank.
     #[allow(clippy::too_many_arguments)]
     /// `grid`: pixels per screen point if the background grid is shown.
-    pub fn draw(&mut self, rs: &RenderState, size: (u16, u16), kind: Kind, view: Affine, content: Content, grid: Option<f64>, always: bool, wait: bool, clear: bool) -> Option<egui::TextureId> {
+    /// `dark`: draw for a dark canvas.
+    pub fn draw(&mut self, rs: &RenderState, size: (u16, u16), kind: Kind, view: Affine, content: Content, grid: Option<f64>, dark: bool, always: bool, wait: bool, clear: bool) -> Option<egui::TextureId> {
+        if self.dark != dark {
+            self.dark = dark;
+            // encoded pieces hold the old colours
+            self.pieces.iter_mut().for_each(|p| *p = Default::default());
+            self.last = None;
+        }
         if self.target.as_ref().map_or(true, |t| t.size != size) {
             if let Some(old) = self.target.take() {
                 rs.renderer.write().free_texture(&old.id);
@@ -155,10 +163,11 @@ impl Canvas {
     fn clear(&self, rs: &RenderState) {
         let Some(t) = self.target.as_ref() else { return };
         let (width, height) = (u32::from(t.size.0), u32::from(t.size.1));
-        let white = vec![255u8; width as usize * height as usize * 4];
+        let [r, g, b] = theme::background(self.dark);
+        let fill = [r, g, b, 255].repeat(width as usize * height as usize);
         rs.queue.write_texture(
             t.texture.as_image_copy(),
-            &white,
+            &fill,
             wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(width * 4), rows_per_image: None },
             t.texture.size(),
         );
@@ -170,7 +179,7 @@ impl Canvas {
         let shown = visible(&self.elements, view, t.size.0.into(), t.size.1.into());
         let culled = Instant::now();
         let simple = is_simple(view);
-        build(&mut t.scene, view, lines, shown.iter().flat_map(|&i| self.elements[i].items(simple)));
+        build(&mut t.scene, self.dark, view, lines, shown.iter().flat_map(|&i| self.elements[i].items(simple)));
         let built = Instant::now();
         let mut encoder = rs.device.create_command_encoder(&Default::default());
         let done = t.renderer.render(
@@ -190,6 +199,7 @@ impl Canvas {
 
     fn draw_vello(&mut self, rs: &RenderState, kind: Kind, view: Affine, lines: Option<(BezPath, f64)>) -> Sample {
         let Some(t) = self.target.as_ref() else { return Sample::default() };
+        let dark = self.dark;
         let renderer = self.vello.get_or_insert_with(|| {
             let options = vello::RendererOptions { antialiasing_support: vello::AaSupport::area_only(), ..Default::default() };
             vello::Renderer::new(&rs.device, options).unwrap_or_else(|e| panic!("vello could not start: {e}"))
@@ -201,13 +211,13 @@ impl Canvas {
         let simple = is_simple(view);
         let area = view.inverse().transform_rect_bbox(Rect::new(0.0, 0.0, t.size.0.into(), t.size.1.into()));
         if let Some((path, width)) = &lines {
-            self.frame.stroke(&Stroke::new(*width), Affine::IDENTITY, color(GRID), None, path);
+            self.frame.stroke(&Stroke::new(*width), Affine::IDENTITY, color(theme::grid(dark)), None, path);
         }
         for &i in &shown {
             // a huge element reaching past the view is cut down and encoded anew for this view
             if kind == Kind::Grow {
                 if let Some(cut) = self.elements[i].clipped(area) {
-                    encode(&mut self.frame, view, &cut);
+                    encode(&mut self.frame, view, &cut, dark);
                     continue;
                 }
             }
@@ -215,17 +225,17 @@ impl Canvas {
             if kind != Kind::Vello {
                 let piece = self.pieces[i][usize::from(simple)].get_or_insert_with(|| {
                     let mut scene = vello::Scene::new();
-                    encode(&mut scene, Affine::IDENTITY, items);
+                    encode(&mut scene, Affine::IDENTITY, items, dark);
                     scene
                 });
                 self.frame.append(piece, Some(view));
             } else {
-                encode(&mut self.frame, view, items);
+                encode(&mut self.frame, view, items, dark);
             }
         }
         let built = Instant::now();
         let params = vello::RenderParams {
-            base_color: Color::from_rgb8(255, 255, 255),
+            base_color: color(theme::background(dark)),
             width: t.size.0.into(),
             height: t.size.1.into(),
             antialiasing_method: vello::AaConfig::Area,
@@ -296,11 +306,20 @@ fn color(c: Rgb) -> Color {
     Color::from_rgb8(c[0], c[1], c[2])
 }
 
-fn encode(scene: &mut vello::Scene, view: Affine, items: &[Item]) {
+/// The colour to draw an item with.
+fn paint(item: &Item, dark: bool) -> Color {
+    let role = match item.paint {
+        Paint::Fill => Role::Fill,
+        Paint::Stroke(_) => Role::Stroke,
+    };
+    color(theme::shown(item.color, role, dark))
+}
+
+fn encode(scene: &mut vello::Scene, view: Affine, items: &[Item], dark: bool) {
     for item in items {
         match item.paint {
-            Paint::Fill => scene.fill(vello::peniko::Fill::NonZero, view, color(item.color), None, &item.path),
-            Paint::Stroke(width) => scene.stroke(&Stroke::new(width), view, color(item.color), None, &item.path),
+            Paint::Fill => scene.fill(vello::peniko::Fill::NonZero, view, paint(item, dark), None, &item.path),
+            Paint::Stroke(width) => scene.stroke(&Stroke::new(width), view, paint(item, dark), None, &item.path),
         }
     }
 }
@@ -329,19 +348,19 @@ fn new_target(rs: &RenderState, size: (u16, u16)) -> Target {
 }
 
 /// The caller passes only what is on screen.
-fn build<'a>(scene: &mut vello_gpu::Scene, view: Affine, lines: Option<(BezPath, f64)>, items: impl Iterator<Item = &'a Item>) {
+fn build<'a>(scene: &mut vello_gpu::Scene, dark: bool, view: Affine, lines: Option<(BezPath, f64)>, items: impl Iterator<Item = &'a Item>) {
     scene.reset();
     scene.set_transform(Affine::IDENTITY);
-    scene.set_paint(Color::from_rgb8(255, 255, 255));
+    scene.set_paint(color(theme::background(dark)));
     scene.fill_rect(&Rect::new(0.0, 0.0, 8192.0, 8192.0));
     if let Some((path, width)) = lines {
-        scene.set_paint(color(GRID));
+        scene.set_paint(color(theme::grid(dark)));
         scene.set_stroke(Stroke::new(width));
         scene.stroke_path(&path);
     }
     scene.set_transform(view);
     for item in items {
-        scene.set_paint(color(item.color));
+        scene.set_paint(paint(item, dark));
         match item.paint {
             Paint::Fill => scene.fill_path(&item.path),
             Paint::Stroke(width) => {
