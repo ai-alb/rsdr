@@ -1,7 +1,7 @@
 //! Compute `vello` (buffers grow as needed; `vello_gpu` when they cannot) draws into a texture
 //! that egui shows.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -30,6 +30,9 @@ struct Target {
 
 /// The box drawn where a picture is not ready, or cannot be drawn by the fallback renderer.
 const WAITING: Rgb = [128, 128, 128];
+
+/// See `Canvas::settle`.
+const SETTLE: u8 = 3;
 
 fn unit() -> Rect {
     Rect::new(0.0, 0.0, 1.0, 1.0)
@@ -73,8 +76,11 @@ pub struct Canvas {
     pub fallback: bool,
     /// Decoded pictures.
     pub pictures: Copies<ImageData>,
-    /// The longest side pictures are decoded to, from how many the drawing has.
-    side: u32,
+    /// The pictures drawn in the last frame and the side asked of each.
+    drawn: HashMap<u64, u32>,
+    /// Frames still to draw after the pictures changed. The atlas frees an old copy only after
+    /// some frames without it, and until then a new one may not fit.
+    settle: u8,
 }
 
 impl Canvas {
@@ -115,7 +121,14 @@ impl Canvas {
                 }
             }
         }
-        redraw |= self.pictures.poll(image_data);
+        if self.settle > 0 {
+            self.settle -= 1;
+            redraw = true;
+        }
+        if self.pictures.poll(image_data) {
+            self.settle = SETTLE;
+            redraw = true;
+        }
         if !redraw && self.last == Some((view, revision, grid.is_some())) {
             return Some(id);
         }
@@ -154,12 +167,12 @@ impl Canvas {
         self.pieces.truncate(n);
         let shown: HashSet<u64> = self.elements.iter().filter_map(|e| e.picture.as_ref()).map(|(p, _)| p.id).collect();
         self.pictures.keep_only(&shown);
-        self.side = picture::side_for(shown.len());
     }
 
-    /// Whether an overflow answer is still on its way, so another frame is needed to read it.
+    /// Whether another frame is needed: an overflow answer is still on its way, or the
+    /// pictures changed a moment ago.
     pub fn pending(&self) -> bool {
-        self.vello.as_ref().is_some_and(|r| r.overflow_pending())
+        self.settle > 0 || self.vello.as_ref().is_some_and(|r| r.overflow_pending())
     }
 
     /// Number of elements in the drawing.
@@ -220,10 +233,20 @@ impl Canvas {
         if let Some((path, width)) = &lines {
             self.frame.stroke(&Stroke::new(*width), Affine::IDENTITY, color(theme::grid(dark)), None, path);
         }
+        let pictures: Vec<_> = shown
+            .iter()
+            .filter_map(|&i| {
+                let element = &self.elements[i];
+                let (picture, frame) = element.picture.as_ref()?;
+                let [a, b, c, d, ..] = (element.transform(view) * *frame).as_coeffs();
+                Some((picture.clone(), a.hypot(b).max(c.hypot(d))))
+            })
+            .collect();
+        let sides = self.pictures.sides(&pictures);
         for &i in &shown {
             let at = self.elements[i].transform(view);
             if let Some((picture, frame)) = &self.elements[i].picture {
-                match self.pictures.get(picture, self.side) {
+                match self.pictures.get(picture, sides[&picture.id]) {
                     Some(image) => {
                         let pixels = Affine::scale_non_uniform(1.0 / f64::from(image.width), 1.0 / f64::from(image.height));
                         let brush = ImageBrush::new(image).multiply_alpha(self.elements[i].alpha);
@@ -252,6 +275,11 @@ impl Canvas {
             height: t.size.1.into(),
             antialiasing_method: vello::AaConfig::Area,
         };
+        if sides != self.drawn {
+            self.settle = if sides.is_empty() { 0 } else { SETTLE };
+        }
+        self.pictures.trim(&sides, picture::MOST_HELD);
+        self.drawn = sides;
         let done = renderer.render_tracked(&rs.device, &rs.queue, &self.frame, &t.view, &params);
         if let Err(e) = done {
             panic!("render failed: {e}");

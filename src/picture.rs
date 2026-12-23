@@ -121,15 +121,32 @@ pub fn size_text(bytes: usize) -> String {
     }
 }
 
-/// The longest side to decode to when `pictures` different ones are in a drawing, so that all
-/// fit in the renderer's 8192 x 8192 atlas: one that does not fit is silently not drawn.
-pub fn side_for(pictures: usize) -> u32 {
-    match pictures {
-        0..=16 => 2048,
-        17..=64 => 1024,
-        65..=256 => 512,
-        _ => 256,
+/// The sizes copies are made in, by their longest side; each step doubles.
+const SMALLEST: u32 = 256;
+const LARGEST: u32 = 4096;
+/// Pixels the copies on screen may have together: half the renderer's 8192 x 8192 atlas, as one
+/// that does not fit is silently not drawn.
+const ATLAS_ROOM: u64 = 8192 * 8192 / 2;
+/// Bytes of decoded copies kept before those off screen are dropped.
+pub const MOST_HELD: usize = 512 * 1024 * 1024;
+
+/// The step for a picture that is `screen` pixels long, when the copy asked for before had
+/// the side `held`. One step up is kept until the picture is clearly smaller, so zooming to
+/// and fro over a boundary does not decode again and again.
+fn step_for(screen: f64, held: u32) -> u32 {
+    let mut step = SMALLEST;
+    while step < LARGEST && f64::from(step) < screen {
+        step *= 2;
     }
+    if held == step * 2 && screen > f64::from(step) * 0.75 { held } else { step }
+}
+
+/// Pixels of a copy of `picture` with neither side over `side`.
+fn area(picture: &Picture, side: u32) -> u64 {
+    let long = u64::from(picture.width.max(picture.height));
+    let side = u64::from(side).min(long);
+    let short = (u64::from(picture.width.min(picture.height)) * side).div_ceil(long);
+    side * short
 }
 
 /// A decoded copy.
@@ -144,6 +161,10 @@ struct Held<T> {
     side: u32,
     copy: Option<T>,
     busy: bool,
+    /// Bytes of `copy`.
+    bytes: usize,
+    /// The frame the copy was last asked for.
+    used: u64,
 }
 
 type Done = (u64, u32, Option<Pixels>);
@@ -154,6 +175,8 @@ pub struct Copies<T> {
     sent: Sender<Done>,
     done: Receiver<Done>,
     running: usize,
+    /// Goes up with every frame that `sides` plans.
+    frame: u64,
     /// Called from a decoding thread when there is something to pick up.
     wake: Arc<dyn Fn() + Send + Sync>,
 }
@@ -161,7 +184,7 @@ pub struct Copies<T> {
 impl<T> Default for Copies<T> {
     fn default() -> Self {
         let (sent, done) = mpsc::channel();
-        Self { held: HashMap::new(), sent, done, running: 0, wake: Arc::new(|| {}) }
+        Self { held: HashMap::new(), sent, done, running: 0, frame: 0, wake: Arc::new(|| {}) }
     }
 }
 
@@ -170,10 +193,54 @@ impl<T: Clone> Copies<T> {
         self.wake = Arc::new(wake);
     }
 
+    /// The longest side to ask of each picture on screen, by its id. `shown` has one entry
+    /// for each place a picture is drawn, with its longest side there in pixels. All are
+    /// capped lower when together they would not fit in the atlas.
+    pub fn sides(&mut self, shown: &[(Arc<Picture>, f64)]) -> HashMap<u64, u32> {
+        self.frame += 1;
+        let mut longest: HashMap<u64, (&Picture, f64)> = HashMap::new();
+        for (picture, screen) in shown {
+            let entry = longest.entry(picture.id).or_insert((picture.as_ref(), 0.0));
+            entry.1 = entry.1.max(*screen);
+        }
+        let wanted: Vec<(&Picture, u32)> = longest
+            .into_values()
+            .map(|(picture, screen)| {
+                let held = self.held.get(&picture.id).map_or(0, |h| h.side);
+                (picture, step_for(screen, held))
+            })
+            .collect();
+        let mut cap = LARGEST;
+        while cap > 32 && wanted.iter().map(|&(p, step)| area(p, step.min(cap))).sum::<u64>() > ATLAS_ROOM {
+            cap /= 2;
+        }
+        // never above the original
+        wanted.into_iter().map(|(p, step)| (p.id, step.min(cap).min(p.width.max(p.height)))).collect()
+    }
+
+    /// While the copies take more than `most` bytes, drop those not `shown`, the longest
+    /// unused first. They are decoded again when they come into view.
+    pub fn trim(&mut self, shown: &HashMap<u64, u32>, most: usize) {
+        let mut total: usize = self.held.values().map(|h| h.bytes).sum();
+        if total <= most {
+            return;
+        }
+        let mut idle: Vec<(u64, u64, usize)> = self.held.iter().filter(|(id, h)| !h.busy && h.bytes > 0 && !shown.contains_key(*id)).map(|(&id, h)| (h.used, id, h.bytes)).collect();
+        idle.sort_unstable();
+        for (_, id, bytes) in idle {
+            if total <= most {
+                break;
+            }
+            self.held.remove(&id);
+            total -= bytes;
+        }
+    }
+
     /// The copy of `picture`, if there is one yet. Starts a decode if there is none of this
     /// size; a copy of another size serves until then.
     pub fn get(&mut self, picture: &Arc<Picture>, side: u32) -> Option<T> {
-        let held = self.held.entry(picture.id).or_insert(Held { side: 0, copy: None, busy: false });
+        let held = self.held.entry(picture.id).or_insert(Held { side: 0, copy: None, busy: false, bytes: 0, used: 0 });
+        held.used = self.frame;
         if held.side != side && !held.busy && self.running < MOST_RUNNING {
             (held.side, held.busy) = (side, true);
             self.running += 1;
@@ -203,9 +270,13 @@ impl<T: Clone> Copies<T> {
             self.running -= 1;
             if let Some(held) = self.held.get_mut(&id) {
                 held.busy = false;
-                // after a failure the grey box stays: `side` is kept, so it is not tried again
+                // after a failure the copy before, or the grey box, stays: `side` is kept, so it
+                // is not tried again
                 if held.side == side {
-                    held.copy = pixels.map(&keep);
+                    if let Some(pixels) = pixels {
+                        held.bytes = pixels.rgba.len();
+                        held.copy = Some(keep(pixels));
+                    }
                 }
             }
         }

@@ -32,9 +32,45 @@ fn copies_arrive_from_another_thread() {
 }
 
 #[test]
-fn every_picture_of_a_drawing_fits_the_atlas() {
-    for n in [1, 16, 17, 64, 65, 256, 257, 1024] {
-        let side = side_for(n) as usize;
-        assert!(n <= (8192 / side) * (8192 / side), "{n} pictures at {side}");
+fn copies_follow_the_size_on_screen() {
+    assert_eq!(step_for(10.0, 0), 256);
+    assert_eq!(step_for(257.0, 0), 512);
+    assert_eq!(step_for(9000.0, 0), 4096);
+    // one step up is kept until the picture is clearly smaller
+    assert_eq!(step_for(500.0, 1024), 1024);
+    assert_eq!(step_for(380.0, 1024), 512);
+    assert_eq!(step_for(100.0, 4096), 256);
+    let small = Arc::new(Picture::new(png(40, 10)).unwrap());
+    let mut copies: Copies<u32> = Copies::default();
+    assert_eq!(copies.sides(&[(small.clone(), 3000.0)])[&small.id], 40);
+}
+
+#[test]
+fn copies_on_screen_fit_the_atlas() {
+    let mut copies: Copies<u32> = Copies::default();
+    for n in [1, 2, 3, 9, 100, 600] {
+        let shown: Vec<_> = (0..n).map(|i| (Arc::new(Picture { id: i + 1, bytes: Vec::new(), width: 6000, height: 6000 }), 6000.0)).collect();
+        let sides = copies.sides(&shown);
+        let pixels: u64 = shown.iter().map(|(p, _)| area(p, sides[&p.id])).sum();
+        assert!(pixels <= ATLAS_ROOM, "{n} pictures: {pixels}");
     }
+}
+
+#[test]
+fn copies_off_screen_go_first_when_too_many_are_held() {
+    let first = Arc::new(Picture::new(png(8, 8)).unwrap());
+    let second = Arc::new(Picture::new(png(8, 9)).unwrap());
+    let mut copies: Copies<u32> = Copies::default();
+    for picture in [&first, &second] {
+        copies.sides(&[]);
+        copies.get(picture, 8);
+        while !copies.poll(|p| p.width) {
+            std::thread::yield_now();
+        }
+    }
+    let shown = HashMap::from([(first.id, 8)]);
+    copies.trim(&shown, usize::MAX);
+    assert_eq!(copies.held.len(), 2);
+    copies.trim(&shown, 0);
+    assert!(copies.held.contains_key(&first.id) && !copies.held.contains_key(&second.id));
 }
