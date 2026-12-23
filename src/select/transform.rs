@@ -1,0 +1,92 @@
+//! What a move, turn or resize does to one element.
+//! No `egui` here, so it can be tested on its own.
+
+use std::f64::consts::TAU;
+
+use vello_common::kurbo::{Affine, Point, Vec2};
+
+use crate::doc::{Element, Shape, TEXT_SIZES};
+
+pub(super) fn moved_by(e: &Element, by: Vec2) -> Element {
+    let mut new = e.clone();
+    new.map_points(|p| p + by);
+    new
+}
+
+pub(super) fn turned(e: &Element, centre: Point, angle: f64) -> Element {
+    let turn = Affine::rotate_about(angle, centre);
+    let mut new = e.clone();
+    if e.shape.is_line() {
+        new.map_points(|p| turn * p);
+    } else {
+        let middle = e.extent().center();
+        new = moved_by(e, turn * middle - middle);
+        let total = (e.angle + angle).rem_euclid(TAU);
+        // back to exactly upright after a full circle
+        new.angle = if total < 1e-9 || TAU - total < 1e-9 { 0.0 } else { total };
+    }
+    new
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Scale {
+    pub(super) anchor: Point,
+    pub(super) x: f64,
+    pub(super) y: f64,
+}
+
+impl Scale {
+    fn point(self, p: Point) -> Point {
+        Point::new(self.anchor.x + (p.x - self.anchor.x) * self.x, self.anchor.y + (p.y - self.anchor.y) * self.y)
+    }
+}
+
+/// One element on its own, scaled along its own sides.
+pub(super) fn resized(e: &Element, scale: Scale) -> Element {
+    let mut new = if e.shape == Shape::Text {
+        text_scaled(e, scale)
+    } else {
+        let mut new = e.clone();
+        new.map_points(|p| scale.point(p));
+        new
+    };
+    if e.angle != 0.0 {
+        // the element turns about its own centre, which has moved: shift it so that the
+        // anchored corner stays where it was on screen
+        let middle = new.extent().center();
+        new = moved_by(&new, e.turn() * middle - middle);
+    }
+    new
+}
+
+/// Text keeps its proportions and is never mirrored: its letters grow by the mean of the two
+/// factors, about the same anchor.
+fn text_scaled(e: &Element, scale: Scale) -> Element {
+    let mut new = e.clone();
+    let factor = (scale.x.abs() + scale.y.abs()) / 2.0;
+    new.style.size = (e.style.size * factor).clamp(TEXT_SIZES.0, TEXT_SIZES.1);
+    let factor = new.style.size / e.style.size;
+    new.map_points(|p| scale.anchor + (p - scale.anchor) * factor);
+    new.fit();
+    new
+}
+
+/// One element of a group, scaled along the sides of the screen.
+pub(super) fn scaled(e: &Element, scale: Scale) -> Element {
+    if e.shape == Shape::Text && e.angle == 0.0 {
+        return text_scaled(e, scale);
+    }
+    let mut new = e.clone();
+    if e.angle == 0.0 {
+        new.map_points(|p| scale.point(p));
+    } else {
+        // `scale` is even here: size by it, and a mirrored shape turns the other way
+        let centre = e.extent().center();
+        let middle = scale.point(centre);
+        new.map_points(|p| middle + Vec2::new((p.x - centre.x) * scale.x, (p.y - centre.y) * scale.y));
+        if scale.x * scale.y < 0.0 {
+            new.angle = (TAU - e.angle).rem_euclid(TAU);
+        }
+    }
+    new
+}

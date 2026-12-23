@@ -23,6 +23,7 @@ mod saver;
 mod select;
 mod shapes;
 mod sketch;
+mod snap;
 mod store;
 mod tabs;
 mod text;
