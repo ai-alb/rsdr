@@ -1,4 +1,4 @@
-//! The panel on the right: the style of new and selected shapes, and what can be done to the
+//! Inside the style card: the style of new and selected shapes, and what can be done to the
 //! selected ones. Order of the sections as in the html reference.
 
 use eframe::egui;
@@ -9,9 +9,10 @@ use crate::doc::{Dash, Face, Fill, Head, Look, Prop, Shape, Style, TEXT_SIZES};
 use crate::shapes::Rgb;
 use crate::theme::{self, Role};
 use crate::tools::Tool;
+use crate::ui::icons::Icon;
+use crate::ui::widgets::{self, heading};
 
-pub const PANEL_WIDTH: f32 = 220.0;
-const RED: egui::Color32 = egui::Color32::from_rgb(224, 49, 49);
+pub const PANEL_WIDTH: f32 = 232.0;
 const SWATCH: f32 = 20.0;
 
 const STROKES: [Rgb; 12] = [
@@ -42,10 +43,10 @@ const HEADS: [(Head, &str, &str); 13] = [
     (Head::Cross, "Cross", "Cross"),
 ];
 
-/// Buttons side by side, one per choice; the chosen one is highlighted.
-fn choices<T: PartialEq + Copy>(ui: &mut egui::Ui, title: &str, now: T, list: &[(T, &str, &str)]) -> Option<T> {
+/// Like `widgets::choices`, with words for the settings that have no icon.
+fn words<T: PartialEq + Copy>(ui: &mut egui::Ui, title: &str, now: T, list: &[(T, &str, &str)]) -> Option<T> {
     let mut picked = None;
-    ui.label(title);
+    heading(ui, title);
     ui.horizontal_wrapped(|ui| {
         for &(value, name, tip) in list {
             if ui.selectable_label(now == value, name).on_hover_text(tip).clicked() {
@@ -60,7 +61,7 @@ fn choices<T: PartialEq + Copy>(ui: &mut egui::Ui, title: &str, now: T, list: &[
 /// Returns the colour chosen and whether it came from the picker.
 fn colours(ui: &mut egui::Ui, title: &str, now: Rgb, list: &[Rgb], role: Role, dark: bool) -> Option<(Rgb, bool)> {
     let mut picked = None;
-    ui.label(title);
+    heading(ui, title);
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing = egui::vec2(3.0, 3.0);
         for &colour in list.iter().filter(|&&c| !(dark && role == Role::Stroke && c == PAPER)) {
@@ -118,12 +119,22 @@ impl App {
     pub(crate) fn style_panel(&mut self, ui: &mut egui::Ui) {
         let (style, kinds) = self.shown_style();
         if kinds.is_empty() {
-            ui.label("Pick a shape tool or select a shape to set its style.");
+            self.canvas_sections(ui);
             return;
         }
         self.style_sections(ui, style, &kinds);
         if !self.selection.is_empty() {
             self.selection_sections(ui);
+        }
+    }
+
+    /// With nothing to style, the card holds the settings of the canvas.
+    fn canvas_sections(&mut self, ui: &mut egui::Ui) {
+        if let Some(v) = words(ui, "Grid", self.grid, &[(true, "Show", "Show the grid (G)"), (false, "Hide", "Hide the grid (G)")]) {
+            self.grid = v;
+        }
+        if let Some(v) = words(ui, "Theme", self.dark, &[(true, "Dark", "Dark interface and canvas"), (false, "Light", "Light interface and canvas")]) {
+            self.set_dark(ui.ctx(), v);
         }
     }
 
@@ -138,35 +149,35 @@ impl App {
             if let Some((colour, drag)) = colours(ui, "Background", style.fill_color, &BACKGROUNDS, Role::Fill, dark) {
                 self.set_prop(Prop::Background(colour), drag.then_some(now));
             }
-            let fills = [(Fill::None, "None", "Not filled"), (Fill::Hatch, "Hatch", "Filled with slanted lines"), (Fill::Solid, "Solid", "Filled with one colour")];
-            if let Some(v) = choices(ui, "Fill style", style.fill, &fills) {
+            let fills = [(Fill::None, Icon::FillNone, "Not filled"), (Fill::Hatch, Icon::FillHatch, "Filled with slanted lines"), (Fill::Solid, Icon::FillSolid, "Filled with one colour")];
+            if let Some(v) = widgets::choices(ui, "Fill style", style.fill, &fills) {
                 self.set_prop(Prop::Fill(v), None);
             }
         }
         if fits(Prop::Round(false)) {
-            if let Some(v) = choices(ui, "Corners", style.round, &[(false, "Sharp", "Square corners"), (true, "Round", "Rounded corners")]) {
+            if let Some(v) = widgets::choices(ui, "Corners", style.round, &[(false, Icon::Sharp, "Square corners"), (true, Icon::Round, "Rounded corners")]) {
                 self.set_prop(Prop::Round(v), None);
             }
         }
-        let widths = [(1.0, "Thin", "1 unit wide"), (2.0, "Medium", "2 units wide"), (4.0, "Bold", "4 units wide")];
+        let widths = [(1.0, Icon::Thin, "Thin, 1 unit wide"), (2.0, Icon::Medium, "Medium, 2 units wide"), (4.0, Icon::Bold, "Bold, 4 units wide")];
         if fits(Prop::Width(1.0)) {
-            if let Some(v) = choices(ui, "Stroke width", style.width, &widths) {
+            if let Some(v) = widgets::choices(ui, "Stroke width", style.width, &widths) {
                 self.set_prop(Prop::Width(v), None);
             }
         }
-        let dashes = [(Dash::Solid, "Solid", "Unbroken outline"), (Dash::Dashed, "Dashed", "Dashes"), (Dash::Dotted, "Dotted", "Dots")];
+        let dashes = [(Dash::Solid, Icon::Solid, "Unbroken outline"), (Dash::Dashed, Icon::Dashed, "Dashes"), (Dash::Dotted, Icon::Dotted, "Dots")];
         if fits(Prop::Dash(Dash::Solid)) {
-            if let Some(v) = choices(ui, "Stroke style", style.dash, &dashes) {
+            if let Some(v) = widgets::choices(ui, "Stroke style", style.dash, &dashes) {
                 self.set_prop(Prop::Dash(v), None);
             }
         }
         if fits(Prop::Face(Face::Hand)) {
             let faces = [(Face::Hand, "Hand", "Segoe Print"), (Face::Sans, "Sans", "Segoe UI"), (Face::Serif, "Serif", "Georgia"), (Face::Code, "Code", "Consolas")];
-            if let Some(v) = choices(ui, "Font", style.face, &faces) {
+            if let Some(v) = words(ui, "Font", style.face, &faces) {
                 self.set_prop(Prop::Face(v), None);
             }
             let sizes = [(20.0, "S", "20"), (28.0, "M", "28"), (36.0, "L", "36"), (52.0, "XL", "52")];
-            if let Some(v) = choices(ui, "Text size", style.size, &sizes) {
+            if let Some(v) = words(ui, "Text size", style.size, &sizes) {
                 self.set_prop(Prop::Size(v), None);
             }
             let mut size = style.size;
@@ -175,27 +186,27 @@ impl App {
                 self.set_prop(Prop::Size(size), Some(now));
             }
         }
-        let looks = [(Look::Clean, "Clean", "Straight, exact outline"), (Look::Sketch, "Sketch", "Hand-drawn"), (Look::Rough, "Rough", "Loosely hand-drawn")];
+        let looks = [(Look::Clean, Icon::Clean, "Clean: straight, exact outline"), (Look::Sketch, Icon::Sketch, "Sketch: hand-drawn"), (Look::Rough, Icon::Rough, "Rough: loosely hand-drawn")];
         if fits(Prop::Look(Look::Clean)) {
-            if let Some(v) = choices(ui, "Sloppiness", style.look, &looks) {
+            if let Some(v) = widgets::choices(ui, "Sloppiness", style.look, &looks) {
                 self.set_prop(Prop::Look(v), None);
             }
         }
         if fits(Prop::Curve(false)) {
-            if let Some(v) = choices(ui, "Line shape", style.curved, &[(false, "Straight", "Straight pieces"), (true, "Curved", "A smooth curve through the points")]) {
+            if let Some(v) = widgets::choices(ui, "Line shape", style.curved, &[(false, Icon::Straight, "Straight pieces"), (true, Icon::Curved, "A smooth curve through the points")]) {
                 self.set_prop(Prop::Curve(v), None);
             }
         }
         if fits(Prop::Head(Head::None)) {
             // the two lists have the same names, so each needs ids of its own
-            if let Some(v) = ui.push_id("tail", |ui| choices(ui, "Start", style.tail, &HEADS)).inner {
+            if let Some(v) = ui.push_id("tail", |ui| words(ui, "Start", style.tail, &HEADS)).inner {
                 self.set_prop(Prop::Tail(v), None);
             }
-            if let Some(v) = ui.push_id("head", |ui| choices(ui, "End", style.head, &HEADS)).inner {
+            if let Some(v) = ui.push_id("head", |ui| words(ui, "End", style.head, &HEADS)).inner {
                 self.set_prop(Prop::Head(v), None);
             }
         }
-        ui.label("Opacity");
+        heading(ui, "Opacity");
         let mut opacity = style.opacity;
         if ui.add(egui::Slider::new(&mut opacity, 10..=100).step_by(10.0).suffix(" %")).on_hover_text("How solid the shape is").changed() {
             self.set_prop(Prop::Opacity(opacity), Some(now));
@@ -205,7 +216,7 @@ impl App {
     fn selection_sections(&mut self, ui: &mut egui::Ui) {
         ui.separator();
         ui.label(format!("{} selected", self.selection.len()));
-        ui.label("Rotate");
+        heading(ui, "Rotate");
         ui.horizontal(|ui| {
             for (degrees, name, tip) in [
                 (-15.0_f64, "-15\u{b0}", "Turn 15 degrees anticlockwise"),
@@ -217,42 +228,40 @@ impl App {
                 }
             }
         });
-        let oval = self.selection.has_oval(&self.drawing);
-        if ui.add_enabled(oval, egui::Button::new("Make circle")).on_hover_text("Make selected ellipses round").clicked() {
-            self.edit(|s, d| s.make_circle(d));
-        }
-        let bent = self.selection.has_bends(&self.drawing);
-        if ui.add_enabled(bent, egui::Button::new("Straighten")).on_hover_text("Remove every bend (S)").clicked() {
-            self.edit(|s, d| s.straighten(d));
-        }
-        ui.label("Flip");
+        ui.horizontal_wrapped(|ui| {
+            let oval = self.selection.has_oval(&self.drawing);
+            if ui.add_enabled(oval, egui::Button::new("Make circle")).on_hover_text("Make selected ellipses round").clicked() {
+                self.edit(|s, d| s.make_circle(d));
+            }
+            let bent = self.selection.has_bends(&self.drawing);
+            if ui.add_enabled(bent, egui::Button::new("Straighten")).on_hover_text("Remove every bend (S)").clicked() {
+                self.edit(|s, d| s.straighten(d));
+            }
+        });
+        heading(ui, "Layers");
         ui.horizontal(|ui| {
-            for (across, name, tip) in [(true, "Horizontal", "Mirror left to right (Shift+H)"), (false, "Vertical", "Mirror top to bottom (Shift+V)")] {
-                if ui.button(name).on_hover_text(tip).clicked() {
-                    self.flip(across);
+            for (order, icon, tip) in [
+                (Order::Back, Icon::ToBack, "To back: draw below everything"),
+                (Order::Backward, Icon::Backward, "Down one place ([)"),
+                (Order::Forward, Icon::Forward, "Up one place (])"),
+                (Order::Front, Icon::ToFront, "To front: draw above everything"),
+            ] {
+                if widgets::button(ui, icon, false, "", tip).clicked() {
+                    self.reorder(order);
                 }
             }
         });
-        ui.label("Layers");
-        for pair in [
-            [(Order::Back, "To back", "Draw below everything"), (Order::Front, "To front", "Draw above everything")],
-            [(Order::Backward, "Backward", "Down one place ([)"), (Order::Forward, "Forward", "Up one place (])")],
-        ] {
-            ui.horizontal(|ui| {
-                for (order, name, tip) in pair {
-                    if ui.button(name).on_hover_text(tip).clicked() {
-                        self.reorder(order);
-                    }
-                }
-            });
-        }
-        ui.separator();
+        heading(ui, "Actions");
         ui.horizontal(|ui| {
-            if ui.button("Duplicate").on_hover_text("Copy the selected shapes (Ctrl+D)").clicked() {
+            for (across, icon, tip) in [(true, Icon::FlipH, "Mirror left to right (Shift+H)"), (false, Icon::FlipV, "Mirror top to bottom (Shift+V)")] {
+                if widgets::button(ui, icon, false, "", tip).clicked() {
+                    self.flip(across);
+                }
+            }
+            if widgets::button(ui, Icon::Duplicate, false, "", "Copy the selected shapes (Ctrl+D)").clicked() {
                 self.duplicate();
             }
-            let delete = egui::Button::new(egui::RichText::new("Delete").color(RED));
-            if ui.add(delete).on_hover_text("Delete the selected shapes (Del or Backspace)").clicked() {
+            if widgets::button(ui, Icon::Delete, false, "", "Delete the selected shapes (Del or Backspace)").clicked() {
                 self.edit(|s, d| s.delete(d));
             }
         });
