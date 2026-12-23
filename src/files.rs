@@ -17,7 +17,6 @@ use crate::tools::Tool;
 const LARGEST_FILE: u64 = 50 * 1024 * 1024;
 /// Holds the chosen folder, next to the default database.
 const POINTER: &str = "folder.txt";
-const RED: egui::Color32 = egui::Color32::from_rgb(224, 49, 49);
 
 /// What needs a file dialog. It opens after the frame's input has been dealt with.
 #[derive(Clone, Copy)]
@@ -39,8 +38,19 @@ pub(crate) struct Files {
     sent: Option<State>,
     problem: String,
     /// Outcome of the last import, export or folder change.
-    note: String,
+    pub note: String,
     export: Option<Receiver<String>>,
+}
+
+impl Files {
+    /// Why the drawing is not on disk, if it is not.
+    pub(crate) fn failure(&self) -> Option<String> {
+        match self.saver.as_ref().map(Saver::status) {
+            Some(Status::Failed(e)) => Some(format!("Not saved, trying again: {e}")),
+            Some(Status::Saved | Status::Saving) => None,
+            None => Some(format!("Not saving: {}", self.problem)),
+        }
+    }
 }
 
 /// `%APPDATA%\rsdraw`, made if missing.
@@ -126,8 +136,8 @@ impl App {
         self.tabs.forget();
         self.show_current();
         self.grid = s.grid;
-        self.dark = s.dark;
-        ctx.set_theme(if s.dark { egui::Theme::Dark } else { egui::Theme::Light });
+        self.set_dark(ctx, s.dark);
+        self.autohide = s.autohide;
         self.style = s.style;
         self.keep_tool = s.keep_tool;
     }
@@ -138,6 +148,7 @@ impl App {
             dark: self.dark,
             style: self.style,
             keep_tool: self.keep_tool,
+            autohide: self.autohide,
         };
         State { book: self.book_now(), settings }
     }
@@ -311,30 +322,15 @@ impl App {
         }
     }
 
-    /// The row with the file buttons and whether the drawing is saved.
-    pub(crate) fn file_bar(&mut self, ui: &mut egui::Ui) {
-        ui.label("Drawing");
-        for (ask, name, tip) in [
-            (Ask::Import, "Import\u{2026}", "Add the shapes of a .rsdraw file (Ctrl+O)"),
-            (Ask::Export, "Export\u{2026}", "Save a copy as a .rsdraw file (Ctrl+S)"),
-            (Ask::Folder, "Folder\u{2026}", "Choose where the drawing is kept"),
-        ] {
-            if ui.button(name).on_hover_text(tip).clicked() {
-                self.files.ask = Some(ask);
-            }
-        }
-        ui.separator();
+    /// The line in the menu saying whether the drawing is saved.
+    pub(crate) fn save_line(&self, ui: &mut egui::Ui) {
         let place = format!("Kept in {}", self.files.folder.display());
-        match self.files.saver.as_ref().map(Saver::status) {
+        let said = match self.files.saver.as_ref().map(Saver::status) {
             Some(Status::Saved) => ui.label("Saved"),
             Some(Status::Saving) => ui.label("Saving\u{2026}"),
-            Some(Status::Failed(e)) => ui.colored_label(RED, format!("Not saved, trying again: {e}")),
-            None => ui.colored_label(RED, format!("Not saving: {}", self.files.problem)),
-        }
-        .on_hover_text(place);
-        if !self.files.note.is_empty() {
-            ui.separator();
-            ui.label(&self.files.note);
-        }
+            // the status card says what went wrong
+            Some(Status::Failed(_)) | None => ui.colored_label(crate::ui::widgets::RED, "Not saved"),
+        };
+        said.on_hover_text(place);
     }
 }

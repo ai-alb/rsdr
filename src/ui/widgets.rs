@@ -54,7 +54,7 @@ pub fn button(ui: &mut egui::Ui, icon: Icon, chosen: bool, key: &str, tip: &str)
         let corner = rect.right_bottom() - egui::vec2(3.0, 1.0);
         ui.painter().text(corner, egui::Align2::RIGHT_BOTTOM, key, egui::FontId::proportional(9.0), color.gamma_multiply(0.7));
     }
-    resp.widget_info(|| egui::WidgetInfo::selected(egui::WidgetType::Button, enabled, chosen, tip));
+    resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, enabled, chosen, tip));
     resp.on_hover_text(tip).on_disabled_hover_text(tip)
 }
 
@@ -76,4 +76,17 @@ pub fn choices<T: PartialEq + Copy>(ui: &mut egui::Ui, title: &str, now: T, list
         }
     });
     picked
+}
+
+/// A small cross, for closing a tab or a message.
+pub fn close(ui: &mut egui::Ui, tip: &str) -> egui::Response {
+    let (rect, resp) = ui.allocate_exact_size(egui::Vec2::splat(20.0), egui::Sense::click());
+    let enabled = ui.is_enabled();
+    if enabled && resp.hovered() {
+        ui.painter().rect_filled(rect, 4.0, ui.visuals().widgets.hovered.weak_bg_fill);
+    }
+    let color = if enabled { ui.visuals().text_color() } else { ui.visuals().weak_text_color().gamma_multiply(0.5) };
+    icons::paint(ui.painter(), icons::square(rect, 14.0), Icon::Close, color);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, tip));
+    resp.on_hover_text(tip)
 }

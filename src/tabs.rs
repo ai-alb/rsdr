@@ -11,9 +11,10 @@ use crate::files::Ask;
 use crate::history::History;
 use crate::select::Selection;
 use crate::tools::Tool;
+use crate::ui::icons::Icon;
+use crate::ui::widgets;
 use crate::view::View;
 
-const RED: egui::Color32 = egui::Color32::from_rgb(224, 49, 49);
 
 #[derive(Default)]
 pub(crate) struct Tabs {
@@ -39,6 +40,10 @@ enum Act {
 }
 
 impl Tabs {
+    pub(crate) fn list_shown(&self) -> bool {
+        self.list
+    }
+
     /// Another folder was opened: what is known about drawing numbers no longer holds.
     pub(crate) fn forget(&mut self) {
         self.memory.clear();
@@ -106,10 +111,10 @@ impl App {
     /// The row of open drawings.
     pub(crate) fn tab_strip(&mut self, ui: &mut egui::Ui) {
         let mut act = None;
-        if ui.button("All drawings").on_hover_text("List every drawing, to open, rename or delete one").clicked() {
+        if widgets::button(ui, Icon::AllDrawings, self.tabs.list, "", "All drawings: open, rename or delete one").clicked() {
             self.tabs.list = true;
         }
-        if ui.button("+").on_hover_text("Start a new drawing").clicked() {
+        if widgets::button(ui, Icon::Plus, false, "", "Start a new drawing").clicked() {
             act = Some(Act::Add);
         }
         ui.separator();
@@ -121,37 +126,31 @@ impl App {
                     if ui.selectable_label(current, &*sheet.name).on_hover_text("Show this drawing").clicked() {
                         act = Some(Act::Show(sheet.id));
                     }
-                    let close = ui.add_enabled(many, egui::Button::new("x").small());
-                    if close.on_hover_text("Close the tab; the drawing is kept").on_disabled_hover_text("The last tab stays open").clicked() {
+                    // the last tab stays open, so it has no cross
+                    if many && widgets::close(ui, "Close the tab; the drawing is kept").clicked() {
                         act = Some(Act::Close(sheet.id));
                     }
-                    ui.separator();
                 }
             });
         });
         self.act(act);
     }
 
-    /// The list of all drawings, docked so it never covers the canvas.
-    pub(crate) fn drawings_panel(&mut self, ui: &mut egui::Ui, enabled: bool) {
-        if !self.tabs.list {
-            return;
-        }
-        egui::Panel::left("drawings").resizable(false).exact_size(220.0).show(ui, |ui| {
-            ui.add_enabled_ui(enabled, |ui| self.drawings_list(ui));
-        });
-    }
-
-    fn drawings_list(&mut self, ui: &mut egui::Ui) {
+    /// The list of all drawings, at most `height` high.
+    pub(crate) fn drawings_list(&mut self, ui: &mut egui::Ui, height: f32) {
         let mut act = None;
         let mut renamed = None;
-        ui.label("All drawings");
-        if ui.button("Close list").on_hover_text("Hide this list").clicked() {
-            self.tabs.list = false;
-            self.tabs.renaming = None;
-        }
+        ui.horizontal(|ui| {
+            ui.strong("All drawings");
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if widgets::close(ui, "Hide this list").clicked() {
+                    self.tabs.list = false;
+                    self.tabs.renaming = None;
+                }
+            });
+        });
         ui.separator();
-        egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
+        egui::ScrollArea::vertical().max_height(height - 40.0).show(ui, |ui| {
             for sheet in &self.book.sheets {
                 let id = sheet.id;
                 if let Some(rename) = self.tabs.renaming.as_mut().filter(|r| r.id == id) {
@@ -181,7 +180,7 @@ impl App {
                         if ui.button("Rename").on_hover_text("Give it another name").clicked() {
                             self.tabs.renaming = Some(Rename { id, name: sheet.name.to_string(), fresh: true });
                         }
-                        let delete = egui::Button::new(egui::RichText::new("Delete").color(RED));
+                        let delete = egui::Button::new(egui::RichText::new("Delete").color(widgets::RED));
                         if ui.add(delete).on_hover_text("Delete this drawing for good (asks first)").clicked() {
                             self.files.ask = Some(Ask::Delete(id));
                         }

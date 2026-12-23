@@ -25,6 +25,7 @@ mod tabs;
 mod text;
 mod theme;
 mod tools;
+mod ui;
 mod view;
 
 use eframe::egui;

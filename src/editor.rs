@@ -170,7 +170,7 @@ impl App {
             return;
         }
         let mut text = element.text.clone();
-        let box_id = egui::Id::new(("typing", id));
+        let box_id = egui::Id::unique(("typing", id));
         let shown = egui::Area::new(box_id)
             .order(egui::Order::Middle)
             .fixed_pos(canvas.min + egui::vec2(at.x as f32, at.y as f32))

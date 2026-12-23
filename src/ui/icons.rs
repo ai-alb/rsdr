@@ -5,7 +5,6 @@ use eframe::egui::{self, pos2, Color32, Pos2, Rect, Shape, Stroke};
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Icon {
-    Lock,
     Hand,
     Select,
     Rectangle,
@@ -54,7 +53,6 @@ type Line = &'static [(f32, f32)];
 /// The open and closed lines of an icon. A closed line repeats its first point.
 fn lines(icon: Icon) -> &'static [Line] {
     match icon {
-        Icon::Lock => &[&[(5.0, 9.0), (15.0, 9.0), (15.0, 17.0), (5.0, 17.0), (5.0, 9.0)], &[(7.0, 9.0), (7.0, 6.0), (8.0, 4.0), (10.0, 3.0), (12.0, 4.0), (13.0, 6.0), (13.0, 9.0)]],
         Icon::Hand => &[&[(6.0, 11.0), (6.0, 5.0)], &[(8.7, 10.0), (8.7, 3.5)], &[(11.4, 10.0), (11.4, 4.0)], &[(14.1, 11.0), (14.1, 6.0)], &[(14.1, 9.0), (14.1, 13.0), (12.5, 16.5), (10.0, 18.0), (7.5, 17.0), (3.0, 11.0), (4.0, 10.0), (6.0, 11.5)]],
         Icon::Select => &[&[(5.0, 3.0), (16.0, 11.0), (11.0, 11.6), (14.0, 17.0), (11.6, 18.2), (8.8, 12.7), (5.0, 16.0), (5.0, 3.0)]],
         Icon::Rectangle => &[&[(3.0, 5.0), (17.0, 5.0), (17.0, 15.0), (3.0, 15.0), (3.0, 5.0)]],

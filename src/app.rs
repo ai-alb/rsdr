@@ -7,17 +7,17 @@ use vello_common::kurbo::{Affine, Point, Size, Vec2};
 use crate::bench::{Bench, CANVAS};
 use crate::book::Book;
 use crate::canvas::Canvas;
-use crate::doc::{self, Document, Shape, Style};
+use crate::doc::{self, Document, Style};
 use crate::editor::{self, Typing};
 use crate::eraser::Eraser;
 use crate::files::Files;
 use crate::history::History;
 use crate::overlay;
-use crate::panel::PANEL_WIDTH;
 use crate::select::Selection;
 use crate::shapes::{Content, Load};
 use crate::tabs::Tabs;
 use crate::tools::{Draft, Tool};
+use crate::ui::bars::Chrome;
 use crate::view::View;
 
 /// Step of one press of a zoom button or key.
@@ -34,10 +34,13 @@ pub(crate) enum Command {
 
 /// The fields `input.rs` works on are shared with it.
 pub struct App {
-    canvas: Canvas,
+    pub(crate) canvas: Canvas,
     pub(crate) view: View,
     pub(crate) grid: bool,
     pub(crate) dark: bool,
+    /// Cards show only while the pointer is at their side of the window.
+    pub(crate) autohide: bool,
+    pub(crate) chrome: Chrome,
     pub(crate) files: Files,
     /// All drawings. The shown one is worked on in `drawing` and `view`; its entry here lags.
     pub(crate) book: Book,
@@ -61,9 +64,9 @@ pub struct App {
     /// The draft as it is shown; replaced only when the draft changes.
     pub(crate) shown_draft: Option<Arc<doc::Element>>,
     pub(crate) next_seed: u64,
-    bench: Option<Bench>,
-    /// Outcome of the last benchmark, shown in the status bar.
-    note: String,
+    pub(crate) bench: Option<Bench>,
+    /// Outcome of the last benchmark, shown in the status card.
+    pub(crate) note: String,
     last_frame: Instant,
 }
 
@@ -77,6 +80,8 @@ impl App {
             view: View::default(),
             grid: false,
             dark: true,
+            autohide: true,
+            chrome: Chrome::default(),
             files: Files::default(),
             book: Book::default(),
             tabs: Tabs::default(),
@@ -107,6 +112,22 @@ impl eframe::App for App {
         self.close();
     }
 
+    /// `Tab` switches auto-hide. It is taken before `egui` sees it and moves the keyboard focus.
+    fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
+        if ctx.text_edit_focused() {
+            return;
+        }
+        raw.events.retain(|event| match event {
+            egui::Event::Key { key: egui::Key::Tab, pressed, repeat, modifiers, .. } if !modifiers.any() => {
+                if *pressed && !*repeat {
+                    self.chrome.tab = true;
+                }
+                false
+            }
+            _ => true,
+        });
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let now = Instant::now();
         let interval = (now - self.last_frame).as_secs_f32() * 1000.0;
@@ -115,128 +136,14 @@ impl eframe::App for App {
         // what the bars show; they are built before the mouse is handled
         let shown = (self.revision, self.selection.len(), self.tool);
         self.typing_pressed_outside(ui.ctx());
-        egui::Panel::top("bar").show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.add_enabled_ui(!running, |ui| {
-                    ui.label("Tool");
-                    for (tool, name, tip) in [
-                        (Tool::Hand, "Hand", "Drag to move the view (H)"),
-                        (Tool::Select, "Select", "Click or drag around shapes to select, Shift to add (V or 1)"),
-                        (Tool::Draw(Shape::Rectangle), "Rectangle", "Drag to draw, Shift for a square (R or 2)"),
-                        (Tool::Draw(Shape::Diamond), "Diamond", "Drag to draw, Shift for equal sides (D or 3)"),
-                        (Tool::Draw(Shape::Ellipse), "Ellipse", "Drag to draw, Shift for a circle (O or 4)"),
-                        (Tool::Draw(Shape::Arrow), "Arrow", "Drag to draw, Shift for 15 degree steps (A or 5)"),
-                        (Tool::Draw(Shape::Line), "Line", "Drag to draw, Shift for 15 degree steps (L or 6)"),
-                        (Tool::Draw(Shape::Pen), "Pen", "Drag to draw freehand (P or 7)"),
-                        (Tool::Text, "Text", "Click to type; Esc or Ctrl+Enter ends (T or 8)"),
-                        (Tool::Erase, "Eraser", "Drag over shapes to remove them (E or 0)"),
-                    ] {
-                        if ui.selectable_label(self.tool == tool, name).on_hover_text(tip).clicked() {
-                            self.set_tool(tool);
-                        }
-                    }
-                    ui.separator();
-                    ui.label("After drawing");
-                    if ui.selectable_label(!self.keep_tool, "Select").on_hover_text("Go back to Select with the new shape selected (Q)").clicked() {
-                        self.keep_tool = false;
-                    }
-                    if ui.selectable_label(self.keep_tool, "Keep tool").on_hover_text("Stay with the drawing tool (Q)").clicked() {
-                        self.keep_tool = true;
-                    }
-                });
-                ui.separator();
-                let run = egui::Button::new("Run benchmark");
-                if ui.add_enabled(!running, run).on_hover_text("Redraw on a 4K canvas the cases compute vello used to leave blank, copy the report").clicked() {
-                    match frame.wgpu_render_state() {
-                        Some(rs) => {
-                            self.bench = Some(Bench::new(gpu_line(rs)));
-                            self.canvas.reset_growth();
-                            self.note.clear();
-                        }
-                        None => self.note = "Benchmark not started: no graphics device".into(),
-                    }
-                }
-                if ui.add_enabled(running, egui::Button::new("Stop")).on_hover_text("Cancel the benchmark").clicked() {
-                    self.bench = None;
-                    self.canvas.reset_growth();
-                    self.note = "Benchmark stopped".into();
-                }
-            });
-            ui.horizontal(|ui| {
-                ui.add_enabled_ui(!running, |ui| self.file_bar(ui));
-            });
-            ui.horizontal(|ui| {
-                ui.add_enabled_ui(!running, |ui| ui.horizontal(|ui| self.tab_strip(ui)));
-            });
-        });
+        self.chrome.interval = interval;
         let mut command = if running { None } else { self.keys(ui.ctx()) };
-        egui::Panel::bottom("view").show(ui, |ui| {
-            ui.horizontal(|ui| {
-                ui.add_enabled_ui(!running, |ui| {
-                    for (what, name, tip) in [
-                        (Command::ZoomOut, "-", "Zoom out (-)"),
-                        (Command::ZoomIn, "+", "Zoom in (+)"),
-                        (Command::Actual, "100 %", "Actual size (Z or Ctrl+0)"),
-                        (Command::Fit, "Fit", "Zoom to fit the drawing (Shift+1)"),
-                    ] {
-                        if ui.button(name).on_hover_text(tip).clicked() {
-                            command = Some(what);
-                        }
-                    }
-                    ui.separator();
-                    if ui.add_enabled(self.history.can_undo(), egui::Button::new("Undo")).on_hover_text("Take back the last change (Ctrl+Z)").clicked() {
-                        self.undo();
-                    }
-                    if ui.add_enabled(self.history.can_redo(), egui::Button::new("Redo")).on_hover_text("Do it again (Ctrl+Y or Ctrl+Shift+Z)").clicked() {
-                        self.redo();
-                    }
-                    ui.separator();
-                    ui.label("Grid");
-                    if ui.selectable_label(self.grid, "Show").on_hover_text("Show the grid (G)").clicked() {
-                        self.grid = true;
-                    }
-                    if ui.selectable_label(!self.grid, "Hide").on_hover_text("Hide the grid (G)").clicked() {
-                        self.grid = false;
-                    }
-                    ui.separator();
-                    ui.label("Theme");
-                    if ui.selectable_label(self.dark, "Dark").on_hover_text("Dark interface and canvas").clicked() {
-                        self.dark = true;
-                        ui.ctx().set_theme(egui::Theme::Dark);
-                    }
-                    if ui.selectable_label(!self.dark, "Light").on_hover_text("Light interface and canvas").clicked() {
-                        self.dark = false;
-                        ui.ctx().set_theme(egui::Theme::Light);
-                    }
-                });
-            });
-            let dt = ui.input(|i| i.unstable_dt) * 1000.0;
-            let state = match &self.bench {
-                Some(b) => {
-                    let (current, total) = b.progress();
-                    format!("Benchmark {current} of {total}: keep this window in front, do not touch it")
-                }
-                None => format!(
-                    "Zoom {:.0} %   |   drawn {} of {}   |   canvas CPU {:.2} ms   |   frame interval {dt:.1} ms",
-                    self.view.zoom * 100.0,
-                    self.canvas.times.shown,
-                    self.canvas.total(),
-                    self.canvas.times.cpu()
-                ),
-            };
-            ui.label(state);
-            if self.bench.is_none() && self.canvas.fallback {
-                ui.label("Too big for compute vello: drawn with vello_gpu");
-            }
-            if !self.note.is_empty() {
-                ui.label(&self.note);
-            }
-        });
-        // always there, so selecting something does not resize the canvas
-        egui::Panel::right("selection").resizable(false).exact_size(PANEL_WIDTH).show(ui, |ui| {
-            ui.add_enabled_ui(!running, |ui| egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| self.style_panel(ui)));
-        });
-        self.drawings_panel(ui, !running);
+        // before the canvas, so a zoom button works in this frame
+        if let Some(asked) = self.cards(ui.ctx(), frame.wgpu_render_state(), running) {
+            command = Some(asked);
+        }
+        // a benchmark started just now must not be handed this frame's mouse or keys
+        let running = running || self.bench.is_some();
         let mut canvas_rect = egui::Rect::NOTHING;
         egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
             let (rect, resp) = ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
@@ -246,6 +153,10 @@ impl eframe::App for App {
                 let size = Size::new(rect.width().into(), rect.height().into());
                 if let Some(command) = command {
                     self.apply(command, size);
+                }
+                // a press on the canvas closes the menu
+                if self.chrome.menu && resp.contains_pointer() && ui.input(|i| i.pointer.any_pressed()) {
+                    self.chrome.menu = false;
                 }
                 self.pointer(ui, &resp, rect.min);
                 if let Some(p) = resp.hover_pos() {
@@ -327,6 +238,30 @@ impl eframe::App for App {
 }
 
 impl App {
+    pub(crate) fn set_dark(&mut self, ctx: &egui::Context, dark: bool) {
+        self.dark = dark;
+        ctx.set_theme(if dark { egui::Theme::Dark } else { egui::Theme::Light });
+    }
+
+    pub(crate) fn start_benchmark(&mut self, rs: Option<&RenderState>) {
+        match rs {
+            Some(rs) => {
+                self.finish_typing();
+                self.finish_gesture();
+                self.bench = Some(Bench::new(gpu_line(rs)));
+                self.canvas.reset_growth();
+                self.note.clear();
+            }
+            None => self.note = "Benchmark not started: no graphics device".into(),
+        }
+    }
+
+    pub(crate) fn stop_benchmark(&mut self) {
+        self.bench = None;
+        self.canvas.reset_growth();
+        self.note = "Benchmark stopped".into();
+    }
+
     /// `size`: the canvas in screen points. Zoom steps keep its centre in place.
     fn apply(&mut self, command: Command, size: Size) {
         let centre = Point::new(size.width / 2.0, size.height / 2.0);
