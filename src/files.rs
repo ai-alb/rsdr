@@ -138,6 +138,7 @@ impl App {
         self.grid = s.grid;
         self.set_dark(ctx, s.dark);
         self.autohide = s.autohide;
+        self.minimap = s.minimap;
         self.style = s.style;
         self.keep_tool = s.keep_tool;
     }
@@ -149,6 +150,7 @@ impl App {
             style: self.style,
             keep_tool: self.keep_tool,
             autohide: self.autohide,
+            minimap: self.minimap,
         };
         State { book: self.book_now(), settings }
     }

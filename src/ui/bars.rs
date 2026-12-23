@@ -4,6 +4,7 @@ use eframe::egui::{self, vec2, Align2};
 use eframe::egui_wgpu::RenderState;
 
 use super::icons::Icon;
+use super::minimap_card::MiniMap;
 use super::reveal::{self, Area, BOTTOM, LEFT, RIGHT, TOP};
 use super::widgets::{self, heading, BUTTON};
 use crate::app::{App, Command};
@@ -43,6 +44,7 @@ pub(crate) struct Chrome {
     pub tab: bool,
     /// Time since the last frame, for the menu.
     pub interval: f32,
+    pub(super) map: MiniMap,
 }
 
 /// One card at a fixed place. Returns where it ended up.
@@ -154,6 +156,10 @@ impl App {
             });
             placed.push((LEFT | BOTTOM, at));
         }
+        if self.minimap && shows(RIGHT | BOTTOM) {
+            let at = card(ctx, "minimap", Align2::RIGHT_BOTTOM, vec2(-GAP, -GAP), dark, |ui| self.minimap_card(ui));
+            placed.push((RIGHT | BOTTOM, at));
+        }
         self.status_card(ctx, running);
         self.chrome.cards = placed;
         command
@@ -173,6 +179,9 @@ impl App {
         let fit = egui::Button::new("Fit").frame(false).min_size(vec2(BUTTON, BUTTON));
         if ui.add(fit).on_hover_text("Zoom to fit the drawing (Shift+1)").clicked() {
             *command = Some(Command::Fit);
+        }
+        if widgets::button(ui, Icon::Map, self.minimap, "", "Show minimap").clicked() {
+            self.minimap = true;
         }
         ui.separator();
         ui.add_enabled_ui(self.history.can_undo(), |ui| {
@@ -220,6 +229,9 @@ impl App {
         }
         if let Some(v) = pair(ui, "Cards", self.autohide, ["Auto-hide", "Always show"], "(Tab)") {
             self.autohide = v;
+        }
+        if let Some(v) = pair(ui, "Minimap", self.minimap, ["Show", "Hide"], "") {
+            self.minimap = v;
         }
         heading(ui, "After drawing");
         ui.horizontal(|ui| {

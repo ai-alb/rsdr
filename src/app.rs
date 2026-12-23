@@ -40,6 +40,7 @@ pub struct App {
     pub(crate) dark: bool,
     /// Cards show only while the pointer is at their side of the window.
     pub(crate) autohide: bool,
+    pub(crate) minimap: bool,
     pub(crate) chrome: Chrome,
     pub(crate) files: Files,
     /// All drawings. The shown one is worked on in `drawing` and `view`; its entry here lags.
@@ -81,6 +82,7 @@ impl App {
             grid: false,
             dark: true,
             autohide: true,
+            minimap: false,
             chrome: Chrome::default(),
             files: Files::default(),
             book: Book::default(),

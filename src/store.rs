@@ -29,11 +29,13 @@ pub struct Settings {
     pub keep_tool: bool,
     /// The floating cards show only while the pointer is at their side of the window.
     pub autohide: bool,
+    /// The minimap card is open.
+    pub minimap: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { grid: false, dark: true, style: Style::default(), keep_tool: false, autohide: true }
+        Self { grid: false, dark: true, style: Style::default(), keep_tool: false, autohide: true, minimap: false }
     }
 }
 
@@ -221,6 +223,7 @@ impl Store {
             },
             keep_tool: flag("keep_tool", d.keep_tool),
             autohide: flag("autohide", d.autohide),
+            minimap: flag("minimap", d.minimap),
         };
         Ok((settings, current))
     }
@@ -299,6 +302,7 @@ impl Store {
                 ("size", s.style.size.to_string()),
                 ("keep_tool", flag(s.keep_tool)),
                 ("autohide", flag(s.autohide)),
+                ("minimap", flag(s.minimap)),
             ] {
                 set.execute(params![key, value])?;
             }
@@ -323,7 +327,7 @@ mod tests {
         let style = Style { fill: Fill::Solid, look: Look::Sketch, round: true, dash: Dash::Dashed, opacity: 60, curved: true, tail: crate::doc::Head::Bar, head: crate::doc::Head::HollowDot, ..Style::default() };
         let e = Element { id: 3, shape: Shape::Arrow, from: Point::new(1.5, -2.0), to: Point::new(30.0, 40.0), mid: vec![Point::new(5.5, -6.25), Point::new(0.1, 7.0)], angle: 0.0, style, seed: 8, text: String::new() };
         let new_shapes = Style { stroke: [9, 8, 7], fill: Fill::Hatch, look: Look::Rough, width: 2.0, ..style };
-        let s = Settings { grid: true, dark: false, style: new_shapes, keep_tool: true, autohide: false };
+        let s = Settings { grid: true, dark: false, style: new_shapes, keep_tool: true, autohide: false, minimap: true };
         book.sheets[0].elements = Arc::new(vec![Arc::new(e.clone()), Arc::new(e.clone())]);
         store.save(&book, &s).unwrap();
         book.sheets[0].elements = Arc::new(vec![Arc::new(e.clone())]);
