@@ -121,6 +121,7 @@ impl eframe::App for App {
                         (Tool::Draw(Shape::Ellipse), "Ellipse", "Drag to draw, Shift for a circle (O or 4)"),
                         (Tool::Draw(Shape::Arrow), "Arrow", "Drag to draw, Shift for 15 degree steps (A or 5)"),
                         (Tool::Draw(Shape::Line), "Line", "Drag to draw, Shift for 15 degree steps (L or 6)"),
+                        (Tool::Draw(Shape::Pen), "Pen", "Drag to draw freehand (P or 7)"),
                         (Tool::Erase, "Eraser", "Drag over shapes to remove them (E or 0)"),
                     ] {
                         if ui.selectable_label(self.tool == tool, name).on_hover_text(tip).clicked() {

@@ -15,12 +15,19 @@ pub enum Shape {
     Ellipse,
     Line,
     Arrow,
+    /// A freehand stroke. Its points are `from`, `mid`, `to`; it turns like a box.
+    Pen,
 }
 
 impl Shape {
     /// Lines and arrows run from one point to another; the other shapes fill a box.
     pub fn is_line(self) -> bool {
         matches!(self, Shape::Line | Shape::Arrow)
+    }
+
+    /// Shapes with an inside that can be filled.
+    pub fn is_box(self) -> bool {
+        matches!(self, Shape::Rectangle | Shape::Diamond | Shape::Ellipse)
     }
 }
 
@@ -123,7 +130,9 @@ impl Prop {
     /// Whether the setting means anything for this kind of shape.
     pub fn applies(self, shape: Shape) -> bool {
         match self {
-            Prop::Background(_) | Prop::Fill(_) => !shape.is_line(),
+            Prop::Background(_) | Prop::Fill(_) => shape.is_box(),
+            // a freehand stroke is hand-drawn already
+            Prop::Look(_) => shape != Shape::Pen,
             Prop::Round(_) => shape == Shape::Rectangle,
             Prop::Tail(_) | Prop::Head(_) => shape == Shape::Arrow,
             Prop::Curve(_) => shape.is_line(),
@@ -153,6 +162,9 @@ impl Prop {
         }
     }
 }
+
+/// Most points of a line or stroke between its ends.
+pub const MOST_BENDS: usize = 100_000;
 
 #[derive(Clone, PartialEq, Debug)]
 pub struct Element {
@@ -198,7 +210,9 @@ impl Element {
 
     /// The box around the geometry before any turn, line width not included.
     pub fn extent(&self) -> Rect {
-        if self.shape.is_line() && !self.mid.is_empty() {
+        if self.shape == Shape::Pen {
+            self.mid.iter().fold(self.rect(), |all, &p| all.union_pt(p))
+        } else if self.shape.is_line() && !self.mid.is_empty() {
             self.line_path().bounding_box()
         } else {
             self.rect()
@@ -214,7 +228,7 @@ impl Element {
 
     /// Takes a box shape from its upright form to where it is drawn.
     pub fn turn(&self) -> Affine {
-        Affine::rotate_about(self.angle, self.rect().center())
+        Affine::rotate_about(self.angle, self.extent().center())
     }
 }
 

@@ -22,18 +22,23 @@ impl Selection {
 
     /// Whether `straighten` would change anything.
     pub fn has_bends(&self, drawing: &Document) -> bool {
-        self.elements(drawing).any(|e| !e.mid.is_empty())
+        self.elements(drawing).any(|e| is_bent(e))
     }
 
     /// Back to plain two-point lines: the ends stay, every bend goes.
     pub fn straighten(&self, drawing: &mut Document) -> bool {
-        let chosen: Vec<_> = self.elements(drawing).filter(|e| !e.mid.is_empty()).cloned().collect();
+        let chosen: Vec<_> = self.elements(drawing).filter(|e| is_bent(e)).cloned().collect();
         change(drawing, &chosen, |e| {
             let mut new = e.clone();
             new.mid.clear();
             new
         })
     }
+}
+
+/// The points of a freehand stroke are not bends.
+fn is_bent(e: &Element) -> bool {
+    e.shape.is_line() && !e.mid.is_empty()
 }
 
 /// `e` with these points, of which there are at least two.

@@ -52,6 +52,12 @@ pub fn hit(e: &Element, p: Point, tolerance: f64) -> bool {
         return e.line_path().segments().any(|s| s.nearest(p, 0.01).distance_sq <= reach * reach);
     }
     let p = if e.angle == 0.0 { p } else { e.turn().inverse() * p };
+    if e.shape == Shape::Pen {
+        if e.mid.is_empty() {
+            return to_segment(p, e.from, e.to) <= reach;
+        }
+        return e.points().windows(2).any(|s| to_segment(p, s[0], s[1]) <= reach);
+    }
     let r = e.rect();
     let filled = e.style.fill != Fill::None;
     let c = r.center();

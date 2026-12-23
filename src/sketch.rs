@@ -23,7 +23,10 @@ pub fn element(e: &Element) -> shapes::Element {
     let mut fill_rng = Rng::new(e.seed ^ 0x5EED);
     let mut items = Vec::new();
     let mut outline = BezPath::new();
-    if e.shape.is_line() {
+    if e.shape == Shape::Pen {
+        stroke(&mut outline, &e.points());
+        outline = dashed(outline, style.dash, style.width);
+    } else if e.shape.is_line() {
         let arrow = e.shape == Shape::Arrow;
         let (tail, tip) = if arrow { (style.tail, style.head) } else { (Head::None, Head::None) };
         let mut points = e.points();
@@ -290,13 +293,25 @@ fn ellipse(path: &mut BezPath, r: Rect, amount: f64, rng: &mut Rng) {
     }
 }
 
-/// A smooth curve through the middles of the segments between `points` (at least three).
+/// A smooth curve through the middles of the segments between `points` (at least two).
 fn smooth(path: &mut BezPath, points: &[Point]) {
     path.move_to(points[0]);
     for pair in points[1..].windows(2) {
         path.quad_to(pair[0], pair[0].midpoint(pair[1]));
     }
     path.line_to(points[points.len() - 1]);
+}
+
+/// A freehand stroke, smoothed. A single point is a dot.
+fn stroke(path: &mut BezPath, points: &[Point]) {
+    match points {
+        &[a, b] => {
+            path.move_to(a);
+            // without any length the round ends would not be drawn
+            path.line_to(if a == b { b + Vec2::new(0.01, 0.0) } else { b });
+        }
+        _ => smooth(path, points),
+    }
 }
 
 /// A smooth curve through `points`; hand-drawn: two strokes through slightly moved points.

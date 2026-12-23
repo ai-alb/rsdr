@@ -91,7 +91,7 @@ impl App {
         if let Some(first) = selected.first() {
             // each setting is read from the first selected shape it means something for
             let mut style = first.style;
-            if let Some(boxed) = selected.iter().find(|e| !e.shape.is_line()) {
+            if let Some(boxed) = selected.iter().find(|e| e.shape.is_box()) {
                 (style.fill, style.fill_color) = (boxed.style.fill, boxed.style.fill_color);
             }
             if let Some(rect) = selected.iter().find(|e| e.shape == Shape::Rectangle) {
@@ -153,8 +153,10 @@ impl App {
             self.set_prop(Prop::Dash(v), None);
         }
         let looks = [(Look::Clean, "Clean", "Straight, exact outline"), (Look::Sketch, "Sketch", "Hand-drawn"), (Look::Rough, "Rough", "Loosely hand-drawn")];
-        if let Some(v) = choices(ui, "Sloppiness", style.look, &looks) {
-            self.set_prop(Prop::Look(v), None);
+        if fits(Prop::Look(Look::Clean)) {
+            if let Some(v) = choices(ui, "Sloppiness", style.look, &looks) {
+                self.set_prop(Prop::Look(v), None);
+            }
         }
         if fits(Prop::Curve(false)) {
             if let Some(v) = choices(ui, "Line shape", style.curved, &[(false, "Straight", "Straight pieces"), (true, "Curved", "A smooth curve through the points")]) {

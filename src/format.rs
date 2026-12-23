@@ -6,7 +6,7 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 use vello_common::kurbo::Point;
 
-use crate::doc::{Dash, Element, Fill, Head, Look, Shape, Style};
+use crate::doc::{Dash, Element, Fill, Head, Look, Shape, Style, MOST_BENDS};
 
 const APP: &str = "rsdraw";
 /// Version 1 had no corners, dashes or opacity; version 2 no arrowhead kinds.
@@ -14,12 +14,11 @@ const VERSION: u64 = 3;
 /// Coordinates further out than this are a damaged file.
 const FAR: f64 = 1e9;
 const WIDEST: f64 = 1000.0;
-const MOST_BENDS: usize = 10_000;
 /// Ids and seeds count up from the largest one read, so none may be near the end of the range.
 const MOST: u64 = 1 << 53;
 
-const SHAPES: [(Shape, &str); 5] =
-    [(Shape::Rectangle, "rectangle"), (Shape::Diamond, "diamond"), (Shape::Ellipse, "ellipse"), (Shape::Line, "line"), (Shape::Arrow, "arrow")];
+const SHAPES: [(Shape, &str); 6] =
+    [(Shape::Rectangle, "rectangle"), (Shape::Diamond, "diamond"), (Shape::Ellipse, "ellipse"), (Shape::Line, "line"), (Shape::Arrow, "arrow"), (Shape::Pen, "pen")];
 const FILLS: [(Fill, &str); 3] = [(Fill::None, "none"), (Fill::Hatch, "hatch"), (Fill::Solid, "solid")];
 const DASHES: [(Dash, &str); 3] = [(Dash::Solid, "solid"), (Dash::Dashed, "dashed"), (Dash::Dotted, "dotted")];
 const LOOKS: [(Look, &str); 3] = [(Look::Clean, "clean"), (Look::Sketch, "sketch"), (Look::Rough, "rough")];

@@ -142,7 +142,7 @@ impl Selection {
         if self.ids.len() == 1 {
             let e = self.elements(drawing).next()?;
             let half = e.style.width / 2.0;
-            return Some(Frame { rect: e.rect().inflate(half, half), angle: e.angle });
+            return Some(Frame { rect: e.extent().inflate(half, half), angle: e.angle });
         }
         let rect = self.elements(drawing).map(|e| geom::bounds(e).inflate(e.style.width / 2.0, e.style.width / 2.0)).reduce(|a, b| a.union(b))?;
         Some(Frame { rect, angle: 0.0 })
@@ -399,7 +399,7 @@ fn turned(e: &Element, centre: Point, angle: f64) -> Element {
     if e.shape.is_line() {
         new.map_points(|p| turn * p);
     } else {
-        let middle = e.rect().center();
+        let middle = e.extent().center();
         new = moved_by(e, turn * middle - middle);
         let total = (e.angle + angle).rem_euclid(TAU);
         // back to exactly upright after a full circle
@@ -428,7 +428,7 @@ fn resized(e: &Element, scale: Scale) -> Element {
     if e.angle != 0.0 {
         // the element turns about its own centre, which has moved: shift it so that the
         // anchored corner stays where it was on screen
-        let middle = new.rect().center();
+        let middle = new.extent().center();
         new = moved_by(&new, e.turn() * middle - middle);
     }
     new
@@ -441,11 +441,9 @@ fn scaled(e: &Element, scale: Scale) -> Element {
         new.map_points(|p| scale.point(p));
     } else {
         // `scale` is even here: size by it, and a mirrored shape turns the other way
-        let r = e.rect();
-        let middle = scale.point(r.center());
-        let half = Vec2::new(r.width() * scale.x.abs() / 2.0, r.height() * scale.y.abs() / 2.0);
-        new.from = middle - half;
-        new.to = middle + half;
+        let centre = e.extent().center();
+        let middle = scale.point(centre);
+        new.map_points(|p| middle + Vec2::new((p.x - centre.x) * scale.x, (p.y - centre.y) * scale.y));
         if scale.x * scale.y < 0.0 {
             new.angle = (TAU - e.angle).rem_euclid(TAU);
         }

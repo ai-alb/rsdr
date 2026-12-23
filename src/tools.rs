@@ -3,10 +3,12 @@
 
 use vello_common::kurbo::{Point, Vec2};
 
-use crate::doc::{Element, Shape, Style};
+use crate::doc::{Element, Shape, Style, MOST_BENDS};
 
 /// Drags that end closer to their start than this many screen points are thrown away.
 const TINY: f64 = 3.0;
+/// A freehand stroke takes a new point once the pointer is this many screen points from the last.
+const SPACING: f64 = 1.2;
 /// Shift turns lines in steps of this angle.
 const ANGLE_STEP: f64 = std::f64::consts::PI / 12.0;
 
@@ -32,8 +34,24 @@ impl Draft {
     }
 
     /// Move the free end to `to`. `constrain` (Shift): square, circle, or a 15 degree step.
-    pub fn drag(&mut self, to: Point, constrain: bool) {
+    pub fn drag(&mut self, to: Point, constrain: bool, zoom: f64) {
+        if self.element.shape == Shape::Pen {
+            self.extend(to, zoom);
+            return;
+        }
         self.element.to = if constrain { constrained(self.element.shape, self.element.from, to) } else { to };
+    }
+
+    fn extend(&mut self, to: Point, zoom: f64) {
+        let e = &mut self.element;
+        if to.distance(e.to) * zoom <= SPACING || e.mid.len() >= MOST_BENDS {
+            return;
+        }
+        // the first point stands for both ends until there is a second one
+        if e.from != e.to || !e.mid.is_empty() {
+            e.mid.push(e.to);
+        }
+        e.to = to;
     }
 
     pub fn element(&self) -> &Element {
@@ -42,6 +60,10 @@ impl Draft {
 
     /// Whether the shape is big enough at `zoom` to be meant.
     pub fn is_meant(&self, zoom: f64) -> bool {
+        // a single tap of the pen is a dot
+        if self.element.shape == Shape::Pen {
+            return true;
+        }
         let d = self.element.to - self.element.from;
         let size = if self.element.shape.is_line() { d.hypot() } else { d.x.abs().max(d.y.abs()) };
         size * zoom > TINY
@@ -74,8 +96,18 @@ mod tests {
     #[test]
     fn tiny_drags_are_dropped_at_the_current_zoom() {
         let mut draft = Draft::new(Shape::Ellipse, Style::default(), 1, Point::ZERO);
-        draft.drag(Point::new(2.0, 1.0), false);
+        draft.drag(Point::new(2.0, 1.0), false, 1.0);
         assert!(!draft.is_meant(1.0));
         assert!(draft.is_meant(4.0));
+    }
+
+    #[test]
+    fn a_stroke_keeps_its_points() {
+        let mut draft = Draft::new(Shape::Pen, Style::default(), 1, Point::ZERO);
+        assert!(draft.is_meant(1.0));
+        for x in [0.5, 10.0, 10.5, 20.0, 0.0] {
+            draft.drag(Point::new(x, 0.0), true, 1.0);
+        }
+        assert_eq!(draft.element().points(), [0.0, 10.0, 20.0, 0.0].map(|x| Point::new(x, 0.0)));
     }
 }

@@ -145,7 +145,9 @@ impl App {
         });
 
         if let Tool::Draw(shape) = self.tool {
-            if !space && resp.drag_started_by(egui::PointerButton::Primary) {
+            // the pen starts on the press, so that a tap leaves a dot
+            let starts = if shape == Shape::Pen { pressed && resp.contains_pointer() } else { resp.drag_started_by(egui::PointerButton::Primary) };
+            if !space && starts && self.draft.is_none() {
                 // the drag starts where the button went down, not where the movement was noticed
                 if let Some(p) = pressed_at.or(at) {
                     self.selection.clear();
@@ -155,20 +157,31 @@ impl App {
             }
         }
         if let Some(draft) = &mut self.draft {
+            // every movement since the last frame, so a quick stroke keeps its bends
+            if draft.element().shape == Shape::Pen && !pressed {
+                ui.input(|i| {
+                    for event in &i.events {
+                        if let egui::Event::PointerMoved(p) = event {
+                            draft.drag(to_drawing(*p), false, view.zoom);
+                        }
+                    }
+                });
+            }
             if let Some(p) = at {
-                draft.drag(to_drawing(p), shift);
+                draft.drag(to_drawing(p), shift, view.zoom);
             }
             // also ends the shape if the release itself was never seen (window lost the mouse)
             if !down {
                 let made = draft.is_meant(view.zoom).then(|| draft.element().clone());
                 self.draft = None;
                 if let Some(element) = made {
-                    let id = element.id;
+                    let (id, shape) = (element.id, element.shape);
                     let before = self.drawing.elements.clone();
                     self.drawing.add(element);
                     self.history.record(before, &self.drawing.elements);
                     self.revision += 1;
-                    if !self.keep_tool {
+                    // the pen stays: writing takes many strokes
+                    if !self.keep_tool && shape != Shape::Pen {
                         self.tool = Tool::Select;
                         self.selection.only(id);
                     }
@@ -343,6 +356,7 @@ impl App {
                     (egui::Key::O, Some(egui::Key::Num4), Tool::Draw(Shape::Ellipse)),
                     (egui::Key::A, Some(egui::Key::Num5), Tool::Draw(Shape::Arrow)),
                     (egui::Key::L, Some(egui::Key::Num6), Tool::Draw(Shape::Line)),
+                    (egui::Key::P, Some(egui::Key::Num7), Tool::Draw(Shape::Pen)),
                     (egui::Key::E, Some(egui::Key::Num0), Tool::Erase),
                 ] {
                     if i.key_pressed(key) || number.is_some_and(|n| i.key_pressed(n)) {
