@@ -142,8 +142,8 @@ fn clipboard_png() -> Option<Vec<u8>> {
 
 /// Pixels from the clipboard as a PNG file.
 fn encode(image: &egui::ColorImage) -> Result<Vec<u8>, String> {
-    let [width, height] = image.size.map(|side| u32::try_from(side).unwrap_or(0));
-    let rgba: Vec<u8> = image.pixels.iter().flat_map(|p| p.to_srgba_unmultiplied()).collect();
+    let [width, height] = image.size().map(|side| u32::try_from(side).unwrap_or(0));
+    let rgba: Vec<u8> = image.pixels().iter().flat_map(|p| p.to_srgba_unmultiplied()).collect();
     let rgba = image::RgbaImage::from_raw(width, height, rgba).ok_or("the pasted picture is damaged")?;
     let mut bytes = Cursor::new(Vec::new());
     rgba.write_to(&mut bytes, image::ImageFormat::Png).map_err(|e| e.to_string())?;
