@@ -4,6 +4,7 @@
 use vello_common::kurbo::{Point, Vec2};
 
 use crate::doc::{Element, Shape, Style, MOST_BENDS};
+use crate::snap::{Guide, Targets};
 
 /// Drags that end closer to their start than this many screen points are thrown away.
 const TINY: f64 = 3.0;
@@ -27,12 +28,32 @@ pub enum Tool {
 /// A shape between the press and the release of the mouse button.
 pub struct Draft {
     element: Element,
+    targets: Option<Targets>,
+    /// The ends snap to other shapes.
+    pub snapping: bool,
+    guides: Vec<Guide>,
 }
 
 impl Draft {
     /// `number` is new for every shape: it is its id and fixes its wobble.
     pub fn new(shape: Shape, style: Style, number: u64, at: Point) -> Self {
-        Self { element: Element { id: number, shape, from: at, to: at, mid: Vec::new(), angle: 0.0, style, seed: number, text: String::new(), bind: [None; 2] } }
+        Self { element: Element { id: number, shape, from: at, to: at, mid: Vec::new(), angle: 0.0, style, seed: number, text: String::new(), bind: [None; 2] }, targets: None, snapping: false, guides: Vec::new() }
+    }
+
+    /// Give the shape things to snap to and pull its start onto them. The pen never snaps.
+    pub fn aim(&mut self, targets: Targets, zoom: f64) {
+        if self.element.shape == Shape::Pen {
+            return;
+        }
+        if self.snapping {
+            let from = targets.snap_point(self.element.from, zoom).0;
+            (self.element.from, self.element.to) = (from, from);
+        }
+        self.targets = Some(targets);
+    }
+
+    pub fn guides(&self) -> &[Guide] {
+        &self.guides
     }
 
     /// Move the free end to `to`. `constrain` (Shift): square, circle, or a 15 degree step.
@@ -41,7 +62,16 @@ impl Draft {
             self.extend(to, zoom);
             return;
         }
-        self.element.to = if constrain { constrained(self.element.shape, self.element.from, to) } else { to };
+        self.guides.clear();
+        self.element.to = match &self.targets {
+            _ if constrain => constrained(self.element.shape, self.element.from, to),
+            Some(targets) if self.snapping => {
+                let (to, guides) = targets.snap_point(to, zoom);
+                self.guides = guides;
+                to
+            }
+            _ => to,
+        };
     }
 
     fn extend(&mut self, to: Point, zoom: f64) {

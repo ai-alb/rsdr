@@ -150,3 +150,19 @@ fn arrows_follow_their_shapes_and_let_go_when_dragged_away() {
     assert!(s.nudge(&mut d, Vec2::new(0.0, 5.0)));
     assert_eq!(ends(&d), [None, None]);
 }
+
+#[test]
+fn a_drag_snaps_to_other_shapes_only_when_asked() {
+    let mut d = drawing(&[(Shape::Rectangle, [0.0, 0.0, 100.0, 100.0], 0.0), (Shape::Rectangle, [300.0, 300.0, 400.0, 400.0], 0.0)]);
+    let mut s = Selection { snapping: true, ..Selection::default() };
+    s.only(2);
+    s.press(&d, Point::new(350.0, 400.0), false, 1.0);
+    assert!(s.drag(&mut d, Point::new(53.0, 400.0), false, 1.0));
+    assert_eq!(d.elements[1].from, Point::new(0.0, 300.0));
+    assert!(!s.guides().is_empty());
+    s.snapping = false;
+    assert!(s.drag(&mut d, Point::new(53.0, 400.0), false, 1.0));
+    assert_eq!(d.elements[1].from, Point::new(3.0, 300.0));
+    assert!(s.guides().is_empty());
+    s.release(&mut d);
+}

@@ -12,6 +12,7 @@ use crate::doc::{Document, Element, Shape};
 use crate::geom;
 use crate::history::Snapshot;
 use crate::links;
+use crate::snap::{self, Guide, Targets};
 
 /// All in screen points: space between the shapes and the frame, height of the turn handle above
 /// it, how close counts as on a handle or a shape, and movement that is still a click.
@@ -76,6 +77,8 @@ struct Gesture {
     /// The whole drawing then, for undo and cancel.
     before: Snapshot,
     zoom: f64,
+    /// Gathered when the drag first snaps.
+    targets: Option<Targets>,
 }
 
 #[derive(Default)]
@@ -84,6 +87,10 @@ pub struct Selection {
     gesture: Option<Gesture>,
     /// A dragged end is not to attach to a shape (Ctrl or Alt).
     pub free: bool,
+    /// Drags snap to other shapes.
+    pub snapping: bool,
+    /// What the drag under way lines up with.
+    guides: Vec<Guide>,
 }
 
 impl Selection {
@@ -125,6 +132,10 @@ impl Selection {
     /// The selected elements, in drawing order.
     pub fn elements<'a>(&'a self, drawing: &'a Document) -> impl Iterator<Item = &'a Arc<Element>> {
         drawing.elements.iter().filter(|e| self.ids.contains(&e.id))
+    }
+
+    pub fn guides(&self) -> &[Guide] {
+        &self.guides
     }
 
     /// The box of a marquee being dragged.
@@ -214,7 +225,7 @@ impl Selection {
             Action::Marquee { base: self.ids.clone() }
         };
         let original = self.elements(drawing).cloned().collect();
-        self.gesture = Some(Gesture { action, start: at, at, moved: false, original, before: drawing.elements.clone(), zoom });
+        self.gesture = Some(Gesture { action, start: at, at, moved: false, original, before: drawing.elements.clone(), zoom, targets: None });
     }
 
     /// The box around the selected geometry, without line widths; upright for a single shape.
@@ -230,6 +241,7 @@ impl Selection {
     pub fn drag(&mut self, drawing: &mut Document, at: Point, shift: bool, zoom: f64) -> bool {
         let Some(g) = &mut self.gesture else { return false };
         g.at = at;
+        self.guides.clear();
         let start = g.start;
         // a click must not edit anything, however the handle was caught
         if !g.moved && !matches!(g.action, Action::Marquee { .. }) {
@@ -238,15 +250,27 @@ impl Selection {
             }
             g.moved = true;
         }
+        if self.snapping && g.targets.is_none() && !matches!(g.action, Action::Marquee { .. }) {
+            g.targets = Some(Targets::new(&drawing.elements, &self.ids));
+        }
+        let targets = g.targets.as_ref().filter(|_| self.snapping);
         match &mut g.action {
             Action::Move { .. } => {
                 let mut by = at - start;
+                let mut free = [true, true];
                 if shift {
-                    if by.x.abs() > by.y.abs() {
+                    let level = by.x.abs() > by.y.abs();
+                    free = [level, !level];
+                    if level {
                         by.y = 0.0;
                     } else {
                         by.x = 0.0;
                     }
+                }
+                if let Some(targets) = targets {
+                    let (more, guides) = snap::moved(targets, &g.original, by, free, zoom);
+                    by += more;
+                    self.guides = guides;
                 }
                 change(drawing, &g.original, |e| moved_by(e, by))
             }
@@ -255,12 +279,16 @@ impl Selection {
                 let back = frame.turn().inverse();
                 let corners = geom::corners(frame.rect);
                 let (from, anchor) = (corners[corner], corners[(corner + 2) % 4]);
-                let to = from + (back * at - back * start);
+                let mut to = from + (back * at - back * start);
+                // a turned shape in a group can only be scaled evenly
+                let even = shift || (g.original.len() > 1 && g.original.iter().any(|e| e.angle != 0.0));
+                // only where the corner can go to the spot: upright, free proportions
+                if let Some(targets) = targets.filter(|_| !even && frame.angle == 0.0 && g.original.iter().all(|e| e.shape != Shape::Text)) {
+                    (to, self.guides) = targets.snap_point(to, zoom);
+                }
                 // a side without length cannot be scaled
                 let ratio = |to: f64, from: f64, anchor: f64| ((from - anchor).abs() > 1e-6).then(|| (to - anchor) / (from - anchor));
                 let (x, y) = (ratio(to.x, from.x, anchor.x), ratio(to.y, from.y, anchor.y));
-                // a turned shape in a group can only be scaled evenly
-                let even = shift || (g.original.len() > 1 && g.original.iter().any(|e| e.angle != 0.0));
                 let (mut sx, mut sy) = (x.unwrap_or(1.0), y.unwrap_or(1.0));
                 if even {
                     let s = x.map_or(0.0, f64::abs).max(y.map_or(0.0, f64::abs));
@@ -293,7 +321,15 @@ impl Selection {
             }
             Action::Node(node) => {
                 let node = *node;
-                change(drawing, &g.original, |e| node_moved(e, node, at - start, shift))
+                let mut by = at - start;
+                if let (Some(targets), false) = (targets, shift) {
+                    if let Some(from) = g.original.first().and_then(|e| e.points().get(node).copied()) {
+                        let (to, guides) = targets.snap_point(from + by, zoom);
+                        by = to - from;
+                        self.guides = guides;
+                    }
+                }
+                change(drawing, &g.original, |e| node_moved(e, node, by, shift))
             }
             Action::Marquee { base } => {
                 let area = Rect::from_points(start, at);
@@ -310,6 +346,7 @@ impl Selection {
     /// drawing as it was before, for undo.
     pub fn release(&mut self, drawing: &mut Document) -> Option<Snapshot> {
         let g = self.gesture.take()?;
+        self.guides.clear();
         if let (Action::Node(node), true, false, Some(line)) = (&g.action, g.moved, self.free, g.original.first()) {
             let last = line.mid.len() + 1;
             let ends = [*node == 0, *node == last];
@@ -328,6 +365,7 @@ impl Selection {
     /// Undo what the gesture in progress has done. Returns whether the drawing changed.
     pub fn cancel(&mut self, drawing: &mut Document) -> bool {
         let Some(g) = self.gesture.take() else { return false };
+        self.guides.clear();
         let changed = !Arc::ptr_eq(&drawing.elements, &g.before);
         drawing.elements = g.before;
         changed

@@ -233,6 +233,9 @@ impl App {
         if let Some(v) = pair(ui, "Minimap", self.minimap, ["Show", "Hide"], "") {
             self.minimap = v;
         }
+        if let Some(v) = pair(ui, "Snap to shapes", self.snap, ["On", "Off"], "(Ctrl flips)") {
+            self.snap = v;
+        }
         heading(ui, "After drawing");
         ui.horizontal(|ui| {
             if ui.selectable_label(!self.keep_tool, "Select").on_hover_text("Go back to Select with the new shape selected (Q)").clicked() {

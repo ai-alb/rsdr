@@ -140,6 +140,7 @@ impl App {
         self.set_dark(ctx, s.dark);
         self.autohide = s.autohide;
         self.minimap = s.minimap;
+        self.snap = s.snap;
         self.style = s.style;
         self.keep_tool = s.keep_tool;
     }
@@ -152,6 +153,7 @@ impl App {
             keep_tool: self.keep_tool,
             autohide: self.autohide,
             minimap: self.minimap,
+            snap: self.snap,
         };
         State { book: self.book_now(), settings }
     }

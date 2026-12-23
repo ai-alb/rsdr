@@ -69,6 +69,18 @@ pub fn box_points(r: Rect) -> Vec<Point> {
     points
 }
 
+/// How much further than `by` to move the shapes `original` so that they line up, on the axes
+/// `free` to change. One shape snaps by its own points, several by their common box.
+pub fn moved(targets: &Targets, original: &[Arc<Element>], by: Vec2, free: [bool; 2], zoom: f64) -> (Vec2, Vec<Guide>) {
+    let Some(area) = geom::group(original) else { return (Vec2::ZERO, Vec::new()) };
+    let points = match original {
+        [one] => points_of(one),
+        _ => box_points(area),
+    };
+    let points: Vec<Point> = points.into_iter().map(|p| p + by).collect();
+    targets.snap(&points, Some(area + by), free, zoom)
+}
+
 /// Axis 0 as it is; axis 1 with x and y swapped, so one piece of code serves both.
 fn swapped(axis: usize, p: Point) -> Point {
     if axis == 0 {

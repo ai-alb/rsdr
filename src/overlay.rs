@@ -6,14 +6,19 @@ use vello_common::kurbo::Point;
 use crate::doc::Document;
 use crate::geom;
 use crate::select::{Handle, Selection, PAD};
+use crate::snap::Guide;
 use crate::view::View;
 
 const SEL: Color32 = Color32::from_rgb(43, 108, 240);
 /// Half the size of a handle, in screen points.
 const KNOB: f32 = 4.5;
+const GUIDE: Color32 = Color32::from_rgb(255, 107, 107);
+/// Half the length of the marks on a guide, in screen points.
+const CROSS: f32 = 2.5;
+const BAR: f32 = 6.0;
 
 /// `origin`: top left corner of the canvas on screen.
-pub fn paint(painter: &egui::Painter, origin: Pos2, view: View, selection: &Selection, drawing: &Document) {
+pub fn paint(painter: &egui::Painter, origin: Pos2, view: View, selection: &Selection, drawing: &Document, guides: &[Guide]) {
     let screen = |p: Point| {
         let q = view.affine() * p;
         origin + egui::vec2(q.x as f32, q.y as f32)
@@ -63,5 +68,33 @@ pub fn paint(painter: &egui::Painter, origin: Pos2, view: View, selection: &Sele
         let r = egui::Rect::from_two_pos(screen(Point::new(area.x0, area.y0)), screen(Point::new(area.x1, area.y1)));
         painter.rect_filled(r, 0.0, SEL.gamma_multiply(0.1));
         painter.rect_stroke(r, 0.0, Stroke::new(1.0, SEL), StrokeKind::Middle);
+    }
+    guide_lines(painter, guides, screen);
+}
+
+/// Lines through what is level, with crosses at the points; equal gaps with a bar at each edge.
+fn guide_lines(painter: &egui::Painter, guides: &[Guide], screen: impl Fn(Point) -> Pos2) {
+    let pen = Stroke::new(1.0, GUIDE);
+    for guide in guides {
+        match guide {
+            Guide::Points(points) => {
+                let (Some(&first), Some(&last)) = (points.first(), points.last()) else { continue };
+                painter.line_segment([screen(first), screen(last)], pen);
+                for &p in points {
+                    let at = screen(p);
+                    for arm in [egui::vec2(CROSS, CROSS), egui::vec2(CROSS, -CROSS)] {
+                        painter.line_segment([at - arm, at + arm], pen);
+                    }
+                }
+            }
+            Guide::Gap(from, to) => {
+                let (from, to) = (screen(*from), screen(*to));
+                let side = (to - from).normalized().rot90() * BAR;
+                painter.line_segment([from, to], pen);
+                for end in [from, to] {
+                    painter.line_segment([end - side, end + side], pen);
+                }
+            }
+        }
     }
 }

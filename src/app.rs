@@ -41,6 +41,8 @@ pub struct App {
     /// Cards show only while the pointer is at their side of the window.
     pub(crate) autohide: bool,
     pub(crate) minimap: bool,
+    /// Drags snap to other shapes.
+    pub(crate) snap: bool,
     pub(crate) chrome: Chrome,
     pub(crate) files: Files,
     /// All drawings. The shown one is worked on in `drawing` and `view`; its entry here lags.
@@ -83,6 +85,7 @@ impl App {
             dark: true,
             autohide: true,
             minimap: false,
+            snap: true,
             chrome: Chrome::default(),
             files: Files::default(),
             book: Book::default(),
@@ -195,7 +198,8 @@ impl eframe::App for App {
                     ui.painter().image(id, rect, uv, egui::Color32::WHITE);
                 }
                 if self.bench.is_none() {
-                    overlay::paint(&ui.painter_at(rect), rect.min, self.view, &self.selection, &self.drawing);
+                    let guides = self.draft.as_ref().map_or_else(|| self.selection.guides(), Draft::guides);
+                    overlay::paint(&ui.painter_at(rect), rect.min, self.view, &self.selection, &self.drawing, guides);
                 }
                 if let Some(bench) = &mut self.bench {
                     let mut sample = self.canvas.times;

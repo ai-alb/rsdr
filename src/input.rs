@@ -1,5 +1,6 @@
 //! Mouse and keys: draw, select, move the view; and the edits they and the buttons ask for.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use eframe::egui;
@@ -12,6 +13,7 @@ use crate::eraser::Eraser;
 use crate::files::Ask;
 use crate::links;
 use crate::select::{Handle, Selection};
+use crate::snap::Targets;
 use crate::tools::{Draft, Tool};
 
 impl App {
@@ -148,6 +150,9 @@ impl App {
         // Ctrl or Alt: an end drawn or dragged does not attach to a shape
         let free = ui.input(|i| i.modifiers.command || i.modifiers.alt);
         self.selection.free = free;
+        // Ctrl turns snapping the other way for as long as it is held
+        let snapping = self.snap != ui.input(|i| i.modifiers.command);
+        self.selection.snapping = snapping;
         let (space, shift, down, pressed, pressed_at, at) = ui.input(|i| {
             let p = &i.pointer;
             (i.key_down(egui::Key::Space), i.modifiers.shift, p.primary_down(), p.primary_pressed(), p.press_origin(), p.latest_pos())
@@ -160,12 +165,16 @@ impl App {
                 // the drag starts where the button went down, not where the movement was noticed
                 if let Some(p) = pressed_at.or(at) {
                     self.selection.clear();
-                    self.draft = Some(Draft::new(shape, self.style, self.next_seed, to_drawing(p)));
+                    let mut draft = Draft::new(shape, self.style, self.next_seed, to_drawing(p));
+                    draft.snapping = snapping;
+                    draft.aim(Targets::new(&self.drawing.elements, &BTreeSet::new()), view.zoom);
+                    self.draft = Some(draft);
                     self.next_seed += 1;
                 }
             }
         }
         if let Some(draft) = &mut self.draft {
+            draft.snapping = snapping;
             // every movement since the last frame, so a quick stroke keeps its bends
             if draft.element().shape == Shape::Pen && !pressed {
                 ui.input(|i| {
