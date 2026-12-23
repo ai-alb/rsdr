@@ -153,25 +153,16 @@ impl App {
         }
     }
 
+    /// Whether there is a shape or a drawing tool to style: the card shows only then.
+    pub(crate) fn has_style(&self) -> bool {
+        !self.shown_style().1.is_empty()
+    }
+
     pub(crate) fn style_panel(&mut self, ui: &mut egui::Ui) {
         let (style, kinds) = self.shown_style();
-        if kinds.is_empty() {
-            self.canvas_sections(ui);
-            return;
-        }
         self.style_sections(ui, style, &kinds);
         if !self.selection.is_empty() {
             self.selection_sections(ui);
-        }
-    }
-
-    /// With nothing to style, the card holds the settings of the canvas.
-    fn canvas_sections(&mut self, ui: &mut egui::Ui) {
-        if let Some(light) = widgets::pair(ui, "Theme", !self.dark, ["Light", "Dark"], ["Light interface and canvas", "Dark interface and canvas"]) {
-            self.set_dark(ui.ctx(), !light);
-        }
-        if let Some(v) = widgets::pair(ui, "Grid", self.grid, ["Show", "Hide"], ["Show the grid (G)", "Hide the grid (G)"]) {
-            self.grid = v;
         }
     }
 

@@ -143,7 +143,7 @@ impl App {
                 egui::ScrollArea::vertical().max_height(side_height).show(ui, |ui| self.menu(ui, &mut command));
             });
             placed.push((TOP | LEFT, at));
-        } else if shows(LEFT) {
+        } else if shows(LEFT) && self.has_style() {
             // leave room for the minimap under it
             let side_height = if self.minimap { (side_height - 170.0).max(120.0) } else { side_height };
             let at = card(ctx, "style", Align2::LEFT_TOP, vec2(GAP, UNDER), dark, 12.0, |ui| {
