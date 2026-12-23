@@ -19,6 +19,8 @@ const GAP: f64 = 8.0;
 const SLACK: f64 = 16.0;
 /// Width of a test shape, for deciding when shapes are tiny.
 const WIDTH: f64 = 70.0;
+/// How far a flattened curve may stray, in drawing units: under a third of a pixel at full zoom.
+const TOLERANCE: f64 = 0.001;
 /// A shape narrower than this many pixels is drawn in its simple form.
 const SIMPLE_BELOW: f64 = 16.0;
 
@@ -37,6 +39,9 @@ pub struct Item {
 pub struct Element {
     /// Drawing coordinates, including wobble and line width.
     bounds: Rect,
+    /// The item paths are relative to this point. The renderer works in `f32`, which is only
+    /// precise enough for deep zoom when the numbers are small.
+    origin: Vec2,
     full: Vec<Item>,
     /// Flat fill and plain outline. Empty if `full` is already that.
     simple: Vec<Item>,
@@ -45,6 +50,19 @@ pub struct Element {
 }
 
 impl Element {
+    fn new(bounds: Rect, mut full: Vec<Item>, mut simple: Vec<Item>, big: bool) -> Self {
+        let origin = bounds.origin().to_vec2();
+        for item in full.iter_mut().chain(&mut simple) {
+            item.path.apply_affine(Affine::translate(-origin));
+        }
+        Self { bounds, origin, full, simple, big }
+    }
+
+    /// The transform for this element's items under `view`, composed while still in `f64`.
+    pub fn transform(&self, view: Affine) -> Affine {
+        view * Affine::translate(self.origin)
+    }
+
     pub fn items(&self, simple: bool) -> &[Item] {
         if simple && !self.simple.is_empty() {
             &self.simple
@@ -61,6 +79,7 @@ impl Element {
         if !self.big || inside {
             return None;
         }
+        let area = area - self.origin;
         let cut = |item: &Item| {
             let path = match item.paint {
                 Paint::Fill => clip::fill(&item.path, area),
@@ -118,7 +137,7 @@ fn huge(segments: usize) -> Element {
         Item { path: path.clone(), paint: Paint::Fill, color: HATCH },
         Item { path, paint: Paint::Stroke(1.0), color: LINE },
     ];
-    Element { bounds, full, simple: Vec::new(), big: true }
+    Element::new(bounds, full, Vec::new(), true)
 }
 
 /// What the renderers draw for each element of the document.
@@ -130,14 +149,14 @@ pub fn from_document(document: &Document, heavy: bool) -> Vec<Element> {
         .map(|(i, element)| {
             let r = element.rect;
             let round = element.shape == doc::Shape::Ellipse;
-            let path = if round { Ellipse::from_rect(r).to_path(0.1) } else { r.to_path(0.1) };
+            let path = if round { Ellipse::from_rect(r).to_path(TOLERANCE) } else { r.to_path(TOLERANCE) };
             let plain = vec![
                 Item { path: path.clone(), paint: Paint::Fill, color: FILL },
                 Item { path, paint: Paint::Stroke(2.0), color: LINE },
             ];
             let (full, simple) = if heavy { (rough(r, round, i), plain) } else { (plain, Vec::new()) };
             let bounds = full.iter().fold(r, |all, item| all.union(item.path.bounding_box())).inflate(2.0, 2.0);
-            Element { bounds, full, simple, big: false }
+            Element::new(bounds, full, simple, false)
         })
         .collect()
 }

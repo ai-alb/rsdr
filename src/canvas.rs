@@ -179,7 +179,7 @@ impl Canvas {
         let shown = visible(&self.elements, view, t.size.0.into(), t.size.1.into());
         let culled = Instant::now();
         let simple = is_simple(view);
-        build(&mut t.scene, self.dark, view, lines, shown.iter().flat_map(|&i| self.elements[i].items(simple)));
+        build(&mut t.scene, self.dark, view, lines, shown.iter().map(|&i| (&self.elements[i], simple)));
         let built = Instant::now();
         let mut encoder = rs.device.create_command_encoder(&Default::default());
         let done = t.renderer.render(
@@ -214,10 +214,11 @@ impl Canvas {
             self.frame.stroke(&Stroke::new(*width), Affine::IDENTITY, color(theme::grid(dark)), None, path);
         }
         for &i in &shown {
+            let at = self.elements[i].transform(view);
             // a huge element reaching past the view is cut down and encoded anew for this view
             if kind == Kind::Grow {
                 if let Some(cut) = self.elements[i].clipped(area) {
-                    encode(&mut self.frame, view, &cut, dark);
+                    encode(&mut self.frame, at, &cut, dark);
                     continue;
                 }
             }
@@ -228,9 +229,9 @@ impl Canvas {
                     encode(&mut scene, Affine::IDENTITY, items, dark);
                     scene
                 });
-                self.frame.append(piece, Some(view));
+                self.frame.append(piece, Some(at));
             } else {
-                encode(&mut self.frame, view, items, dark);
+                encode(&mut self.frame, at, items, dark);
             }
         }
         let built = Instant::now();
@@ -348,7 +349,7 @@ fn new_target(rs: &RenderState, size: (u16, u16)) -> Target {
 }
 
 /// The caller passes only what is on screen.
-fn build<'a>(scene: &mut vello_gpu::Scene, dark: bool, view: Affine, lines: Option<(BezPath, f64)>, items: impl Iterator<Item = &'a Item>) {
+fn build<'a>(scene: &mut vello_gpu::Scene, dark: bool, view: Affine, lines: Option<(BezPath, f64)>, elements: impl Iterator<Item = (&'a Element, bool)>) {
     scene.reset();
     scene.set_transform(Affine::IDENTITY);
     scene.set_paint(color(theme::background(dark)));
@@ -358,14 +359,16 @@ fn build<'a>(scene: &mut vello_gpu::Scene, dark: bool, view: Affine, lines: Opti
         scene.set_stroke(Stroke::new(width));
         scene.stroke_path(&path);
     }
-    scene.set_transform(view);
-    for item in items {
-        scene.set_paint(paint(item, dark));
-        match item.paint {
-            Paint::Fill => scene.fill_path(&item.path),
-            Paint::Stroke(width) => {
-                scene.set_stroke(Stroke::new(width));
-                scene.stroke_path(&item.path);
+    for (element, simple) in elements {
+        scene.set_transform(element.transform(view));
+        for item in element.items(simple) {
+            scene.set_paint(paint(item, dark));
+            match item.paint {
+                Paint::Fill => scene.fill_path(&item.path),
+                Paint::Stroke(width) => {
+                    scene.set_stroke(Stroke::new(width));
+                    scene.stroke_path(&item.path);
+                }
             }
         }
     }

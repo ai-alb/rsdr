@@ -4,7 +4,7 @@
 use vello_common::kurbo::{Affine, BezPath, Point, Rect, Size, Vec2};
 
 const MIN_ZOOM: f64 = 0.1;
-const MAX_ZOOM: f64 = 8.0;
+const MAX_ZOOM: f64 = 256.0;
 /// Space left around the drawing by `fit`, in screen points.
 const MARGIN: f64 = 90.0;
 /// `fit` does not enlarge a small drawing beyond this.
@@ -95,7 +95,7 @@ mod tests {
         let under = v.affine().inverse() * at;
         v.zoom_to(at, 4.0);
         assert!((v.affine() * under - at).hypot() < 1e-9);
-        v.zoom_to(at, 100.0);
+        v.zoom_to(at, 1000.0);
         assert_eq!(v.zoom, MAX_ZOOM);
         v.zoom_to(at, 0.0);
         assert_eq!(v.zoom, MIN_ZOOM);
