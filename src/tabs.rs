@@ -117,16 +117,10 @@ impl App {
         let mut act = None;
         let mut closed = None;
         let now = ui.input(|i| i.time);
-        let all = widgets::bar_button(ui, Icon::AllDrawings, self.tabs.list, "", "All drawings: open, rename or delete one");
-        if all.clicked() {
-            self.tabs.list = true;
-        }
-        if widgets::bar_button(ui, Icon::Plus, false, "", "Start a new drawing").clicked() {
-            act = Some(Act::Add);
-        }
-        widgets::upright(ui, 24.0);
         let many = self.book.open_tabs() > 1;
-        egui::ScrollArea::horizontal().show(ui, |ui| {
+        // the tabs give up the room the two buttons and the divider need
+        let room = (ui.available_width() - widgets::BAR * 2.0 - 5.0 - ui.spacing().item_spacing.x * 3.0).max(60.0);
+        egui::ScrollArea::horizontal().max_width(room).show(ui, |ui| {
             ui.horizontal(|ui| {
                 for sheet in self.book.sheets.iter().filter(|s| s.open) {
                     // the last tab stays open, so it has no cross
@@ -140,6 +134,14 @@ impl App {
                 }
             });
         });
+        if widgets::bar_button(ui, Icon::Plus, false, "", "Start a new drawing").clicked() {
+            act = Some(Act::Add);
+        }
+        widgets::upright(ui, 24.0);
+        let all = widgets::bar_button(ui, Icon::AllDrawings, self.tabs.list, "", "All drawings: open, rename or delete one");
+        if all.clicked() {
+            self.tabs.list = true;
+        }
         if closed.is_some() {
             self.tabs.flying = closed;
         }

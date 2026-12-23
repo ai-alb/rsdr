@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
-use eframe::egui::{self, DroppedFile as _};
+use eframe::egui;
 use vello_common::kurbo::{Affine, Point, Size, Vec2};
 
 use crate::book::Book;
