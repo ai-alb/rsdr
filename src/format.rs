@@ -11,7 +11,7 @@ use crate::doc::{Bind, Dash, Element, Face, Fill, Head, LineShape, Look, Shape, 
 const APP: &str = "rsdraw";
 /// Version 1 had no corners, dashes or opacity; version 2 no arrowhead kinds;
 /// version 3 no text; version 4 no ids or attached ends;
-/// version 6 no elbow arrows.
+/// version 6 no elbow arrows; version 7 no pinned pieces.
 const VERSION: u64 = 8;
 /// The longest text of one element, in bytes.
 pub const MOST_TEXT: usize = 100_000;

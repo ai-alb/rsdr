@@ -10,7 +10,7 @@ fn saved_things_come_back_and_one_window_holds_the_drawings() {
     assert!(book.sheets.len() == 1 && book.sheets[0].elements.is_empty() && settings == Settings::default());
     assert!(Store::open(&folder).err().is_some_and(|e| e.contains("another")));
     let style = Style { fill: Fill::Solid, look: Look::Sketch, round: true, dash: Dash::Dashed, opacity: 60, line: LineShape::Elbow, tail: crate::doc::Head::Bar, head: crate::doc::Head::HollowDot, ..Style::default() };
-    let e = Element { id: 3, shape: Shape::Arrow, from: Point::new(1.5, -2.0), to: Point::new(30.0, 40.0), mid: vec![Point::new(5.5, -6.25), Point::new(0.1, 7.0)], angle: 0.0, style, seed: 8, text: String::new(), bind: [None; 2], pins: Vec::new() };
+    let e = Element { id: 3, shape: Shape::Arrow, from: Point::new(1.5, -2.0), to: Point::new(30.0, 40.0), mid: vec![Point::new(5.5, -6.25), Point::new(0.1, 7.0)], angle: 0.0, style, seed: 8, text: String::new(), bind: [None; 2], pins: vec![[Point::new(5.5, -6.25), Point::new(0.1, -6.25)], [Point::new(0.1, 7.0), Point::new(0.1, 40.0)]] };
     let new_shapes = Style { stroke: [9, 8, 7], fill: Fill::Hatch, look: Look::Rough, width: 2.0, ..style };
     let s = Settings { grid: true, dark: false, style: new_shapes, keep_tool: true, autohide: false, minimap: true, snap: false };
     let mut e = e;
@@ -39,7 +39,7 @@ fn saved_things_come_back_and_one_window_holds_the_drawings() {
     }
     let left: i64 = store.db.query_row("SELECT count(*) FROM element", [], |r| r.get(0)).unwrap();
     assert_eq!(left, 2);
-    store.db.execute_batch("PRAGMA user_version = 8").unwrap();
+    store.db.execute_batch("PRAGMA user_version = 9").unwrap();
     drop(store);
     assert!(Store::open(&folder).err().is_some_and(|e| e.contains("newer")));
     std::fs::remove_dir_all(&folder).unwrap();
