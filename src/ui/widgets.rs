@@ -201,7 +201,7 @@ pub fn pair(ui: &mut egui::Ui, title: &str, now: bool, names: [&str; 2], tips: [
     for (i, galley) in galleys.into_iter().enumerate() {
         let part = Rect::from_min_size(pos2(left, outline.top() + 2.0), vec2(widths[i], 24.0));
         left += widths[i];
-        let resp = ui.interact(part, ui.id().with((title, i)), Sense::click());
+        let resp = ui.interact(part, ui.scope_id().with((title, i)), Sense::click());
         let chosen = now == (i == 0);
         if chosen {
             painter.rect_filled(part, 6.0, p.accent);
@@ -329,7 +329,7 @@ pub fn close(ui: &mut egui::Ui, tip: &str) -> egui::Response {
 
 /// The cross at `rect`, for one that lies over something else.
 pub fn cross_at(ui: &mut egui::Ui, rect: Rect, tip: &str) -> egui::Response {
-    let resp = ui.interact(rect, ui.id().with(tip), Sense::click());
+    let resp = ui.interact(rect, ui.scope_id().with(tip), Sense::click());
     cross(ui, rect, resp, tip)
 }
 

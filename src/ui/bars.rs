@@ -207,8 +207,8 @@ impl App {
                 if widgets::bar_button(ui, Icon::Fit, false, "", "Zoom to fit the drawing (Shift+1)").clicked() {
                     *command = Some(Command::Fit);
                 }
-                if widgets::bar_button(ui, Icon::Map, self.minimap, "", "Show minimap").clicked() {
-                    self.minimap = true;
+                if widgets::bar_button(ui, Icon::Map, self.minimap, "", "Minimap").clicked() {
+                    self.minimap = !self.minimap;
                 }
             });
         });
