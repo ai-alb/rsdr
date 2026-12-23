@@ -1,6 +1,6 @@
 //! Lines and arrows attached to box shapes and texts: which shape is meant, and where an attached end lies.
-//! The rules are Excalidraw's: an end dropped inside a shape stays there, one dropped just
-//! outside aims at a spot on the shape's diagonals and stops at the outline.
+//! The rules follow Excalidraw's: an end dropped well inside a shape stays there, any other
+//! (at or near an outline, or on a text) aims at a spot on the shape's diagonals and stops at the outline.
 //! No `egui` here, so it can be tested on its own.
 
 use std::collections::HashMap;
@@ -17,6 +17,9 @@ const GAP: f64 = 5.0;
 /// How near an outline, or the middle of a side, an end attaches: in drawing units at 100 %
 /// and closer, up to twice as far when zoomed out.
 const REACH: f64 = 15.0;
+/// An end stays on its spot only if that lies this far inside the outline, in drawing units.
+/// Nearer the edge it slides: a drop meant for the outline easily lands just inside it.
+const DEEP: f64 = 15.0;
 /// A rectangle's diagonals are aimed at only this far in from the corners.
 const CORNER: f64 = 15.0;
 /// Halvings when looking for the outline along a ray; far more exact than a pixel.
@@ -158,10 +161,18 @@ fn focus(shape: &Element, bind: Bind) -> Point {
     shape.turn() * (shape.rect().center() + Vec2::new(bind.fx * half.x, bind.fy * half.y))
 }
 
+/// Whether an end dropped inside stays on its spot.
+fn pinned(shape: &Element, bind: Bind) -> bool {
+    let half = half_of(shape);
+    let room = half - Vec2::new(DEEP, DEEP);
+    let at = Vec2::new(bind.fx * half.x, bind.fy * half.y);
+    bind.inside && shape.shape != Shape::Text && room.x > 0.0 && room.y > 0.0 && within(shape.shape, room, at)
+}
+
 /// Where an end attached to `shape` lies when the line runs on towards `toward`.
 /// `gap`: space left to the outline.
 fn end(shape: &Element, bind: Bind, toward: Point, gap: f64) -> Point {
-    if bind.inside {
+    if pinned(shape, bind) {
         return focus(shape, bind);
     }
     let half = half_of(shape) + Vec2::new(gap, gap);
@@ -367,9 +378,10 @@ mod tests {
         let mut turned = shape.clone();
         turned.angle = std::f64::consts::FRAC_PI_2;
         assert!(near(end(&turned, bind, Point::new(50.0, 500.0), 8.0), (50.0, 78.0)));
-        let held = bind_at(&shape, Point::new(20.0, 10.0), from, 1.0);
-        assert_eq!((held.fx, held.fy, held.inside), (-0.6, -0.5, true));
-        assert!(near(end(&shape, held, from, 8.0), (20.0, 10.0)));
+        let big = made(1, Shape::Rectangle, (0.0, 0.0), (100.0, 100.0));
+        let held = bind_at(&big, Point::new(20.0, 30.0), from, 1.0);
+        assert_eq!((held.fx, held.fy, held.inside), (-0.6, -0.4, true));
+        assert!(near(end(&big, held, from, 8.0), (20.0, 30.0)));
     }
 
     #[test]
@@ -407,6 +419,23 @@ mod tests {
         assert_eq!(target(&boxed, Point::new(50.0, 50.0), 1.0).map(|e| e.id), Some(1));
         let beside = [made(1, Shape::Rectangle, (90.0, 0.0), (190.0, 100.0)), text].map(Arc::new);
         assert_eq!(target(&beside, Point::new(78.0, 50.0), 1.0).map(|e| e.id), Some(2));
+    }
+
+    #[test]
+    fn ends_dropped_on_an_edge_or_a_text_slide() {
+        let shape = |x: f64, y: f64| made(1, Shape::Rectangle, (x, y), (x + 100.0, y + 100.0));
+        let text = made(2, Shape::Text, (200.0, 40.0), (300.0, 64.0));
+        // start dropped on the right edge of the box, end on the letters
+        let mut line = made(3, Shape::Arrow, (100.0, 50.0), (205.0, 55.0));
+        let start = bind_at(&shape(0.0, 0.0), line.from, line.to, 1.0);
+        let finish = bind_at(&text, line.to, line.from, 1.0);
+        assert!(start.inside && finish.inside);
+        line.bind = [Some(start), Some(finish)];
+        // the box moved to the other side of the text
+        let mut d: Vec<Arc<Element>> = [shape(400.0, 0.0), text, line].map(Arc::new).into();
+        update(&mut d);
+        let (from, to) = (d[2].from, d[2].to);
+        assert!(from.x < 400.0 && to.x > 300.0, "{from:?} {to:?}");
     }
 
     #[test]
