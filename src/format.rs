@@ -6,12 +6,13 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 use vello_common::kurbo::Point;
 
-use crate::doc::{Bind, Dash, Element, Face, Fill, Head, Look, Shape, Style, MOST_BENDS, TEXT_SIZES};
+use crate::doc::{Bind, Dash, Element, Face, Fill, Head, LineShape, Look, Shape, Style, MOST_BENDS, TEXT_SIZES};
 
 const APP: &str = "rsdraw";
 /// Version 1 had no corners, dashes or opacity; version 2 no arrowhead kinds;
-/// version 3 no text; version 4 no ids or attached ends.
-const VERSION: u64 = 6;
+/// version 3 no text; version 4 no ids or attached ends;
+/// version 6 no elbow arrows.
+const VERSION: u64 = 7;
 /// The longest text of one element, in bytes.
 pub const MOST_TEXT: usize = 100_000;
 /// Coordinates further out than this are a damaged file.
@@ -123,7 +124,8 @@ pub fn write(elements: &[Arc<Element>]) -> String {
                 "x0": e.from.x, "y0": e.from.y, "x1": e.to.x, "y1": e.to.y,
                 "angle": e.angle,
                 "mid": e.mid.iter().map(|p| [p.x, p.y]).collect::<Vec<_>>(),
-                "curved": e.style.curved,
+                "curved": e.style.line == LineShape::Curved,
+                "elbow": e.style.line == LineShape::Elbow,
                 "stroke": e.style.stroke,
                 "fillColor": e.style.fill_color,
                 "fill": fill_name(e.style.fill),
@@ -165,7 +167,11 @@ fn element(v: &Value) -> Option<Element> {
         opacity: v.get("opacity").map_or(Some(100), |o| o.as_u64().and_then(|o| u8::try_from(o).ok()))?,
         tail: head("tail", Head::None)?,
         head: head("head", Head::Open)?,
-        curved: v.get("curved").map_or(Some(false), Value::as_bool)?,
+        line: match (v.get("curved").map_or(Some(false), Value::as_bool)?, v.get("elbow").map_or(Some(false), Value::as_bool)?) {
+            (_, true) => LineShape::Elbow,
+            (true, false) => LineShape::Curved,
+            (false, false) => LineShape::Straight,
+        },
         face: v.get("face").map_or(Some(Face::Hand), |f| f.as_str().and_then(face_named))?,
         size: v.get("size").map_or(Some(Style::default().size), Value::as_f64)?,
     };
@@ -231,13 +237,13 @@ mod tests {
 
     #[test]
     fn a_file_reads_back_as_written() {
-        let style = Style { fill: Fill::Hatch, look: Look::Rough, round: true, dash: Dash::Dotted, opacity: 30, curved: true, tail: Head::Dot, head: Head::Crow, ..Style::default() };
+        let style = Style { fill: Fill::Hatch, look: Look::Rough, round: true, dash: Dash::Dotted, opacity: 30, line: LineShape::Curved, tail: Head::Dot, head: Head::Crow, ..Style::default() };
         let e = Element { id: 0, shape: Shape::Diamond, from: Point::new(-3.5, 0.1), to: Point::new(100.0, 40.0), mid: vec![Point::new(7.5, -2.0)], angle: 0.7, style, seed: 9, text: String::new(), bind: [None; 2] };
         let text = write(&[Arc::new(e.clone())]);
         assert_eq!(read(&text), Ok(vec![e]));
         assert!(read(&text.replace("diamond", "star")).is_err());
         assert!(read(&text.replace("100.0", "1e300")).is_err());
-        assert!(read(&text.replace("\"version\":6", "\"version\":7")).is_err());
+        assert!(read(&text.replace("\"version\":7", "\"version\":8")).is_err());
         assert!(read(&text.replace("dotted", "wavy")).is_err());
         let old = r#"{"app":"rsdraw","version":1,"elements":[{"type":"line","x0":0,"y0":0,"x1":1,"y1":1,"angle":0,"stroke":[0,0,0],"fillColor":[0,0,0],"fill":"none","width":2,"look":"clean","seed":1}]}"#;
         assert_eq!(read(old).map(|e| (e[0].style.dash, e[0].style.opacity)), Ok((Dash::Solid, 100)));

@@ -98,6 +98,16 @@ pub enum Head {
     Cross,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum LineShape {
+    /// Straight pieces from point to point.
+    Straight,
+    /// A smooth curve through the points.
+    Curved,
+    /// Level and upright pieces only, routed round attached shapes.
+    Elbow,
+}
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Style {
     pub stroke: Rgb,
@@ -111,8 +121,8 @@ pub struct Style {
     pub dash: Dash,
     /// Percent.
     pub opacity: u8,
-    /// Lines and arrows only: a smooth curve through the points instead of straight pieces.
-    pub curved: bool,
+    /// Lines and arrows only: how the line runs between its ends.
+    pub line: LineShape,
     /// Arrows only: the head where the arrow starts (`tail`) and where it ends (`head`).
     pub tail: Head,
     pub head: Head,
@@ -124,7 +134,7 @@ pub struct Style {
 
 impl Default for Style {
     fn default() -> Self {
-        Self { stroke: [30, 30, 30], fill_color: [165, 216, 255], fill: Fill::None, width: 4.0, look: Look::Clean, round: false, dash: Dash::Solid, opacity: 100, tail: Head::None, head: Head::Open, curved: false, face: Face::Hand, size: 36.0 }
+        Self { stroke: [30, 30, 30], fill_color: [165, 216, 255], fill: Fill::None, width: 4.0, look: Look::Clean, round: false, dash: Dash::Solid, opacity: 100, tail: Head::None, head: Head::Open, line: LineShape::Straight, face: Face::Hand, size: 36.0 }
     }
 }
 
@@ -141,7 +151,7 @@ pub enum Prop {
     Opacity(u8),
     Tail(Head),
     Head(Head),
-    Curve(bool),
+    Line(LineShape),
     Face(Face),
     Size(f64),
 }
@@ -155,7 +165,7 @@ impl Prop {
             Prop::Look(_) => shape != Shape::Pen && shape != Shape::Text,
             Prop::Round(_) => shape == Shape::Rectangle,
             Prop::Tail(_) | Prop::Head(_) => shape == Shape::Arrow,
-            Prop::Curve(_) => shape.is_line(),
+            Prop::Line(_) => shape.is_line(),
             // a box shape has these for its label
             Prop::Face(_) | Prop::Size(_) => shape == Shape::Text || shape.is_box(),
             Prop::Width(_) | Prop::Dash(_) => shape != Shape::Text,
@@ -181,7 +191,7 @@ impl Prop {
             Prop::Opacity(opacity) => style.opacity = opacity,
             Prop::Tail(tail) => style.tail = tail,
             Prop::Head(head) => style.head = head,
-            Prop::Curve(curved) => style.curved = curved,
+            Prop::Line(line) => style.line = line,
             Prop::Face(face) => style.face = face,
             Prop::Size(size) => style.size = size.clamp(TEXT_SIZES.0, TEXT_SIZES.1),
         }
@@ -249,7 +259,7 @@ impl Element {
         let points = self.points();
         let mut path = BezPath::new();
         path.move_to(points[0]);
-        if self.style.curved && points.len() > 2 {
+        if self.style.line == LineShape::Curved && points.len() > 2 {
             for c in curves(&points) {
                 path.curve_to(c.p1, c.p2, c.p3);
             }

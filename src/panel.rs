@@ -5,7 +5,7 @@ use eframe::egui;
 
 use crate::app::App;
 use crate::arrange::Order;
-use crate::doc::{Dash, Element, Face, Fill, Head, Look, Prop, Shape, Style, TEXT_SIZES};
+use crate::doc::{Dash, Element, Face, Fill, Head, LineShape, Look, Prop, Shape, Style, TEXT_SIZES};
 use crate::shapes::Rgb;
 use crate::theme::{self, Role};
 use crate::tools::Tool;
@@ -136,7 +136,7 @@ impl App {
                 style.round = rect.style.round;
             }
             if let Some(line) = selected.iter().find(|e| e.shape.is_line()) {
-                style.curved = line.style.curved;
+                style.line = line.style.line;
             }
             if let Some(arrow) = selected.iter().find(|e| e.shape == Shape::Arrow) {
                 (style.tail, style.head) = (arrow.style.tail, arrow.style.head);
@@ -225,9 +225,9 @@ impl App {
                 self.set_prop(Prop::Size(size), Some(now));
             }
         }
-        if fits(Prop::Curve(false)) {
-            if let Some(v) = widgets::choices(ui, "Line shape", style.curved, &[(false, Icon::Straight, "Straight pieces"), (true, Icon::Curved, "A smooth curve through the points")]) {
-                self.set_prop(Prop::Curve(v), None);
+        if fits(Prop::Line(LineShape::Straight)) {
+            if let Some(v) = widgets::choices(ui, "Line shape", style.line, &[(LineShape::Straight, Icon::Straight, "Straight pieces"), (LineShape::Curved, Icon::Curved, "A smooth curve through the points"), (LineShape::Elbow, Icon::Elbow, "Level and upright pieces, routed round shapes")]) {
+                self.set_prop(Prop::Line(v), None);
             }
         }
         if fits(Prop::Head(Head::None)) {

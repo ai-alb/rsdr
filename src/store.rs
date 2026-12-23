@@ -10,7 +10,7 @@ use rusqlite::{params, Connection};
 use vello_common::kurbo::Point;
 
 use crate::book::{Book, Sheet};
-use crate::doc::{Bind, Element, Style, TEXT_SIZES};
+use crate::doc::{Bind, Element, LineShape, Style, TEXT_SIZES};
 use crate::format;
 use crate::history::Snapshot;
 
@@ -18,7 +18,7 @@ pub const FILE: &str = "rsdraw.db";
 /// Layout of the tables; a database with a higher number is left alone. 1 had no corners, dashes
 /// or opacity; 2 no arrowhead kinds;
 /// 3 no text; 4 no attached ends.
-const LAYOUT: i64 = 6;
+const LAYOUT: i64 = 7;
 
 /// What is remembered besides the drawings.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -117,6 +117,23 @@ fn binds(text: &str) -> Option<[Option<Bind>; 2]> {
 }
 
 /// The box of a text depends on the fonts of this computer.
+/// The `curved` column and setting: 0 straight, 1 curved, 2 elbow.
+fn line_number(line: LineShape) -> i64 {
+    match line {
+        LineShape::Straight => 0,
+        LineShape::Curved => 1,
+        LineShape::Elbow => 2,
+    }
+}
+
+fn line_numbered(n: i64) -> LineShape {
+    match n {
+        1 => LineShape::Curved,
+        2 => LineShape::Elbow,
+        _ => LineShape::Straight,
+    }
+}
+
 fn fitted(mut e: Element) -> Element {
     e.fit();
     e
@@ -180,7 +197,7 @@ impl Store {
         if (1..=4).contains(&layout) {
             db.execute_batch("ALTER TABLE element ADD COLUMN bind TEXT NOT NULL DEFAULT '';").map_err(said)?;
         }
-        db.execute_batch("PRAGMA user_version = 6; COMMIT").map_err(said)?;
+        db.execute_batch("PRAGMA user_version = 7; COMMIT").map_err(said)?;
         let mut store = Self { db, written: HashMap::new() };
         let sheets = store.sheets()?;
         store.written = sheets.iter().map(|s| (s.id, s.elements.clone())).collect();
@@ -226,11 +243,11 @@ impl Store {
                 let (angle, width): (f64, f64) = (r.get(6)?, r.get(10)?);
                 let names = format::shape_named(&shape).zip(format::fill_named(&fill)).zip(format::look_named(&look).zip(format::dash_named(&dash)));
                 let heads = format::head_named(&tail).zip(format::head_named(&head));
-                let (mid, curved): (String, bool) = (r.get(18)?, r.get(19)?);
+                let (mid, line): (String, i64) = (r.get(18)?, r.get(19)?);
                 let (text, face, size): (String, String, f64) = (r.get(20)?, r.get(21)?, r.get(22)?);
                 let bind: String = r.get(23)?;
                 Ok(names.zip(heads).zip(bends(&mid)).zip(format::face_named(&face)).zip(binds(&bind)).map(|((((((shape, fill), (look, dash)), (tail, head)), mid), face), bind)| {
-                    let style = Style { stroke, fill_color, fill, width, look, round, dash, opacity, tail, head, curved, face, size };
+                    let style = Style { stroke, fill_color, fill, width, look, round, dash, opacity, tail, head, line: line_numbered(line), face, size };
                     Element { id: id as u64, shape, from, to, mid, angle, style, seed: seed as u64, text, bind }
                 }))
             })
@@ -259,7 +276,7 @@ impl Store {
                 opacity: map.get("opacity").and_then(|v| v.parse().ok()).filter(|o| (10..=100).contains(o)).unwrap_or(d.style.opacity),
                 tail: map.get("tail").and_then(|v| format::head_named(v)).unwrap_or(d.style.tail),
                 head: map.get("head").and_then(|v| format::head_named(v)).unwrap_or(d.style.head),
-                curved: flag("curved", d.style.curved),
+                line: map.get("curved").and_then(|v| v.parse().ok()).map_or(d.style.line, line_numbered),
                 face: map.get("face").and_then(|v| format::face_named(v)).unwrap_or(d.style.face),
                 size: map.get("size").and_then(|v| v.parse().ok()).filter(|v| (TEXT_SIZES.0..=TEXT_SIZES.1).contains(v)).unwrap_or(d.style.size),
             },
@@ -323,7 +340,7 @@ impl Store {
                         format::head_name(e.style.tail),
                         format::head_name(e.style.head),
                         bends_text(&e.mid),
-                        e.style.curved,
+                        line_number(e.style.line),
                         &e.text,
                         format::face_name(e.style.face),
                         e.style.size,
@@ -347,7 +364,7 @@ impl Store {
                 ("opacity", s.style.opacity.to_string()),
                 ("tail", format::head_name(s.style.tail).to_string()),
                 ("head", format::head_name(s.style.head).to_string()),
-                ("curved", flag(s.style.curved)),
+                ("curved", line_number(s.style.line).to_string()),
                 ("face", format::face_name(s.style.face).to_string()),
                 ("size", s.style.size.to_string()),
                 ("keep_tool", flag(s.keep_tool)),
@@ -375,7 +392,7 @@ mod tests {
         let (mut store, mut book, settings) = Store::open(&folder).unwrap();
         assert!(book.sheets.len() == 1 && book.sheets[0].elements.is_empty() && settings == Settings::default());
         assert!(Store::open(&folder).err().is_some_and(|e| e.contains("another")));
-        let style = Style { fill: Fill::Solid, look: Look::Sketch, round: true, dash: Dash::Dashed, opacity: 60, curved: true, tail: crate::doc::Head::Bar, head: crate::doc::Head::HollowDot, ..Style::default() };
+        let style = Style { fill: Fill::Solid, look: Look::Sketch, round: true, dash: Dash::Dashed, opacity: 60, line: LineShape::Elbow, tail: crate::doc::Head::Bar, head: crate::doc::Head::HollowDot, ..Style::default() };
         let e = Element { id: 3, shape: Shape::Arrow, from: Point::new(1.5, -2.0), to: Point::new(30.0, 40.0), mid: vec![Point::new(5.5, -6.25), Point::new(0.1, 7.0)], angle: 0.0, style, seed: 8, text: String::new(), bind: [None; 2] };
         let new_shapes = Style { stroke: [9, 8, 7], fill: Fill::Hatch, look: Look::Rough, width: 2.0, ..style };
         let s = Settings { grid: true, dark: false, style: new_shapes, keep_tool: true, autohide: false, minimap: true, snap: false };
@@ -405,7 +422,7 @@ mod tests {
         }
         let left: i64 = store.db.query_row("SELECT count(*) FROM element", [], |r| r.get(0)).unwrap();
         assert_eq!(left, 2);
-        store.db.execute_batch("PRAGMA user_version = 7").unwrap();
+        store.db.execute_batch("PRAGMA user_version = 8").unwrap();
         drop(store);
         assert!(Store::open(&folder).err().is_some_and(|e| e.contains("newer")));
         std::fs::remove_dir_all(&folder).unwrap();

@@ -4,7 +4,7 @@
 use vello_common::kurbo::{Point, Vec2};
 
 use super::{change, Handle, Selection};
-use crate::doc::{Document, Element, Shape};
+use crate::doc::{Document, Element, LineShape, Shape};
 use crate::tools;
 
 impl Selection {
@@ -13,7 +13,7 @@ impl Selection {
         let Some(Handle::Node(node)) = self.handle_at(drawing, at, zoom) else { return false };
         let Some(line) = self.single_line(drawing).cloned() else { return false };
         let mut points = line.points();
-        if points.len() <= 2 || node >= points.len() {
+        if line.style.line == LineShape::Elbow || points.len() <= 2 || node >= points.len() {
             return false;
         }
         points.remove(node);
@@ -38,7 +38,7 @@ impl Selection {
 
 /// The points of a freehand stroke are not bends.
 fn is_bent(e: &Element) -> bool {
-    e.shape.is_line() && !e.mid.is_empty()
+    e.shape.is_line() && e.style.line != LineShape::Elbow && !e.mid.is_empty()
 }
 
 /// `e` with these points, of which there are at least two.

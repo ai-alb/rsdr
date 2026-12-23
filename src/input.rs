@@ -200,8 +200,14 @@ impl App {
                     let (id, shape) = (element.id, element.shape);
                     let before = self.drawing.elements.clone();
                     self.drawing.add(element);
-                    if shape.is_line() && !free {
-                        links::attach(Arc::make_mut(&mut self.drawing.elements).as_mut_slice(), id, [true, true], view.zoom);
+                    if shape.is_line() {
+                        let elements = Arc::make_mut(&mut self.drawing.elements).as_mut_slice();
+                        if free {
+                            // an elbow arrow still needs its route
+                            links::update(elements);
+                        } else {
+                            links::attach(elements, id, [true, true], view.zoom);
+                        }
                     }
                     self.history.record(before, &self.drawing.elements);
                     self.revision += 1;
@@ -217,8 +223,8 @@ impl App {
         let attached = self
             .draft
             .as_ref()
-            .filter(|d| !free && d.element().shape.is_line() && d.is_meant(view.zoom))
-            .map(|d| links::preview(&self.drawing.elements, d.element(), view.zoom));
+            .filter(|d| d.element().shape.is_line() && d.is_meant(view.zoom))
+            .map(|d| links::preview(&self.drawing.elements, d.element(), view.zoom, free));
         let now = attached.as_ref().or_else(|| self.draft.as_ref().map(Draft::element));
         if now != self.shown_draft.as_deref() {
             self.shown_draft = now.map(|e| Arc::new(e.clone()));

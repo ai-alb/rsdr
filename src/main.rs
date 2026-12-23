@@ -7,6 +7,7 @@ mod canvas;
 mod clip;
 mod doc;
 mod editor;
+mod elbow;
 mod eraser;
 mod files;
 mod format;

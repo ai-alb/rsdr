@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use vello_common::kurbo::{Affine, ParamCurve as _, Point, Rect, Vec2};
 
-use crate::doc::{Document, Element, Shape};
+use crate::doc::{Document, Element, LineShape, Shape};
 use crate::geom;
 use crate::history::Snapshot;
 use crate::links;
@@ -167,6 +167,11 @@ impl Selection {
         if let Some(line) = self.single_line(drawing) {
             // points first, so they win over a middle lying under them
             let mut handles: Vec<(Handle, Point)> = line.points().into_iter().enumerate().map(|(i, p)| (Handle::Node(i), p)).collect();
+            // an elbow arrow's corners are its route: only the ends can be taken hold of
+            if line.style.line == LineShape::Elbow {
+                handles.retain(|(h, _)| *h == Handle::Node(0) || *h == Handle::Node(line.mid.len() + 1));
+                return handles;
+            }
             let pieces = line.line_path();
             handles.extend(pieces.segments().enumerate().map(|(i, s)| (Handle::Mid(i), s.eval(0.5))));
             return handles;
@@ -364,7 +369,8 @@ impl Selection {
         let Some(g) = self.gesture.as_ref().filter(|g| g.moved) else { return Vec::new() };
         let (Action::Node(node), Some(line)) = (&g.action, g.original.first()) else { return Vec::new() };
         let Some(line) = drawing.elements.iter().find(|e| e.id == line.id) else { return Vec::new() };
-        let ends = [*node == 0, *node == line.mid.len() + 1];
+        // counted on the line as it was picked up: a route changes its corners while dragged
+        let ends = [*node == 0, g.original.first().is_some_and(|was| *node == was.mid.len() + 1)];
         line.bind.iter().zip(ends).filter_map(|(bind, end)| bind.filter(|_| end).map(|b| b.id)).collect()
     }
 

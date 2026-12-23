@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use vello_common::kurbo::{Point, Vec2};
 
-use crate::doc::{Document, Element, Prop};
+use crate::doc::{Document, Element, LineShape, Prop};
 use crate::geom;
 use crate::links;
 use crate::select::Selection;
@@ -84,6 +84,10 @@ pub fn restyle(selection: &Selection, drawing: &mut Document, prop: Prop) -> boo
         let mut new = e.clone();
         if ids.contains(&e.id) && prop.applies(e.shape) {
             prop.apply(&mut new.style);
+            // a route's corners mean nothing to a line that is no longer routed
+            if e.style.line == LineShape::Elbow && new.style.line != LineShape::Elbow {
+                new.mid.clear();
+            }
             // another font or size gives text another box
             new.fit();
         }

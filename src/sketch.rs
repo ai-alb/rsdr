@@ -3,7 +3,7 @@
 
 use vello_common::kurbo::{self, BezPath, Ellipse, Point, Rect, Shape as _, Vec2};
 
-use crate::doc::{self, Dash, Element, Fill, Head, Shape};
+use crate::doc::{self, Dash, Element, Fill, Head, LineShape, Shape};
 use crate::shapes::{self, Item, Paint, Rng};
 
 /// How far a flattened curve may stray, in drawing units.
@@ -37,7 +37,7 @@ pub fn element(e: &Element) -> shapes::Element {
         let (tail, tip) = if arrow { (style.tail, style.head) } else { (Head::None, Head::None) };
         let mut points = e.points();
         let last = points.len() - 1;
-        let curved = style.curved && last > 1;
+        let curved = style.line == LineShape::Curved && last > 1;
         let length: f64 = points.windows(2).map(|p| p[0].distance(p[1])).sum();
         let size = (style.width * 4.0 + 8.0).max(12.0).min(length * 0.5);
         // which way the line runs where it starts and where it ends
