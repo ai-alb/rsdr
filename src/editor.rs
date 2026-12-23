@@ -205,7 +205,7 @@ impl App {
                     .margin(egui::Margin::ZERO)
                     .desired_rows(1)
                     .desired_width(width)
-                    .horizontal_align(across)
+                    .align(egui::Align2([across, egui::Align::TOP]))
                     .char_limit(MOST_TEXT / 4)
                     .layouter(&mut layouter);
                 edit.show(ui).response.response
