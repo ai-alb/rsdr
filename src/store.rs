@@ -44,7 +44,7 @@ impl Default for Settings {
 
 pub struct Store {
     db: Connection,
-    /// The elements of each drawing as they are on disk, so only changed drawings are rewritten.
+    /// The elements of each drawing as they are on disk, so only changed elements are written.
     written: HashMap<u64, Snapshot>,
 }
 
@@ -286,15 +286,21 @@ impl Store {
         change.execute("DELETE FROM drawing", [])?;
         {
             let mut add_sheet = change.prepare("INSERT INTO drawing VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")?;
-            let mut add = change.prepare("INSERT INTO element VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26)")?;
+            let mut add = change.prepare("INSERT OR REPLACE INTO element VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26)")?;
             for (order, sheet) in book.sheets.iter().enumerate() {
                 let drawing = sheet.id as i64;
                 add_sheet.execute(params![order as i64, drawing, &*sheet.name, sheet.open, sheet.zoom, sheet.x, sheet.y])?;
-                if self.written.get(&sheet.id).is_some_and(|old| Arc::ptr_eq(old, &sheet.elements)) {
+                let old = self.written.get(&sheet.id);
+                if old.is_some_and(|old| Arc::ptr_eq(old, &sheet.elements)) {
                     continue;
                 }
-                change.execute("DELETE FROM element WHERE drawing = ?1", [drawing])?;
+                // rows are keyed by place in the list: drop those past its end, then write the
+                // places that hold something else than before. A changed element is a new `Arc`.
+                change.execute("DELETE FROM element WHERE drawing = ?1 AND place >= ?2", [drawing, sheet.elements.len() as i64])?;
                 for (place, e) in sheet.elements.iter().enumerate() {
+                    if old.and_then(|old| old.get(place)).is_some_and(|old| Arc::ptr_eq(old, e)) {
+                        continue;
+                    }
                     add.execute(params![
                         drawing,
                         place as i64,
@@ -402,6 +408,37 @@ mod tests {
         store.db.execute_batch("PRAGMA user_version = 7").unwrap();
         drop(store);
         assert!(Store::open(&folder).err().is_some_and(|e| e.contains("newer")));
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn only_changed_elements_are_written() {
+        let folder = std::env::temp_dir().join(format!("rsdraw-rows-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let _ = std::fs::remove_file(folder.join(FILE));
+        let (mut store, mut book, settings) = Store::open(&folder).unwrap();
+        let make = |id: u64| Arc::new(Element { id, shape: Shape::Line, from: Point::ZERO, to: Point::new(9.0, 9.0), mid: Vec::new(), angle: 0.0, style: Style::default(), seed: id, text: String::new(), bind: [None; 2] });
+        let mut elements: Vec<Arc<Element>> = (1..=5).map(make).collect();
+        book.sheets[0].elements = Arc::new(elements.clone());
+        store.save(&book, &settings).unwrap();
+        // rows touched by a save; the drawing list and settings are always written
+        let touched = |store: &mut Store, book: &Book| {
+            let before = store.db.total_changes();
+            store.save(book, &settings).unwrap();
+            store.db.total_changes() - before
+        };
+        let always = touched(&mut store, &book);
+        let mut moved = Element::clone(&elements[2]);
+        moved.to = Point::new(50.0, 60.0);
+        elements[2] = Arc::new(moved);
+        book.sheets[0].elements = Arc::new(elements.clone());
+        assert_eq!(touched(&mut store, &book) - always, 1);
+        elements.pop();
+        book.sheets[0].elements = Arc::new(elements.clone());
+        assert_eq!(touched(&mut store, &book) - always, 1);
+        drop(store);
+        let (_, back, _) = Store::open(&folder).unwrap();
+        assert_eq!(back.sheets[0].elements, Arc::new(elements));
         std::fs::remove_dir_all(&folder).unwrap();
     }
 
