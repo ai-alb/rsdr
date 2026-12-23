@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::sync::mpsc::Receiver;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -7,6 +7,7 @@ use vello_common::kurbo::{Affine, Point, Size, Vec2};
 
 use crate::book::Book;
 use crate::canvas::Canvas;
+use crate::dnd::{self, Landed};
 use crate::doc::{self, Document, Style};
 use crate::editor::{self, Typing};
 use crate::eraser::Eraser;
@@ -44,6 +45,8 @@ pub struct App {
     pub(crate) snap: bool,
     pub(crate) chrome: Chrome,
     pub(crate) files: Files,
+    /// What is dropped on the window arrives here; `None` if dropping could not be set up.
+    pub(crate) drops: Option<Receiver<Landed>>,
     /// All drawings. The shown one is worked on in `drawing` and `view`; its entry here lags.
     pub(crate) book: Book,
     pub(crate) tabs: Tabs,
@@ -87,6 +90,7 @@ impl App {
             snap: true,
             chrome: Chrome::default(),
             files: Files::default(),
+            drops: None,
             book: Book::default(),
             tabs: Tabs::default(),
             drawing: Document::default(),
@@ -108,6 +112,11 @@ impl App {
         let ctx = cc.egui_ctx.clone();
         app.canvas.pictures.wake_with(move || ctx.request_repaint());
         app.open_at_start(&cc.egui_ctx);
+        let ctx = cc.egui_ctx.clone();
+        match dnd::watch(cc, move || ctx.request_repaint()) {
+            Ok(drops) => app.drops = Some(drops),
+            Err(e) => app.files.note = format!("Dropping into the window is off: {e}"),
+        }
         app
     }
 }
@@ -199,10 +208,7 @@ impl eframe::App for App {
             }
         });
         self.text_box(ui.ctx(), canvas_rect);
-        let dropped: Vec<PathBuf> = ui.ctx().input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
-        if !dropped.is_empty() {
-            self.bring_in(ui.ctx(), dropped);
-        }
+        self.take_drops(ui.ctx(), canvas_rect.min);
         self.take_arrivals();
         self.autosave();
         self.file_dialogs(ui.ctx(), frame);

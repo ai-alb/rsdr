@@ -5,6 +5,7 @@ mod arrange;
 mod book;
 mod canvas;
 mod clip;
+mod dnd;
 mod doc;
 mod editor;
 mod elbow;
@@ -73,7 +74,9 @@ fn main() -> eframe::Result {
     let viewport = egui::ViewportBuilder::default()
         .with_title("rsdraw")
         .with_inner_size([1280.0, 800.0])
-        .with_icon(icon);
+        .with_icon(icon)
+        // `dnd` has its own drop target
+        .with_drag_and_drop(false);
     let opts = eframe::NativeOptions { viewport, wgpu_options: wgpu_cfg, ..Default::default() };
     let result = eframe::run_native("rsdraw", opts, Box::new(|cc| Ok(Box::new(app::App::new(cc)))));
     if let Err(e) = &result {

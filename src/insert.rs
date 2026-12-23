@@ -10,6 +10,7 @@ use eframe::egui;
 use vello_common::kurbo::{Point, Size, Vec2};
 
 use crate::app::App;
+use crate::dnd::{Dropped, Landed};
 use crate::doc::{Element, Shape, Style};
 use crate::format;
 use crate::links;
@@ -95,27 +96,59 @@ fn is_drawing(path: &Path) -> bool {
     path.extension().is_some_and(|e| e.eq_ignore_ascii_case("rsdraw"))
 }
 
-fn read(paths: &[PathBuf], place: Place) -> Read {
+/// One thing to read: a file, or the bytes and name of one that exists only in a drag.
+enum Source {
+    Path(PathBuf),
+    Bytes(String, Vec<u8>),
+}
+
+/// Why a file called `name` was not taken in: SVG gets its own words.
+fn refused(name: &str, why: String) -> String {
+    if name.to_ascii_lowercase().ends_with(".svg") {
+        "SVG is not supported yet".into()
+    } else {
+        why
+    }
+}
+
+fn read(sources: Vec<Source>, place: Place) -> Read {
     let mut elements = Vec::new();
     let mut failed = Vec::new();
     let mut pictures = 0;
     let mut next = 1;
-    for path in paths {
-        let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy();
-        let read = if is_drawing(path) {
-            read_drawing(path).map(|mut shapes| {
+    for source in sources {
+        let (name, drawing, picture) = match source {
+            Source::Path(path) => {
+                let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned();
+                if is_drawing(&path) {
+                    (name, Some(read_drawing(&path)), None)
+                } else {
+                    (name, None, Some(read_picture(&path)))
+                }
+            }
+            Source::Bytes(name, bytes) => {
+                if is_drawing(Path::new(&name)) {
+                    let text = std::str::from_utf8(&bytes).map_err(|e| e.to_string());
+                    (name, Some(text.and_then(format::read)), None)
+                } else {
+                    (name, None, Some(Picture::new(bytes)))
+                }
+            }
+        };
+        let read = match (drawing, picture) {
+            (Some(shapes), _) => shapes.map(|mut shapes| {
                 // ids of different files may clash
                 links::renumber(&mut shapes, &mut next);
                 elements.extend(shapes);
-            })
-        } else {
-            read_picture(path).map(|picture| {
+            }),
+            (None, Some(picture)) => picture.map_err(|e| refused(&name, e)).map(|picture| {
                 let mut element = framed(picture, place, pictures);
                 (element.id, element.seed) = (next, next);
                 next += 1;
                 elements.push(element);
                 pictures += 1;
-            })
+            }),
+            (None, None) => Ok(()),
         };
         if let Err(e) = read {
             failed.push(format!("{name}: {e}"));
@@ -165,18 +198,49 @@ fn pasted(copied: Option<Vec<u8>>, image: &egui::ColorImage, place: Place) -> Re
 impl App {
     /// Read dropped or chosen files and add what they hold.
     pub(crate) fn bring_in(&mut self, ctx: &egui::Context, paths: Vec<PathBuf>) {
-        self.arrive(ctx, move |place| read(&paths, place));
+        let sources = paths.into_iter().map(Source::Path).collect();
+        self.arrive(ctx, self.place(), move |place| read(sources, place));
+    }
+
+    /// Once a frame: put in what was dropped on the window, where it was dropped.
+    pub(crate) fn take_drops(&mut self, ctx: &egui::Context, canvas: egui::Pos2) {
+        while !self.busy() {
+            let Some(Landed { what, at }) = self.drops.as_ref().and_then(|drops| drops.try_recv().ok()) else { return };
+            // window pixels to canvas points to drawing units
+            let ppp = f64::from(ctx.pixels_per_point());
+            let at = Point::new(f64::from(at[0]) / ppp - f64::from(canvas.x), f64::from(at[1]) / ppp - f64::from(canvas.y));
+            let place = Place { middle: self.view.affine().inverse() * at, ..self.place() };
+            let sources = match what {
+                Dropped::Files(paths) => paths.into_iter().map(Source::Path).collect(),
+                Dropped::Virtual(files) if files.is_empty() => {
+                    self.files.note = "The dragged file could not be read".into();
+                    continue;
+                }
+                Dropped::Virtual(files) => files.into_iter().map(|(name, bytes)| Source::Bytes(name, bytes)).collect(),
+                Dropped::Picture(bytes) => vec![Source::Bytes("picture".into(), bytes)],
+                // a web address stays text: the app never downloads
+                Dropped::Text(text) => {
+                    self.text_at(&text, place);
+                    continue;
+                }
+            };
+            self.arrive(ctx, place, move |place| read(sources, place));
+        }
     }
 
     /// Add the picture that Ctrl+V found on the clipboard.
     pub(crate) fn paste_picture(&mut self, ctx: &egui::Context, image: Arc<egui::ColorImage>) {
         // read now: the clipboard may change while the thread starts
         let copied = clipboard_png();
-        self.arrive(ctx, move |place| pasted(copied, &image, place));
+        self.arrive(ctx, self.place(), move |place| pasted(copied, &image, place));
     }
 
     /// Add pasted plain text as a text element in the middle of the view, wrapped to fit it.
     pub(crate) fn paste_text(&mut self, pasted: &str) {
+        self.text_at(pasted, self.place());
+    }
+
+    fn text_at(&mut self, pasted: &str, place: Place) {
         if self.busy() {
             return;
         }
@@ -187,7 +251,6 @@ impl App {
         }
         let taken: String = clean.chars().take(MOST_PASTED).collect();
         let cut = taken.len() < clean.len();
-        let place = self.place();
         let width = (place.area.width * ROOM).clamp(PASTE_WIDTH.0, PASTE_WIDTH.1);
         let mut element = Element {
             id: 0,
@@ -218,8 +281,7 @@ impl App {
     }
 
     /// Run `work` on its own thread and add what it gives to the drawing shown now.
-    fn arrive(&mut self, ctx: &egui::Context, work: impl FnOnce(Place) -> Read + Send + 'static) {
-        let place = self.place();
+    fn arrive(&mut self, ctx: &egui::Context, place: Place, work: impl FnOnce(Place) -> Read + Send + 'static) {
         let (sent, from) = mpsc::channel();
         let ctx = ctx.clone();
         let work = move || {

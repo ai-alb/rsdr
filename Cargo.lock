@@ -2492,7 +2492,7 @@ dependencies = [
 
 [[package]]
 name = "rsdraw"
-version = "0.43.0"
+version = "0.44.0"
 dependencies = [
  "clipboard-win",
  "eframe",
@@ -2506,6 +2506,8 @@ dependencies = [
  "vello_common 0.5.0",
  "vello_gpu",
  "wgpu",
+ "windows",
+ "windows-core",
  "winresource",
 ]
 
