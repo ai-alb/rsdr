@@ -224,3 +224,17 @@ fn a_dragged_piece_of_an_elbow_arrow_stays_until_released() {
     assert!(s.release_pin(&mut d, handle + across, 1.0));
     assert!(d.elements[0].pins.is_empty() && d.elements[0].mid == free);
 }
+
+#[test]
+fn a_pin_whose_stretch_was_trimmed_off_can_still_be_released() {
+    let style = Style { line: LineShape::Elbow, ..Style::default() };
+    let mid = vec![Point::new(100.0, 0.0)];
+    let pins = vec![[Point::new(130.0, 0.0), Point::new(180.0, 0.0)]];
+    let line = Element { id: 1, shape: Shape::Arrow, from: Point::new(0.0, 0.0), to: Point::new(100.0, 100.0), mid, angle: 0.0, style, seed: 1, text: String::new(), bind: [None; 2], pins };
+    let mut d = Document::default();
+    d.add(line);
+    let mut s = Selection::default();
+    s.only(1);
+    assert!(s.release_pin(&mut d, Point::new(50.0, 0.0), 1.0));
+    assert!(d.elements[0].pins.is_empty());
+}

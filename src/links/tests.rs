@@ -207,3 +207,35 @@ fn elbow_routes_stay_square_wherever_the_shapes_are() {
     }
     assert_eq!(crossed, 0, "of {blocked}");
 }
+
+#[test]
+fn pinned_elbow_arrows_stay_square_and_settle() {
+    let mut seed = 11u64;
+    let mut next = |limit: f64| {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1);
+        ((seed >> 33) as f64 / f64::from(u32::MAX >> 1)) * limit
+    };
+    for round in 0..4000 {
+        let mut boxed = |id| {
+            let at = (next(600.0), next(600.0));
+            made(id, Shape::Rectangle, at, (at.0 + 20.0 + next(150.0), at.1 + 20.0 + next(150.0)))
+        };
+        let (a, b) = (boxed(1), boxed(2));
+        let (start, finish) = (a.rect().center(), b.rect().center());
+        let mut d: Vec<Arc<Element>> = [a, b, elbow(3, (start.x, start.y), (finish.x, finish.y))].map(Arc::new).into();
+        attach(&mut d, 3, [true, true], 1.0);
+        let points = d[2].points();
+        let i = round % (points.len() - 1);
+        let (p, q) = (points[i], points[i + 1]);
+        let by = next(200.0) - 100.0;
+        let across = if (p.y - q.y).abs() < (p.x - q.x).abs() { Vec2::new(0.0, by) } else { Vec2::new(by, 0.0) };
+        let mut line = Element::clone(&d[2]);
+        line.pins = vec![[p + across, q + across]];
+        d[2] = Arc::new(line);
+        update(&mut d);
+        let points = d[2].points();
+        assert!(square(&points), "round {round}: {points:?}");
+        assert!(points.len() <= 8 && points.iter().all(|p| p.x.is_finite() && p.y.is_finite()), "round {round}: {points:?}");
+        assert!(!update(&mut d), "round {round} did not settle: {points:?} then {:?}", d[2].points());
+    }
+}

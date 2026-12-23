@@ -17,16 +17,24 @@ pub(super) fn pieces(line: &Element, zoom: f64) -> Vec<(Handle, Point)> {
     line.points().windows(2).enumerate().filter(|(_, p)| p[0].distance(p[1]) * zoom >= SHORTEST).map(|(i, p)| (Handle::Mid(i), p[0].midpoint(p[1]))).collect()
 }
 
-/// Whether the piece `a`-`b` of a route lies on `pin`.
-fn lies_on(a: Point, b: Point, [c, d]: [Point; 2]) -> bool {
+/// Whether the piece `a`-`b` of a route is in line with `pin`, and whether the two overlap.
+fn against(a: Point, b: Point, [c, d]: [Point; 2]) -> (bool, bool) {
     let level = flat(a, b);
     if level != flat(c, d) {
-        return false;
+        return (false, false);
     }
     // across the piece, and along it
     let split = |p: Point| if level { (p.y, p.x) } else { (p.x, p.y) };
     let ((across, a), (_, b), (held, c), (_, d)) = (split(a), split(b), split(c), split(d));
-    (across - held).abs() < NEAR && a.min(b) - NEAR <= c.max(d) && c.min(d) <= a.max(b) + NEAR
+    let in_line = (across - held).abs() < NEAR;
+    (in_line, in_line && a.min(b) - NEAR <= c.max(d) && c.min(d) <= a.max(b) + NEAR)
+}
+
+/// Whether piece `i` of the route `points` is the one `pin` holds: they overlap, or the stretch
+/// that was pinned was trimmed off the route and this piece runs on in line with it.
+fn holds(points: &[Point], i: usize, pin: [Point; 2]) -> bool {
+    let (in_line, overlap) = against(points[i], points[i + 1], pin);
+    overlap || (in_line && !points.windows(2).any(|p| against(p[0], p[1], pin).1))
 }
 
 /// A piece being dragged.
@@ -44,9 +52,9 @@ impl PinDrag {
         let points = line.points();
         let piece = [*points.get(i)?, *points.get(i + 1)?];
         let mut pins = line.pins.clone();
-        let at = pins.iter().position(|&pin| lies_on(piece[0], piece[1], pin)).unwrap_or_else(|| {
+        let at = pins.iter().position(|&pin| holds(&points, i, pin)).unwrap_or_else(|| {
             // pins run in route order: after those that lie on an earlier piece
-            let before = pins.iter().filter(|&&pin| points[..=i + 1].windows(2).any(|p| lies_on(p[0], p[1], pin))).count();
+            let before = pins.iter().filter(|&&pin| (0..=i).any(|k| holds(&points, k, pin))).count();
             pins.insert(before, piece);
             before
         });
@@ -69,13 +77,12 @@ impl Selection {
         let Some(Handle::Mid(i)) = self.handle_at(drawing, at, zoom) else { return false };
         let Some(line) = self.single_line(drawing).filter(|e| e.style.line == LineShape::Elbow).cloned() else { return false };
         let points = line.points();
-        let (Some(&a), Some(&b)) = (points.get(i), points.get(i + 1)) else { return false };
-        if !line.pins.iter().any(|&pin| lies_on(a, b, pin)) {
+        if i + 1 >= points.len() || !line.pins.iter().any(|&pin| holds(&points, i, pin)) {
             return false;
         }
         change(drawing, &[line], |e| {
             let mut new = e.clone();
-            new.pins.retain(|&pin| !lies_on(a, b, pin));
+            new.pins.retain(|&pin| !holds(&points, i, pin));
             new
         })
     }
