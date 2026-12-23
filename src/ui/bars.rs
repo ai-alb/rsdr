@@ -188,12 +188,12 @@ impl App {
         let history = card(ctx, "history", Align2::LEFT_BOTTOM, vec2(left, -GAP), dark, 0.0, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
-                ui.add_enabled_ui(self.history.can_undo(), |ui| {
+                ui.add_enabled_ui(self.can_undo(), |ui| {
                     if widgets::bar_button(ui, Icon::Undo, false, "", "Undo: take back the last change (Ctrl+Z)").clicked() {
                         self.undo();
                     }
                 });
-                ui.add_enabled_ui(self.history.can_redo(), |ui| {
+                ui.add_enabled_ui(self.can_redo(), |ui| {
                     if widgets::bar_button(ui, Icon::Redo, false, "", "Redo: do it again (Ctrl+Y or Ctrl+Shift+Z)").clicked() {
                         self.redo();
                     }
@@ -274,7 +274,7 @@ impl App {
     /// Messages that must not hide: a failed save, the outcome of an action.
     fn status_card(&mut self, ctx: &egui::Context) {
         let failed = self.files.failure();
-        if failed.is_none() && self.files.note.is_empty() && self.tabs.deleted.is_none() {
+        if failed.is_none() && self.files.note.is_empty() && self.tabs.notice().is_none() {
             return;
         }
         // above the zoom card in a narrow window
@@ -283,14 +283,14 @@ impl App {
             if let Some(failed) = failed {
                 ui.colored_label(widgets::RED, failed);
             }
-            if let Some(name) = self.tabs.deleted.as_ref().map(|(_, sheet)| sheet.name.clone()) {
+            if let Some(name) = self.tabs.notice() {
                 ui.horizontal(|ui| {
                     ui.label(format!("Deleted \u{201c}{name}\u{201d}"));
                     if widgets::chip(ui, "Undo", 12.0, vec2(48.0, 24.0), false, true, "Put the drawing back").clicked() {
                         self.undo_delete();
                     }
                     if widgets::close(ui, "Close this message").clicked() {
-                        self.tabs.deleted = None;
+                        self.tabs.dismiss_notice();
                     }
                 });
             }

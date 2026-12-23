@@ -101,15 +101,35 @@ impl App {
         }
     }
 
+    pub(crate) fn can_undo(&self) -> bool {
+        self.history.can_undo() || self.tabs.delete_stamp().is_some()
+    }
+
+    pub(crate) fn can_redo(&self) -> bool {
+        self.history.can_redo() || self.tabs.redo_delete_stamp().is_some()
+    }
+
+    /// Take back the newest thing: a change to this drawing, or the deletion of a drawing.
     pub(crate) fn undo(&mut self) {
-        if !self.busy() && self.history.undo(&mut self.drawing) {
+        if self.busy() {
+            return;
+        }
+        // `None` is below every number
+        if self.tabs.delete_stamp() > self.history.undo_stamp() {
+            self.undo_delete();
+        } else if self.history.undo(&mut self.drawing) {
             self.selection.prune(&self.drawing);
             self.revision += 1;
         }
     }
 
     pub(crate) fn redo(&mut self) {
-        if !self.busy() && self.history.redo(&mut self.drawing) {
+        if self.busy() {
+            return;
+        }
+        if self.tabs.redo_delete_stamp() > self.history.redo_stamp() {
+            self.redo_delete();
+        } else if self.history.redo(&mut self.drawing) {
             self.selection.prune(&self.drawing);
             self.revision += 1;
         }

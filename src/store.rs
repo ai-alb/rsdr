@@ -129,6 +129,8 @@ impl Store {
         db.busy_timeout(Duration::from_millis(500)).map_err(said)?;
         // the lock taken by the first write is then held until the connection closes
         db.pragma_update(None, "locking_mode", "EXCLUSIVE").map_err(said)?;
+        // deleted drawings are overwritten in the file, not only marked as free space
+        db.pragma_update(None, "secure_delete", "ON").map_err(said)?;
         db.execute_batch("BEGIN EXCLUSIVE").map_err(said)?;
         let layout: i64 = db.query_row("PRAGMA user_version", [], |r| r.get(0)).map_err(said)?;
         if layout > LAYOUT {
