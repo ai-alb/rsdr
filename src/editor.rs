@@ -119,6 +119,8 @@ impl App {
             }
             self.selection.only(typing.id);
         }
+        // arrows follow a text whose size changed, and let go of one that is gone
+        crate::links::update(elements);
         if self.tool == Tool::Text && !self.keep_tool {
             self.tool = Tool::Select;
         }

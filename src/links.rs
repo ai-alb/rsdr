@@ -1,4 +1,4 @@
-//! Lines and arrows attached to box shapes: which shape is meant, and where an attached end lies.
+//! Lines and arrows attached to box shapes and texts: which shape is meant, and where an attached end lies.
 //! The rules are Excalidraw's: an end dropped inside a shape stays there, one dropped just
 //! outside aims at a spot on the shape's diagonals and stops at the outline.
 //! No `egui` here, so it can be tested on its own.
@@ -43,18 +43,31 @@ fn local(e: &Element, at: Point) -> Vec2 {
     e.turn().inverse() * at - e.rect().center()
 }
 
-/// Whether `at` is inside the box shape, filled or not.
+/// Whether a line's end can attach to this kind of element.
+fn takes_ends(shape: Shape) -> bool {
+    shape.is_box() || shape == Shape::Text
+}
+
+/// Whether `at` is inside the box shape or text, filled or not.
 pub fn inside(e: &Element, at: Point) -> bool {
-    e.shape.is_box() && within(e.shape, half_of(e), local(e, at))
+    takes_ends(e.shape) && within(e.shape, half_of(e), local(e, at))
 }
 
 fn reach(zoom: f64) -> f64 {
     (REACH / (zoom.min(1.0) * 1.5)).clamp(REACH, REACH * 2.0)
 }
 
-/// The topmost box shape that an end dropped at `at` attaches to.
+/// The box shape or text that an end dropped at `at` attaches to, the topmost of its kind.
+/// A box shape wins, so a text written in one does not take its ends; a text that `at` is on
+/// wins over a box shape that is only near.
 pub fn target(elements: &[Arc<Element>], at: Point, zoom: f64) -> Option<&Arc<Element>> {
-    elements.iter().rev().find(|e| e.shape.is_box() && (inside(e, at) || geom::hit(e, at, reach(zoom))))
+    let top = |text: bool| {
+        elements.iter().rev().find(|e| takes_ends(e.shape) && (e.shape == Shape::Text) == text && (inside(e, at) || geom::hit(e, at, reach(zoom))))
+    };
+    match (top(false), top(true)) {
+        (Some(shape), Some(text)) if !inside(shape, at) && inside(text, at) => Some(text),
+        (shape, text) => shape.or(text),
+    }
 }
 
 /// The offset `at` from the middle as shares of the half sides, pulled into the shape.
@@ -176,7 +189,7 @@ pub fn update(elements: &mut [Arc<Element>]) -> bool {
     if elements.iter().all(|e| e.bind == [None; 2]) {
         return false;
     }
-    let shapes: HashMap<u64, Arc<Element>> = elements.iter().filter(|e| e.shape.is_box()).map(|e| (e.id, e.clone())).collect();
+    let shapes: HashMap<u64, Arc<Element>> = elements.iter().filter(|e| takes_ends(e.shape)).map(|e| (e.id, e.clone())).collect();
     let mut changed = false;
     for slot in elements.iter_mut().filter(|e| e.shape.is_line() && e.bind != [None; 2]) {
         let mut new = Element::clone(slot);
@@ -365,6 +378,35 @@ mod tests {
         // level with a line 40 above the middle: the upright centre line is met
         let bind = bind_at(&shape, Point::new(195.0, 60.0), Point::new(500.0, 60.0), 1.0);
         assert!(!bind.inside && bind.fx.abs() < 1e-9 && (bind.fy + 0.4).abs() < 1e-9, "{bind:?}");
+    }
+
+    #[test]
+    fn both_ends_slide_round_as_a_box_circles_a_text() {
+        let text = made(2, Shape::Text, (0.0, 0.0), (60.0, 20.0));
+        let mut line = made(3, Shape::Arrow, (0.0, 0.0), (1.0, 1.0));
+        line.bind = [Some(Bind { id: 1, fx: 1.0, fy: 0.0, inside: false }), Some(Bind { id: 2, fx: 0.0, fy: 0.0, inside: false })];
+        // the box on the right of, left of, below and above the text
+        for (x, y) in [(200.0, -30.0), (-200.0, -30.0), (-10.0, 150.0), (-10.0, -250.0)] {
+            let shape = made(1, Shape::Rectangle, (x, y), (x + 80.0, y + 80.0));
+            let mut d: Vec<Arc<Element>> = [shape, text.clone(), line.clone()].map(Arc::new).into();
+            update(&mut d);
+            let (from, to) = (d[2].from, d[2].to);
+            assert!(!inside(&d[0], from) && !inside(&d[1], to), "{x} {y}: {from:?} {to:?}");
+            // each end is on the side that faces the other element
+            assert!(from.distance(d[1].rect().center()) < d[0].rect().center().distance(d[1].rect().center()), "{x} {y}: {from:?}");
+            assert!(to.distance(d[0].rect().center()) < d[1].rect().center().distance(d[0].rect().center()), "{x} {y}: {to:?}");
+        }
+    }
+
+    #[test]
+    fn a_text_takes_ends_but_its_box_goes_first() {
+        let text = made(2, Shape::Text, (20.0, 40.0), (80.0, 60.0));
+        let alone = [Arc::new(text.clone())];
+        assert_eq!(target(&alone, Point::new(90.0, 50.0), 1.0).map(|e| e.id), Some(2));
+        let boxed = [made(1, Shape::Rectangle, (0.0, 0.0), (100.0, 100.0)), text.clone()].map(Arc::new);
+        assert_eq!(target(&boxed, Point::new(50.0, 50.0), 1.0).map(|e| e.id), Some(1));
+        let beside = [made(1, Shape::Rectangle, (90.0, 0.0), (190.0, 100.0)), text].map(Arc::new);
+        assert_eq!(target(&beside, Point::new(78.0, 50.0), 1.0).map(|e| e.id), Some(2));
     }
 
     #[test]
