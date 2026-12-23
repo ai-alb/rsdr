@@ -1,0 +1,195 @@
+//! The panel on the right: the style of new and selected shapes, and what can be done to the
+//! selected ones. Order of the sections as in the html reference.
+
+use eframe::egui;
+
+use crate::app::App;
+use crate::arrange::Order;
+use crate::doc::{Dash, Fill, Look, Prop, Shape, Style};
+use crate::shapes::Rgb;
+use crate::theme::{self, Role};
+use crate::tools::Tool;
+
+pub const PANEL_WIDTH: f32 = 160.0;
+const RED: egui::Color32 = egui::Color32::from_rgb(224, 49, 49);
+const SWATCH: f32 = 20.0;
+
+const STROKES: [Rgb; 12] = [
+    [30, 30, 30], [248, 249, 250], [134, 142, 150], [224, 49, 49], [247, 103, 7], [250, 176, 5],
+    [47, 158, 68], [21, 170, 191], [28, 126, 214], [112, 72, 232], [230, 73, 128], [156, 102, 68],
+];
+const BACKGROUNDS: [Rgb; 18] = [
+    [255, 201, 201], [255, 216, 168], [255, 236, 153], [140, 233, 154], [153, 233, 242], [165, 216, 255],
+    [208, 191, 255], [252, 194, 215], [222, 226, 230], [255, 135, 135], [255, 169, 77], [255, 212, 59],
+    [64, 192, 87], [59, 201, 219], [77, 171, 247], [177, 151, 252], [247, 131, 172], [173, 181, 189],
+];
+/// Near white: on a dark canvas it is drawn near black, like the first stroke colour is drawn light.
+const PAPER: Rgb = [248, 249, 250];
+
+/// Buttons side by side, one per choice; the chosen one is highlighted.
+fn choices<T: PartialEq + Copy>(ui: &mut egui::Ui, title: &str, now: T, list: &[(T, &str, &str)]) -> Option<T> {
+    let mut picked = None;
+    ui.label(title);
+    ui.horizontal_wrapped(|ui| {
+        for &(value, name, tip) in list {
+            if ui.selectable_label(now == value, name).on_hover_text(tip).clicked() {
+                picked = Some(value);
+            }
+        }
+    });
+    picked
+}
+
+/// Colour squares, shown as they will look on the canvas, and a picker for any other colour.
+/// Returns the colour chosen and whether it came from the picker.
+fn colours(ui: &mut egui::Ui, title: &str, now: Rgb, list: &[Rgb], role: Role, dark: bool) -> Option<(Rgb, bool)> {
+    let mut picked = None;
+    ui.label(title);
+    ui.horizontal_wrapped(|ui| {
+        ui.spacing_mut().item_spacing = egui::vec2(3.0, 3.0);
+        for &colour in list.iter().filter(|&&c| !(dark && role == Role::Stroke && c == PAPER)) {
+            let [r, g, b] = theme::shown(colour, role, dark);
+            let (rect, resp) = ui.allocate_exact_size(egui::Vec2::splat(SWATCH), egui::Sense::click());
+            ui.painter().rect_filled(rect.shrink(2.0), 3.0, egui::Color32::from_rgb(r, g, b));
+            if colour == now || resp.hovered() {
+                let width = if colour == now { 2.0 } else { 1.0 };
+                let line = egui::Stroke::new(width, ui.visuals().strong_text_color());
+                ui.painter().rect_stroke(rect, 4.0, line, egui::StrokeKind::Inside);
+            }
+            if resp.on_hover_text(format!("#{:02x}{:02x}{:02x}", colour[0], colour[1], colour[2])).clicked() {
+                picked = Some((colour, false));
+            }
+        }
+        let mut other = now;
+        if ui.color_edit_button_srgb(&mut other).on_hover_text("Any other colour").changed() {
+            picked = Some((other, true));
+        }
+    });
+    picked
+}
+
+impl App {
+    /// The style shown and the kinds of shape it is for: the selection, else the drawing tool.
+    fn shown_style(&self) -> (Style, Vec<Shape>) {
+        let selected: Vec<_> = self.selection.elements(&self.drawing).collect();
+        if let Some(first) = selected.first() {
+            // each setting is read from the first selected shape it means something for
+            let mut style = first.style;
+            if let Some(boxed) = selected.iter().find(|e| !e.shape.is_line()) {
+                (style.fill, style.fill_color) = (boxed.style.fill, boxed.style.fill_color);
+            }
+            if let Some(rect) = selected.iter().find(|e| e.shape == Shape::Rectangle) {
+                style.round = rect.style.round;
+            }
+            return (style, selected.iter().map(|e| e.shape).collect());
+        }
+        match self.tool {
+            Tool::Draw(shape) => (self.style, vec![shape]),
+            _ => (self.style, Vec::new()),
+        }
+    }
+
+    pub(crate) fn style_panel(&mut self, ui: &mut egui::Ui) {
+        let (style, kinds) = self.shown_style();
+        if kinds.is_empty() {
+            ui.label("Pick a shape tool or select a shape to set its style.");
+            return;
+        }
+        self.style_sections(ui, style, &kinds);
+        if !self.selection.is_empty() {
+            self.selection_sections(ui);
+        }
+    }
+
+    fn style_sections(&mut self, ui: &mut egui::Ui, style: Style, kinds: &[Shape]) {
+        let now = ui.input(|i| i.time);
+        let dark = self.dark;
+        let fits = |prop: Prop| kinds.iter().any(|&k| prop.applies(k));
+        if let Some((colour, drag)) = colours(ui, "Stroke", style.stroke, &STROKES, Role::Stroke, dark) {
+            self.set_prop(Prop::Stroke(colour), drag.then_some(now));
+        }
+        if fits(Prop::Fill(Fill::None)) {
+            if let Some((colour, drag)) = colours(ui, "Background", style.fill_color, &BACKGROUNDS, Role::Fill, dark) {
+                self.set_prop(Prop::Background(colour), drag.then_some(now));
+            }
+            let fills = [(Fill::None, "None", "Not filled"), (Fill::Hatch, "Hatch", "Filled with slanted lines"), (Fill::Solid, "Solid", "Filled with one colour")];
+            if let Some(v) = choices(ui, "Fill style", style.fill, &fills) {
+                self.set_prop(Prop::Fill(v), None);
+            }
+        }
+        if fits(Prop::Round(false)) {
+            if let Some(v) = choices(ui, "Corners", style.round, &[(false, "Sharp", "Square corners"), (true, "Round", "Rounded corners")]) {
+                self.set_prop(Prop::Round(v), None);
+            }
+        }
+        let widths = [(1.0, "Thin", "1 unit wide"), (2.0, "Medium", "2 units wide"), (4.0, "Bold", "4 units wide")];
+        if let Some(v) = choices(ui, "Stroke width", style.width, &widths) {
+            self.set_prop(Prop::Width(v), None);
+        }
+        let dashes = [(Dash::Solid, "Solid", "Unbroken outline"), (Dash::Dashed, "Dashed", "Dashes"), (Dash::Dotted, "Dotted", "Dots")];
+        if let Some(v) = choices(ui, "Stroke style", style.dash, &dashes) {
+            self.set_prop(Prop::Dash(v), None);
+        }
+        let looks = [(Look::Clean, "Clean", "Straight, exact outline"), (Look::Sketch, "Sketch", "Hand-drawn"), (Look::Rough, "Rough", "Loosely hand-drawn")];
+        if let Some(v) = choices(ui, "Sloppiness", style.look, &looks) {
+            self.set_prop(Prop::Look(v), None);
+        }
+        ui.label("Opacity");
+        let mut opacity = style.opacity;
+        if ui.add(egui::Slider::new(&mut opacity, 10..=100).step_by(10.0).suffix(" %")).on_hover_text("How solid the shape is").changed() {
+            self.set_prop(Prop::Opacity(opacity), Some(now));
+        }
+    }
+
+    fn selection_sections(&mut self, ui: &mut egui::Ui) {
+        ui.separator();
+        ui.label(format!("{} selected", self.selection.len()));
+        ui.label("Rotate");
+        ui.horizontal(|ui| {
+            for (degrees, name, tip) in [
+                (-15.0_f64, "-15\u{b0}", "Turn 15 degrees anticlockwise"),
+                (15.0, "+15\u{b0}", "Turn 15 degrees clockwise"),
+                (90.0, "90\u{b0}", "Turn a quarter clockwise"),
+            ] {
+                if ui.button(name).on_hover_text(tip).clicked() {
+                    self.edit(|s, d| s.rotate(d, degrees.to_radians()));
+                }
+            }
+        });
+        let oval = self.selection.has_oval(&self.drawing);
+        if ui.add_enabled(oval, egui::Button::new("Make circle")).on_hover_text("Make selected ellipses round").clicked() {
+            self.edit(|s, d| s.make_circle(d));
+        }
+        ui.label("Flip");
+        ui.horizontal(|ui| {
+            for (across, name, tip) in [(true, "Horizontal", "Mirror left to right (Shift+H)"), (false, "Vertical", "Mirror top to bottom (Shift+V)")] {
+                if ui.button(name).on_hover_text(tip).clicked() {
+                    self.flip(across);
+                }
+            }
+        });
+        ui.label("Layers");
+        for pair in [
+            [(Order::Back, "To back", "Draw below everything"), (Order::Front, "To front", "Draw above everything")],
+            [(Order::Backward, "Backward", "Down one place ([)"), (Order::Forward, "Forward", "Up one place (])")],
+        ] {
+            ui.horizontal(|ui| {
+                for (order, name, tip) in pair {
+                    if ui.button(name).on_hover_text(tip).clicked() {
+                        self.reorder(order);
+                    }
+                }
+            });
+        }
+        ui.separator();
+        ui.horizontal(|ui| {
+            if ui.button("Duplicate").on_hover_text("Copy the selected shapes (Ctrl+D)").clicked() {
+                self.duplicate();
+            }
+            let delete = egui::Button::new(egui::RichText::new("Delete").color(RED));
+            if ui.add(delete).on_hover_text("Delete the selected shapes (Del or Backspace)").clicked() {
+                self.edit(|s, d| s.delete(d));
+            }
+        });
+    }
+}

@@ -46,6 +46,8 @@ pub struct Element {
     simple: Vec<Item>,
     /// So many segments that the part off screen is worth cutting away.
     big: bool,
+    /// How opaque it is drawn.
+    pub alpha: f32,
 }
 
 impl Element {
@@ -54,7 +56,7 @@ impl Element {
         for item in full.iter_mut().chain(&mut simple) {
             item.path.apply_affine(Affine::translate(-origin));
         }
-        Self { bounds, origin, full, simple, big }
+        Self { bounds, origin, full, simple, big, alpha: 1.0 }
     }
 
     /// Drawing coordinates, including wobble and line width.

@@ -13,6 +13,7 @@ mod geom;
 mod history;
 mod input;
 mod overlay;
+mod panel;
 mod saver;
 mod select;
 mod shapes;

@@ -32,6 +32,14 @@ pub enum Fill {
     Solid,
 }
 
+/// How the outline is broken up.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Dash {
+    Solid,
+    Dashed,
+    Dotted,
+}
+
 /// How hand-drawn the outlines look.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Look {
@@ -59,11 +67,59 @@ pub struct Style {
     /// Outline width in drawing units.
     pub width: f64,
     pub look: Look,
+    /// Rounded corners; rectangles only.
+    pub round: bool,
+    pub dash: Dash,
+    /// Percent.
+    pub opacity: u8,
 }
 
 impl Default for Style {
     fn default() -> Self {
-        Self { stroke: [30, 30, 30], fill_color: [165, 216, 255], fill: Fill::None, width: 4.0, look: Look::Clean }
+        Self { stroke: [30, 30, 30], fill_color: [165, 216, 255], fill: Fill::None, width: 4.0, look: Look::Clean, round: false, dash: Dash::Solid, opacity: 100 }
+    }
+}
+
+/// One setting of the style, as chosen in the style panel.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Prop {
+    Stroke(Rgb),
+    Background(Rgb),
+    Fill(Fill),
+    Round(bool),
+    Width(f64),
+    Dash(Dash),
+    Look(Look),
+    Opacity(u8),
+}
+
+impl Prop {
+    /// Whether the setting means anything for this kind of shape.
+    pub fn applies(self, shape: Shape) -> bool {
+        match self {
+            Prop::Background(_) | Prop::Fill(_) => !shape.is_line(),
+            Prop::Round(_) => shape == Shape::Rectangle,
+            _ => true,
+        }
+    }
+
+    pub fn apply(self, style: &mut Style) {
+        match self {
+            Prop::Stroke(c) => style.stroke = c,
+            Prop::Background(c) => {
+                style.fill_color = c;
+                // a colour chosen for an unfilled shape must show
+                if style.fill == Fill::None {
+                    style.fill = Fill::Hatch;
+                }
+            }
+            Prop::Fill(fill) => style.fill = fill,
+            Prop::Round(round) => style.round = round,
+            Prop::Width(width) => style.width = width,
+            Prop::Dash(dash) => style.dash = dash,
+            Prop::Look(look) => style.look = look,
+            Prop::Opacity(opacity) => style.opacity = opacity,
+        }
     }
 }
 

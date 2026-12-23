@@ -4,14 +4,14 @@ use std::time::Instant;
 use eframe::{egui, egui_wgpu::RenderState};
 use vello_common::kurbo::{Affine, Point, Size, Vec2};
 
-use crate::arrange::Order;
 use crate::bench::{Bench, CANVAS};
 use crate::book::Book;
 use crate::canvas::Canvas;
-use crate::doc::{self, Document, Fill, Look, Shape, Style};
+use crate::doc::{self, Document, Shape, Style};
 use crate::files::Files;
 use crate::history::History;
 use crate::overlay;
+use crate::panel::PANEL_WIDTH;
 use crate::select::Selection;
 use crate::shapes::{Content, Load};
 use crate::tabs::Tabs;
@@ -130,28 +130,6 @@ impl eframe::App for App {
                     if ui.selectable_label(self.keep_tool, "Keep tool").on_hover_text("Stay with the drawing tool (Q)").clicked() {
                         self.keep_tool = true;
                     }
-                    ui.separator();
-                    ui.label("Look");
-                    for (look, name, tip) in [
-                        (Look::Clean, "Clean", "New shapes have straight, exact outlines"),
-                        (Look::Sketch, "Sketch", "New shapes look hand-drawn"),
-                        (Look::Rough, "Rough", "New shapes look loosely hand-drawn"),
-                    ] {
-                        if ui.selectable_label(self.style.look == look, name).on_hover_text(tip).clicked() {
-                            self.style.look = look;
-                        }
-                    }
-                    ui.separator();
-                    ui.label("Fill");
-                    for (fill, name, tip) in [
-                        (Fill::None, "None", "New shapes are not filled"),
-                        (Fill::Hatch, "Hatch", "New shapes are filled with slanted lines"),
-                        (Fill::Solid, "Solid", "New shapes are filled with one colour"),
-                    ] {
-                        if ui.selectable_label(self.style.fill == fill, name).on_hover_text(tip).clicked() {
-                            self.style.fill = fill;
-                        }
-                    }
                 });
                 ui.separator();
                 let run = egui::Button::new("Run benchmark");
@@ -242,8 +220,8 @@ impl eframe::App for App {
             }
         });
         // always there, so selecting something does not resize the canvas
-        egui::Panel::right("selection").resizable(false).exact_size(120.0).show(ui, |ui| {
-            ui.add_enabled_ui(!running, |ui| egui::ScrollArea::vertical().show(ui, |ui| self.selection_panel(ui)));
+        egui::Panel::right("selection").resizable(false).exact_size(PANEL_WIDTH).show(ui, |ui| {
+            ui.add_enabled_ui(!running, |ui| egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| self.style_panel(ui)));
         });
         self.drawings_panel(ui, !running);
         egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
@@ -330,52 +308,6 @@ impl eframe::App for App {
 }
 
 impl App {
-    fn selection_panel(&mut self, ui: &mut egui::Ui) {
-        ui.label("Selection");
-        ui.label(format!("{} selected", self.selection.len()));
-        let any = !self.selection.is_empty();
-        for (degrees, name, tip) in [
-            (-15.0_f64, "-15\u{b0}", "Turn 15 degrees anticlockwise"),
-            (15.0, "+15\u{b0}", "Turn 15 degrees clockwise"),
-            (90.0, "90\u{b0}", "Turn a quarter clockwise"),
-        ] {
-            if ui.add_enabled(any, egui::Button::new(name)).on_hover_text(tip).clicked() {
-                self.edit(|s, d| s.rotate(d, degrees.to_radians()));
-            }
-        }
-        let oval = self.selection.has_oval(&self.drawing);
-        if ui.add_enabled(oval, egui::Button::new("Make circle")).on_hover_text("Make selected ellipses round").clicked() {
-            self.edit(|s, d| s.make_circle(d));
-        }
-        ui.separator();
-        ui.label("Flip");
-        for (across, name, tip) in [(true, "Horizontal", "Mirror left to right (Shift+H)"), (false, "Vertical", "Mirror top to bottom (Shift+V)")] {
-            if ui.add_enabled(any, egui::Button::new(name)).on_hover_text(tip).clicked() {
-                self.flip(across);
-            }
-        }
-        ui.separator();
-        ui.label("Layers");
-        for (order, name, tip) in [
-            (Order::Front, "To front", "Draw above everything"),
-            (Order::Forward, "Forward", "Up one place (])"),
-            (Order::Backward, "Backward", "Down one place ([)"),
-            (Order::Back, "To back", "Draw below everything"),
-        ] {
-            if ui.add_enabled(any, egui::Button::new(name)).on_hover_text(tip).clicked() {
-                self.reorder(order);
-            }
-        }
-        ui.separator();
-        if ui.add_enabled(any, egui::Button::new("Duplicate")).on_hover_text("Copy the selected shapes (Ctrl+D)").clicked() {
-            self.duplicate();
-        }
-        let delete = egui::Button::new(egui::RichText::new("Delete").color(egui::Color32::from_rgb(224, 49, 49)));
-        if ui.add_enabled(any, delete).on_hover_text("Delete the selected shapes (Del or Backspace)").clicked() {
-            self.edit(|s, d| s.delete(d));
-        }
-    }
-
     /// `size`: the canvas in screen points. Zoom steps keep its centre in place.
     fn apply(&mut self, command: Command, size: Size) {
         let centre = Point::new(size.width / 2.0, size.height / 2.0);

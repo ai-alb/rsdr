@@ -1,13 +1,15 @@
 //! What is drawn for each element of the drawing: outline, fill, hachure, arrowhead, and the
 //! hand-drawn wobble. No `egui` here, so it can be tested on its own.
 
-use vello_common::kurbo::{BezPath, Ellipse, Point, Rect, Shape as _, Vec2};
+use vello_common::kurbo::{self, BezPath, Ellipse, Point, Rect, Shape as _, Vec2};
 
-use crate::doc::{Element, Fill, Shape};
+use crate::doc::{Dash, Element, Fill, Shape};
 use crate::shapes::{self, Item, Paint, Rng};
 
 /// How far a flattened curve may stray, in drawing units.
 const TOLERANCE: f64 = 0.001;
+/// Steps of one rounded corner in the outline that fill and hachure are cut to.
+const CORNER_STEPS: usize = 6;
 /// Angle between an arrowhead side and the shaft, in radians.
 const HEAD_ANGLE: f64 = 0.45;
 
@@ -21,24 +23,29 @@ pub fn element(e: &Element) -> shapes::Element {
     let mut outline = BezPath::new();
     if e.shape.is_line() {
         line(&mut outline, e.from, e.to, amount, 2, &mut rng);
+        outline = dashed(outline, style.dash, style.width);
+        // the head is never broken up
         if e.shape == Shape::Arrow {
             head(&mut outline, e.from, e.to, style.width, amount, &mut rng);
         }
     } else {
         let r = e.rect();
-        let corners = polygon(e.shape, r);
+        let radius = if style.round && e.shape == Shape::Rectangle { corner_radius(r) } else { 0.0 };
+        let corners = polygon(e.shape, r).map(|c| if radius > 0.0 { rounded(r, radius) } else { c.to_vec() });
         if style.fill != Fill::None {
-            items.push(fill(e, r, &corners, &mut fill_rng));
+            items.push(fill(e, r, corners.as_deref(), &mut fill_rng));
         }
-        match corners {
-            Some(c) if amount == 0.0 => polyline(&mut outline, &c),
+        match &corners {
+            Some(c) if amount == 0.0 => polyline(&mut outline, c),
+            Some(_) if radius > 0.0 => rounded_outline(&mut outline, r, radius, amount, &mut rng),
             Some(c) => {
-                for k in 0..4 {
-                    line(&mut outline, c[k], c[(k + 1) % 4], amount, 2, &mut rng);
+                for k in 0..c.len() {
+                    line(&mut outline, c[k], c[(k + 1) % c.len()], amount, 2, &mut rng);
                 }
             }
             None => ellipse(&mut outline, r, amount, &mut rng),
         }
+        outline = dashed(outline, style.dash, style.width);
     }
     items.push(Item { path: outline, paint: Paint::Stroke(style.width), color: style.stroke });
     // a shape too small for any hachure line has an empty path, whose box would be at the origin
@@ -49,7 +56,74 @@ pub fn element(e: &Element) -> shapes::Element {
     }
     let margin = style.width + 2.0;
     let bounds = items.iter().map(|i| i.path.bounding_box()).reduce(|a, b| a.union(b)).unwrap_or_else(|| e.rect());
-    shapes::Element::new(bounds.inflate(margin, margin), items, Vec::new(), false)
+    let mut made = shapes::Element::new(bounds.inflate(margin, margin), items, Vec::new(), false);
+    made.alpha = f32::from(style.opacity.min(100)) / 100.0;
+    made
+}
+
+fn corner_radius(r: Rect) -> f64 {
+    (r.width().min(r.height()) / 4.0).min(32.0)
+}
+
+/// The middles of the four corner circles, each with the angle its quarter starts at: clockwise
+/// on screen from the top left.
+fn quarters(r: Rect, radius: f64) -> [(Point, f64); 4] {
+    let i = r.inflate(-radius, -radius);
+    let quarter = std::f64::consts::FRAC_PI_2;
+    [
+        (Point::new(i.x0, i.y0), 2.0 * quarter),
+        (Point::new(i.x1, i.y0), 3.0 * quarter),
+        (Point::new(i.x1, i.y1), 0.0),
+        (Point::new(i.x0, i.y1), quarter),
+    ]
+}
+
+/// A rounded rectangle as a convex polygon.
+fn rounded(r: Rect, radius: f64) -> Vec<Point> {
+    let mut points = Vec::with_capacity(4 * (CORNER_STEPS + 1));
+    for (middle, from) in quarters(r, radius) {
+        for k in 0..=CORNER_STEPS {
+            let angle = from + std::f64::consts::FRAC_PI_2 * k as f64 / CORNER_STEPS as f64;
+            points.push(middle + Vec2::from_angle(angle) * radius);
+        }
+    }
+    points
+}
+
+/// The hand-drawn outline of a rounded rectangle: bowed sides and two passes round each corner.
+fn rounded_outline(path: &mut BezPath, r: Rect, radius: f64, amount: f64, rng: &mut Rng) {
+    let q = quarters(r, radius);
+    let ends = q.map(|(middle, from)| {
+        let at = |angle: f64| middle + Vec2::from_angle(angle) * radius;
+        (at(from), at(from + std::f64::consts::FRAC_PI_2))
+    });
+    // where the two sides of a corner would meet
+    let sharp = [Point::new(r.x0, r.y0), Point::new(r.x1, r.y0), Point::new(r.x1, r.y1), Point::new(r.x0, r.y1)];
+    let m = (amount * 1.3).min((radius / 6.0).max(0.3));
+    for k in 0..4 {
+        let (start, end) = ends[k];
+        for _ in 0..2 {
+            path.move_to(rng.near(start, m));
+            let control = rng.near(sharp[k].lerp(q[k].0, 0.1), m * 0.6);
+            path.quad_to(control, rng.near(end, m));
+        }
+        line(path, end, ends[(k + 1) % 4].0, amount, 2, rng);
+    }
+}
+
+/// Break a path into dashes or dots.
+fn dashed(path: BezPath, dash: Dash, width: f64) -> BezPath {
+    let pattern = match dash {
+        Dash::Solid => return path,
+        Dash::Dashed => [width * 4.0 + 5.0, width * 3.0 + 4.0],
+        Dash::Dotted => [0.1, width * 2.5 + 3.0],
+    };
+    // a huge shape gets longer dashes instead of millions of them
+    let around = path.bounding_box();
+    let longest = (around.width() + around.height()) / 1500.0;
+    let stretch = (longest / (pattern[0] + pattern[1])).max(1.0);
+    let pattern = pattern.map(|v| v * stretch);
+    kurbo::dash(path.elements().iter().copied(), 0.0, &pattern).collect()
 }
 
 /// The corners of a straight-sided shape. `None`: an ellipse.
@@ -62,7 +136,7 @@ fn polygon(shape: Shape, r: Rect) -> Option<[Point; 4]> {
     }
 }
 
-fn polyline(path: &mut BezPath, corners: &[Point; 4]) {
+fn polyline(path: &mut BezPath, corners: &[Point]) {
     path.move_to(corners[0]);
     for &p in &corners[1..] {
         path.line_to(p);
@@ -74,7 +148,7 @@ fn round(r: Rect) -> Ellipse {
     Ellipse::new(r.center(), (r.width().max(0.02) / 2.0, r.height().max(0.02) / 2.0), 0.0)
 }
 
-fn fill(e: &Element, r: Rect, corners: &Option<[Point; 4]>, rng: &mut Rng) -> Item {
+fn fill(e: &Element, r: Rect, corners: Option<&[Point]>, rng: &mut Rng) -> Item {
     let style = e.style;
     if style.fill == Fill::Solid {
         let mut path = BezPath::new();
@@ -107,11 +181,11 @@ fn fill(e: &Element, r: Rect, corners: &Option<[Point; 4]>, rng: &mut Rng) -> It
 }
 
 /// The part of `a`..`b` (as 0..1) inside a convex polygon whose corners go clockwise on screen.
-fn cut_to_polygon(a: Point, b: Point, corners: &[Point; 4]) -> Option<(f64, f64)> {
+fn cut_to_polygon(a: Point, b: Point, corners: &[Point]) -> Option<(f64, f64)> {
     let (mut t0, mut t1) = (0.0_f64, 1.0_f64);
     let d = b - a;
-    for k in 0..4 {
-        let edge = corners[(k + 1) % 4] - corners[k];
+    for k in 0..corners.len() {
+        let edge = corners[(k + 1) % corners.len()] - corners[k];
         // positive on the inner side
         let at = edge.cross(a - corners[k]);
         let change = edge.cross(d);
@@ -238,6 +312,27 @@ mod tests {
         let diamond = polygon(Shape::Diamond, Rect::new(0.0, 0.0, 100.0, 100.0)).unwrap();
         let (a, b) = (Point::new(0.0, 100.0), Point::new(100.0, 0.0));
         assert_eq!(cut_to_polygon(a, b, &diamond), Some((0.25, 0.75)));
+    }
+
+    #[test]
+    fn corners_dashes_and_opacity() {
+        let of = |round, dash, look, opacity| {
+            let style = Style { round, dash, look, opacity, fill: Fill::Hatch, ..Style::default() };
+            element(&Element { id: 1, shape: Shape::Rectangle, from: Point::ZERO, to: Point::new(200.0, 120.0), angle: 0.0, style, seed: 1 })
+        };
+        let moves = |e: &shapes::Element| e.items(false)[1].path.elements().iter().filter(|p| matches!(p, kurbo::PathEl::MoveTo(_))).count();
+        assert_eq!(moves(&of(false, Dash::Solid, Look::Clean, 100)), 1);
+        assert!(moves(&of(false, Dash::Dashed, Look::Clean, 100)) > 10);
+        assert!(moves(&of(false, Dash::Dotted, Look::Sketch, 100)) > moves(&of(false, Dash::Dashed, Look::Sketch, 100)));
+        assert_eq!(moves(&of(true, Dash::Solid, Look::Sketch, 100)), 16);
+        assert_eq!(of(false, Dash::Solid, Look::Clean, 40).alpha, 0.4);
+        let near = Rect::new(-20.0, -20.0, 220.0, 140.0);
+        for look in [Look::Clean, Look::Rough] {
+            let b = of(true, Dash::Solid, look, 100).bounds();
+            assert!(near.union(b) == near, "{b:?}");
+        }
+        // the sharp corner is cut off
+        assert!(rounded(Rect::new(0.0, 0.0, 200.0, 120.0), 30.0).iter().all(|p| p.distance(Point::ZERO) > 10.0));
     }
 
     #[test]

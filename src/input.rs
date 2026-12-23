@@ -7,7 +7,7 @@ use vello_common::kurbo::{Point, Vec2};
 
 use crate::app::{App, Command};
 use crate::arrange::{self, Order};
-use crate::doc::{Document, Shape};
+use crate::doc::{Document, Prop, Shape};
 use crate::files::Ask;
 use crate::select::{Handle, Selection};
 use crate::tools::{Draft, Tool};
@@ -69,6 +69,23 @@ impl App {
 
     pub(crate) fn flip(&mut self, across: bool) {
         self.edit(|s, d| arrange::flip(s, d, across));
+    }
+
+    /// Choose a style setting: for new shapes and for the selected ones. `drag`: one of a run of
+    /// values from a slider or picker at `now` seconds, which make one undo step.
+    pub(crate) fn set_prop(&mut self, prop: Prop, drag: Option<f64>) {
+        prop.apply(&mut self.style);
+        if self.busy() {
+            return;
+        }
+        let before = self.drawing.elements.clone();
+        if arrange::restyle(&self.selection, &mut self.drawing, prop) {
+            match drag {
+                Some(now) => self.history.record_nudge(before, &self.drawing.elements, now),
+                None => self.history.record(before, &self.drawing.elements),
+            }
+            self.revision += 1;
+        }
     }
 
     pub(crate) fn undo(&mut self) {

@@ -1,4 +1,4 @@
-//! Duplicate, layer order and flip, for the selected elements.
+//! Duplicate, layer order, flip and restyle, for the selected elements.
 //! No `egui` here, so it can be tested on its own.
 
 use std::collections::BTreeSet;
@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use vello_common::kurbo::{Point, Vec2};
 
-use crate::doc::{Document, Element};
+use crate::doc::{Document, Element, Prop};
 use crate::geom;
 use crate::select::Selection;
 
@@ -78,6 +78,28 @@ pub fn reorder(selection: &Selection, drawing: &mut Document, order: Order) -> b
     true
 }
 
+/// Give the selected shapes a setting, where it means something for them.
+pub fn restyle(selection: &Selection, drawing: &mut Document, prop: Prop) -> bool {
+    let ids = chosen(selection, drawing);
+    let restyled = |e: &Element| {
+        let mut new = e.clone();
+        if ids.contains(&e.id) && prop.applies(e.shape) {
+            prop.apply(&mut new.style);
+        }
+        new
+    };
+    if drawing.elements.iter().all(|e| restyled(e) == **e) {
+        return false;
+    }
+    for slot in Arc::make_mut(&mut drawing.elements) {
+        let new = restyled(slot);
+        if new != **slot {
+            *slot = Arc::new(new);
+        }
+    }
+    true
+}
+
 /// Mirror the selection about its middle, left to right or (`across` false) top to bottom.
 pub fn flip(selection: &Selection, drawing: &mut Document, across: bool) -> bool {
     let ids = chosen(selection, drawing);
@@ -140,6 +162,19 @@ mod tests {
         assert_eq!((ids(&d), next), (vec![1, 2, 10], 11));
         assert_eq!(d.elements[2].from, d.elements[0].from + OFFSET);
         assert_eq!(s.elements(&d).map(|e| e.id).collect::<Vec<_>>(), [10]);
+    }
+
+    #[test]
+    fn restyling_touches_only_what_it_fits() {
+        let mut d = drawing(2);
+        let mut s = Selection::default();
+        s.choose([1]);
+        assert!(!restyle(&s, &mut d, Prop::Round(true)) && !restyle(&s, &mut d, Prop::Width(4.0)));
+        assert!(restyle(&s, &mut d, Prop::Opacity(50)));
+        assert_eq!((d.elements[0].style.opacity, d.elements[1].style.opacity), (50, 100));
+        let mut style = Style::default();
+        Prop::Background([1, 2, 3]).apply(&mut style);
+        assert_eq!((style.fill_color, style.fill), ([1, 2, 3], crate::doc::Fill::Hatch));
     }
 
     #[test]

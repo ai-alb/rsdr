@@ -240,13 +240,13 @@ impl Canvas {
             let at = self.elements[i].transform(view);
             // a huge element reaching past the view is cut down and encoded anew for this view
             if let Some(cut) = self.elements[i].clipped(area) {
-                encode(&mut self.frame, at, &cut, dark);
+                encode(&mut self.frame, at, &cut, self.elements[i].alpha, dark);
                 continue;
             }
-            let items = self.elements[i].items(simple);
+            let (items, alpha) = (self.elements[i].items(simple), self.elements[i].alpha);
             let piece = self.pieces[i][usize::from(simple)].get_or_insert_with(|| {
                 let mut scene = vello::Scene::new();
-                encode(&mut scene, Affine::IDENTITY, items, dark);
+                encode(&mut scene, Affine::IDENTITY, items, alpha, dark);
                 scene
             });
             self.frame.append(piece, Some(at));
@@ -321,19 +321,19 @@ fn color(c: Rgb) -> Color {
 }
 
 /// The colour to draw an item with.
-fn paint(item: &Item, dark: bool) -> Color {
+fn paint(item: &Item, alpha: f32, dark: bool) -> Color {
     let role = match item.paint {
         Paint::Fill => Role::Fill,
         Paint::Stroke(_) => Role::Stroke,
     };
-    color(theme::shown(item.color, role, dark))
+    color(theme::shown(item.color, role, dark)).multiply_alpha(alpha)
 }
 
-fn encode(scene: &mut vello::Scene, view: Affine, items: &[Item], dark: bool) {
+fn encode(scene: &mut vello::Scene, view: Affine, items: &[Item], alpha: f32, dark: bool) {
     for item in items {
         match item.paint {
-            Paint::Fill => scene.fill(vello::peniko::Fill::NonZero, view, paint(item, dark), None, &item.path),
-            Paint::Stroke(width) => scene.stroke(&Stroke::new(width), view, paint(item, dark), None, &item.path),
+            Paint::Fill => scene.fill(vello::peniko::Fill::NonZero, view, paint(item, alpha, dark), None, &item.path),
+            Paint::Stroke(width) => scene.stroke(&Stroke::new(width), view, paint(item, alpha, dark), None, &item.path),
         }
     }
 }
@@ -375,7 +375,7 @@ fn build<'a>(scene: &mut vello_gpu::Scene, dark: bool, view: Affine, lines: Opti
     for (element, simple) in elements {
         scene.set_transform(element.transform(view));
         for item in element.items(simple) {
-            scene.set_paint(paint(item, dark));
+            scene.set_paint(paint(item, element.alpha, dark));
             match item.paint {
                 Paint::Fill => scene.fill_path(&item.path),
                 Paint::Stroke(width) => {

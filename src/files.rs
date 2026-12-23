@@ -128,8 +128,7 @@ impl App {
         self.grid = s.grid;
         self.dark = s.dark;
         ctx.set_theme(if s.dark { egui::Theme::Dark } else { egui::Theme::Light });
-        self.style.look = s.look;
-        self.style.fill = s.fill;
+        self.style = s.style;
         self.keep_tool = s.keep_tool;
     }
 
@@ -137,8 +136,7 @@ impl App {
         let settings = Settings {
             grid: self.grid,
             dark: self.dark,
-            look: self.style.look,
-            fill: self.style.fill,
+            style: self.style,
             keep_tool: self.keep_tool,
         };
         State { book: self.book_now(), settings }

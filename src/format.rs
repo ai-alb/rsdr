@@ -6,10 +6,11 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 use vello_common::kurbo::Point;
 
-use crate::doc::{Element, Fill, Look, Shape, Style};
+use crate::doc::{Dash, Element, Fill, Look, Shape, Style};
 
 const APP: &str = "rsdraw";
-const VERSION: u64 = 1;
+/// Version 1 had no corners, dashes or opacity.
+const VERSION: u64 = 2;
 /// Coordinates further out than this are a damaged file.
 const FAR: f64 = 1e9;
 const WIDEST: f64 = 1000.0;
@@ -19,6 +20,7 @@ const MOST: u64 = 1 << 53;
 const SHAPES: [(Shape, &str); 5] =
     [(Shape::Rectangle, "rectangle"), (Shape::Diamond, "diamond"), (Shape::Ellipse, "ellipse"), (Shape::Line, "line"), (Shape::Arrow, "arrow")];
 const FILLS: [(Fill, &str); 3] = [(Fill::None, "none"), (Fill::Hatch, "hatch"), (Fill::Solid, "solid")];
+const DASHES: [(Dash, &str); 3] = [(Dash::Solid, "solid"), (Dash::Dashed, "dashed"), (Dash::Dotted, "dotted")];
 const LOOKS: [(Look, &str); 3] = [(Look::Clean, "clean"), (Look::Sketch, "sketch"), (Look::Rough, "rough")];
 
 fn name_of<T: Copy + PartialEq>(table: &[(T, &'static str)], value: T) -> &'static str {
@@ -53,10 +55,18 @@ pub fn look_named(name: &str) -> Option<Look> {
     named(&LOOKS, name)
 }
 
+pub fn dash_name(v: Dash) -> &'static str {
+    name_of(&DASHES, v)
+}
+
+pub fn dash_named(name: &str) -> Option<Dash> {
+    named(&DASHES, name)
+}
+
 /// Whether the numbers of an element from a file or the database can be drawn.
 pub fn sound(e: &Element) -> bool {
     let near = [e.from.x, e.from.y, e.to.x, e.to.y].iter().all(|v| v.is_finite() && v.abs() <= FAR);
-    near && e.id < MOST && e.seed < MOST && e.angle.is_finite() && e.style.width > 0.0 && e.style.width <= WIDEST
+    near && e.id < MOST && e.seed < MOST && e.angle.is_finite() && e.style.width > 0.0 && e.style.width <= WIDEST && (1..=100).contains(&e.style.opacity)
 }
 
 pub fn write(elements: &[Arc<Element>]) -> String {
@@ -72,6 +82,9 @@ pub fn write(elements: &[Arc<Element>]) -> String {
                 "fill": fill_name(e.style.fill),
                 "width": e.style.width,
                 "look": look_name(e.style.look),
+                "round": e.style.round,
+                "dash": dash_name(e.style.dash),
+                "opacity": e.style.opacity,
                 "seed": e.seed,
             })
         })
@@ -93,6 +106,10 @@ fn element(v: &Value) -> Option<Element> {
         fill: fill_named(text("fill")?)?,
         width: number("width")?,
         look: look_named(text("look")?)?,
+        // missing in an older file; present and wrong is damage
+        round: v.get("round").map_or(Some(false), Value::as_bool)?,
+        dash: v.get("dash").map_or(Some(Dash::Solid), |d| d.as_str().and_then(dash_named))?,
+        opacity: v.get("opacity").map_or(Some(100), |o| o.as_u64().and_then(|o| u8::try_from(o).ok()))?,
     };
     let e = Element {
         id: 0,
@@ -113,7 +130,7 @@ pub fn read(text: &str) -> Result<Vec<Element>, String> {
     if file.get("app").and_then(Value::as_str) != Some(APP) {
         return Err("Not an rsdraw drawing file".into());
     }
-    if file.get("version").and_then(Value::as_u64) != Some(VERSION) {
+    if !file.get("version").and_then(Value::as_u64).is_some_and(|v| (1..=VERSION).contains(&v)) {
         return Err("This file is from another version of rsdraw".into());
     }
     let list = file.get("elements").and_then(Value::as_array).ok_or("The file has no list of shapes")?;
@@ -126,13 +143,16 @@ mod tests {
 
     #[test]
     fn a_file_reads_back_as_written() {
-        let style = Style { fill: Fill::Hatch, look: Look::Rough, ..Style::default() };
+        let style = Style { fill: Fill::Hatch, look: Look::Rough, round: true, dash: Dash::Dotted, opacity: 30, ..Style::default() };
         let e = Element { id: 0, shape: Shape::Diamond, from: Point::new(-3.5, 0.1), to: Point::new(100.0, 40.0), angle: 0.7, style, seed: 9 };
         let text = write(&[Arc::new(e.clone())]);
         assert_eq!(read(&text), Ok(vec![e]));
         assert!(read(&text.replace("diamond", "star")).is_err());
         assert!(read(&text.replace("100.0", "1e300")).is_err());
-        assert!(read(&text.replace("\"version\":1", "\"version\":2")).is_err());
+        assert!(read(&text.replace("\"version\":2", "\"version\":3")).is_err());
+        assert!(read(&text.replace("dotted", "wavy")).is_err());
+        let old = r#"{"app":"rsdraw","version":1,"elements":[{"type":"line","x0":0,"y0":0,"x1":1,"y1":1,"angle":0,"stroke":[0,0,0],"fillColor":[0,0,0],"fill":"none","width":2,"look":"clean","seed":1}]}"#;
+        assert_eq!(read(old).map(|e| (e[0].style.dash, e[0].style.opacity)), Ok((Dash::Solid, 100)));
         assert!(read("{}").is_err() && read("nonsense").is_err());
         assert_eq!(read(&write(&[])), Ok(Vec::new()));
     }
