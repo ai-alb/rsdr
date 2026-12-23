@@ -5,7 +5,7 @@ use eframe::egui;
 
 use crate::app::App;
 use crate::arrange::Order;
-use crate::doc::{Dash, Fill, Head, Look, Prop, Shape, Style};
+use crate::doc::{Dash, Face, Fill, Head, Look, Prop, Shape, Style, TEXT_SIZES};
 use crate::shapes::Rgb;
 use crate::theme::{self, Role};
 use crate::tools::Tool;
@@ -103,10 +103,14 @@ impl App {
             if let Some(arrow) = selected.iter().find(|e| e.shape == Shape::Arrow) {
                 (style.tail, style.head) = (arrow.style.tail, arrow.style.head);
             }
+            if let Some(typed) = selected.iter().find(|e| e.shape == Shape::Text) {
+                (style.face, style.size) = (typed.style.face, typed.style.size);
+            }
             return (style, selected.iter().map(|e| e.shape).collect());
         }
         match self.tool {
             Tool::Draw(shape) => (self.style, vec![shape]),
+            Tool::Text => (self.style, vec![Shape::Text]),
             _ => (self.style, Vec::new()),
         }
     }
@@ -145,12 +149,31 @@ impl App {
             }
         }
         let widths = [(1.0, "Thin", "1 unit wide"), (2.0, "Medium", "2 units wide"), (4.0, "Bold", "4 units wide")];
-        if let Some(v) = choices(ui, "Stroke width", style.width, &widths) {
-            self.set_prop(Prop::Width(v), None);
+        if fits(Prop::Width(1.0)) {
+            if let Some(v) = choices(ui, "Stroke width", style.width, &widths) {
+                self.set_prop(Prop::Width(v), None);
+            }
         }
         let dashes = [(Dash::Solid, "Solid", "Unbroken outline"), (Dash::Dashed, "Dashed", "Dashes"), (Dash::Dotted, "Dotted", "Dots")];
-        if let Some(v) = choices(ui, "Stroke style", style.dash, &dashes) {
-            self.set_prop(Prop::Dash(v), None);
+        if fits(Prop::Dash(Dash::Solid)) {
+            if let Some(v) = choices(ui, "Stroke style", style.dash, &dashes) {
+                self.set_prop(Prop::Dash(v), None);
+            }
+        }
+        if fits(Prop::Face(Face::Hand)) {
+            let faces = [(Face::Hand, "Hand", "Segoe Print"), (Face::Sans, "Sans", "Segoe UI"), (Face::Serif, "Serif", "Georgia"), (Face::Code, "Code", "Consolas")];
+            if let Some(v) = choices(ui, "Font", style.face, &faces) {
+                self.set_prop(Prop::Face(v), None);
+            }
+            let sizes = [(20.0, "S", "20"), (28.0, "M", "28"), (36.0, "L", "36"), (52.0, "XL", "52")];
+            if let Some(v) = choices(ui, "Text size", style.size, &sizes) {
+                self.set_prop(Prop::Size(v), None);
+            }
+            let mut size = style.size;
+            let exact = egui::DragValue::new(&mut size).range(TEXT_SIZES.0..=TEXT_SIZES.1).max_decimals(1);
+            if ui.add(exact).on_hover_text("Any size from 6 to 400: drag, or click and type").changed() {
+                self.set_prop(Prop::Size(size), Some(now));
+            }
         }
         let looks = [(Look::Clean, "Clean", "Straight, exact outline"), (Look::Sketch, "Sketch", "Hand-drawn"), (Look::Rough, "Rough", "Loosely hand-drawn")];
         if fits(Prop::Look(Look::Clean)) {

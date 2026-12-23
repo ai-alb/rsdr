@@ -8,6 +8,7 @@ use crate::bench::{Bench, CANVAS};
 use crate::book::Book;
 use crate::canvas::Canvas;
 use crate::doc::{self, Document, Shape, Style};
+use crate::editor::{self, Typing};
 use crate::eraser::Eraser;
 use crate::files::Files;
 use crate::history::History;
@@ -53,6 +54,8 @@ pub struct App {
     /// Used for new shapes.
     pub(crate) style: Style,
     pub(crate) draft: Option<Draft>,
+    /// The text being typed.
+    pub(crate) typing: Option<Typing>,
     /// The eraser drag under way.
     pub(crate) erasing: Option<Eraser>,
     /// The draft as it is shown; replaced only when the draft changes.
@@ -85,6 +88,7 @@ impl App {
             history: History::default(),
             style: Style::default(),
             draft: None,
+            typing: None,
             erasing: None,
             shown_draft: None,
             next_seed: 1,
@@ -92,6 +96,7 @@ impl App {
             note: String::new(),
             last_frame: Instant::now(),
         };
+        editor::add_fonts(&cc.egui_ctx);
         app.open_at_start(&cc.egui_ctx);
         app
     }
@@ -109,6 +114,7 @@ impl eframe::App for App {
         let running = self.bench.is_some();
         // what the bars show; they are built before the mouse is handled
         let shown = (self.revision, self.selection.len(), self.tool);
+        self.typing_pressed_outside(ui.ctx());
         egui::Panel::top("bar").show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.add_enabled_ui(!running, |ui| {
@@ -122,6 +128,7 @@ impl eframe::App for App {
                         (Tool::Draw(Shape::Arrow), "Arrow", "Drag to draw, Shift for 15 degree steps (A or 5)"),
                         (Tool::Draw(Shape::Line), "Line", "Drag to draw, Shift for 15 degree steps (L or 6)"),
                         (Tool::Draw(Shape::Pen), "Pen", "Drag to draw freehand (P or 7)"),
+                        (Tool::Text, "Text", "Click to type; Esc or Ctrl+Enter ends (T or 8)"),
                         (Tool::Erase, "Eraser", "Drag over shapes to remove them (E or 0)"),
                     ] {
                         if ui.selectable_label(self.tool == tool, name).on_hover_text(tip).clicked() {
@@ -230,8 +237,10 @@ impl eframe::App for App {
             ui.add_enabled_ui(!running, |ui| egui::ScrollArea::vertical().auto_shrink(false).show(ui, |ui| self.style_panel(ui)));
         });
         self.drawings_panel(ui, !running);
+        let mut canvas_rect = egui::Rect::NOTHING;
         egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
             let (rect, resp) = ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
+            canvas_rect = rect;
             let ppp = ui.ctx().pixels_per_point() as f64;
             if !running {
                 let size = Size::new(rect.width().into(), rect.height().into());
@@ -266,7 +275,8 @@ impl eframe::App for App {
                 // the benchmark stays light, so its numbers compare with earlier reports
                 let dark = self.bench.is_none() && self.dark;
                 let draft = self.shown_draft.as_ref();
-                let drawn = self.canvas.draw(rs, size, view, content, &self.drawing, draft, grid, dark, self.bench.is_some(), clear);
+                let shown_drawing = self.shown_drawing();
+                let drawn = self.canvas.draw(rs, size, view, content, &shown_drawing, draft, grid, dark, self.bench.is_some(), clear);
                 if let Some(id) = drawn {
                     let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
                     ui.painter().image(id, rect, uv, egui::Color32::WHITE);
@@ -304,6 +314,9 @@ impl eframe::App for App {
                 }
             }
         });
+        if !running {
+            self.text_box(ui.ctx(), canvas_rect);
+        }
         self.autosave();
         self.file_dialogs(ui.ctx(), frame);
         // an overflow answer is read by drawing one more frame

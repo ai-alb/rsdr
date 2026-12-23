@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use vello_common::kurbo::{Affine, ParamCurve as _, Point, Rect, Vec2};
 
-use crate::doc::{Document, Element, Shape};
+use crate::doc::{Document, Element, Shape, TEXT_SIZES};
 use crate::geom;
 use crate::history::Snapshot;
 
@@ -423,8 +423,13 @@ impl Scale {
 
 /// One element on its own, scaled along its own sides.
 fn resized(e: &Element, scale: Scale) -> Element {
-    let mut new = e.clone();
-    new.map_points(|p| scale.point(p));
+    let mut new = if e.shape == Shape::Text {
+        text_scaled(e, scale)
+    } else {
+        let mut new = e.clone();
+        new.map_points(|p| scale.point(p));
+        new
+    };
     if e.angle != 0.0 {
         // the element turns about its own centre, which has moved: shift it so that the
         // anchored corner stays where it was on screen
@@ -434,8 +439,23 @@ fn resized(e: &Element, scale: Scale) -> Element {
     new
 }
 
+/// Text keeps its proportions and is never mirrored: its letters grow by the mean of the two
+/// factors, about the same anchor.
+fn text_scaled(e: &Element, scale: Scale) -> Element {
+    let mut new = e.clone();
+    let factor = (scale.x.abs() + scale.y.abs()) / 2.0;
+    new.style.size = (e.style.size * factor).clamp(TEXT_SIZES.0, TEXT_SIZES.1);
+    let factor = new.style.size / e.style.size;
+    new.map_points(|p| scale.anchor + (p - scale.anchor) * factor);
+    new.fit();
+    new
+}
+
 /// One element of a group, scaled along the sides of the screen.
 fn scaled(e: &Element, scale: Scale) -> Element {
+    if e.shape == Shape::Text && e.angle == 0.0 {
+        return text_scaled(e, scale);
+    }
     let mut new = e.clone();
     if e.angle == 0.0 {
         new.map_points(|p| scale.point(p));

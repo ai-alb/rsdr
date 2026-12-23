@@ -221,4 +221,12 @@ mod tests {
         assert!(read("{}").is_err() && read("nonsense").is_err());
         assert_eq!(read(&write(&[])), Ok(Vec::new()));
     }
+
+    #[test]
+    fn text_comes_back_with_its_font_and_size() {
+        let style = Style { face: Face::Code, size: 52.0, ..Style::default() };
+        let mut e = Element { id: 0, shape: Shape::Text, from: Point::new(5.0, 6.0), to: Point::new(5.0, 6.0), mid: Vec::new(), angle: 0.0, style, seed: 3, text: "one\ntwo \"three\"".into() };
+        e.fit();
+        assert_eq!(read(&write(&[Arc::new(e.clone())])).unwrap(), [e]);
+    }
 }

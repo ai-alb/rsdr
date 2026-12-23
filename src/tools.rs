@@ -19,6 +19,8 @@ pub enum Tool {
     Select,
     /// Drag to remove shapes.
     Erase,
+    /// Click to type.
+    Text,
     Draw(Shape),
 }
 

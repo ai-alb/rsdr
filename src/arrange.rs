@@ -84,6 +84,8 @@ pub fn restyle(selection: &Selection, drawing: &mut Document, prop: Prop) -> boo
         let mut new = e.clone();
         if ids.contains(&e.id) && prop.applies(e.shape) {
             prop.apply(&mut new.style);
+            // another font or size gives text another box
+            new.fit();
         }
         new
     };

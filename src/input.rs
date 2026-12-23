@@ -20,6 +20,7 @@ impl App {
     }
 
     pub(crate) fn set_tool(&mut self, tool: Tool) {
+        self.finish_typing();
         self.finish_gesture();
         if tool != Tool::Select {
             self.selection.clear();
@@ -115,7 +116,9 @@ impl App {
 
     /// Esc: drop what is being drawn or dragged, else go to Select, else select nothing.
     fn escape(&mut self) {
-        if self.draft.take().is_some() {
+        if self.typing.is_some() {
+            self.finish_typing();
+        } else if self.draft.take().is_some() {
         } else if let Some(eraser) = self.erasing.take() {
             if eraser.cancel(&mut self.drawing) {
                 self.revision += 1;
@@ -231,10 +234,20 @@ impl App {
             }
         }
 
+        // on release, so a press that closed the text box does not open another at once
+        if self.tool == Tool::Text && !space && resp.clicked() {
+            if let Some(p) = at {
+                self.type_at(to_drawing(p), true);
+            }
+        }
+
         if self.tool == Tool::Select && !space && resp.double_clicked_by(egui::PointerButton::Primary) {
             if let Some(p) = at {
                 let (at, zoom) = (to_drawing(p), view.zoom);
-                self.edit(|s, d| s.remove_node(d, at, zoom));
+                // on text or on nothing: type. On a line: remove the point there
+                if !self.type_at(at, false) {
+                    self.edit(|s, d| s.remove_node(d, at, zoom));
+                }
             }
         }
 
@@ -250,6 +263,7 @@ impl App {
             let cursor = match self.tool {
                 _ if hand => egui::CursorIcon::Grab,
                 Tool::Draw(_) | Tool::Erase => egui::CursorIcon::Crosshair,
+                Tool::Text => egui::CursorIcon::Text,
                 _ => at.map_or(egui::CursorIcon::Default, |p| self.select_cursor(to_drawing(p))),
             };
             ui.ctx().set_cursor_icon(cursor);
@@ -357,6 +371,7 @@ impl App {
                     (egui::Key::A, Some(egui::Key::Num5), Tool::Draw(Shape::Arrow)),
                     (egui::Key::L, Some(egui::Key::Num6), Tool::Draw(Shape::Line)),
                     (egui::Key::P, Some(egui::Key::Num7), Tool::Draw(Shape::Pen)),
+                    (egui::Key::T, Some(egui::Key::Num8), Tool::Text),
                     (egui::Key::E, Some(egui::Key::Num0), Tool::Erase),
                 ] {
                     if i.key_pressed(key) || number.is_some_and(|n| i.key_pressed(n)) {

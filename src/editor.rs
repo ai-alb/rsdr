@@ -1,0 +1,219 @@
+//! Typing text on the canvas: an `egui` text box lies where the text is. The drawing follows
+//! every keystroke, so autosave and closing the app lose nothing; one visit is one undo step.
+
+use std::sync::Arc;
+
+use eframe::egui;
+use vello_common::kurbo::{Point, Vec2};
+
+use crate::app::App;
+use crate::doc::{Document, Element, Face, Shape};
+use crate::format::MOST_TEXT;
+use crate::geom;
+use crate::history::Snapshot;
+use crate::theme::{self, Role};
+use crate::tools::Tool;
+
+/// The box types at the size the text has on screen, between these: tiny letters could not be
+/// read, and huge ones do not fit into the interface's picture of its letters.
+const SIZES: (f32, f32) = (8.0, 200.0);
+
+/// The text being typed.
+pub(crate) struct Typing {
+    id: u64,
+    /// The drawing before, for undo.
+    before: Snapshot,
+    /// Drawn in its place, so the letters do not show twice.
+    blank: Arc<Element>,
+    /// Where the box was last drawn, on screen.
+    area: egui::Rect,
+    started: bool,
+}
+
+const FACES: [(Face, &str); 4] = [(Face::Hand, "text-hand"), (Face::Sans, "text-sans"), (Face::Serif, "text-serif"), (Face::Code, "text-code")];
+
+fn family(face: Face) -> egui::FontFamily {
+    let name = FACES.iter().find(|(f, _)| *f == face).map_or("text-hand", |(_, name)| name);
+    egui::FontFamily::Name(name.into())
+}
+
+/// Give the interface the same fonts the drawing uses, for the text box.
+pub(crate) fn add_fonts(ctx: &egui::Context) {
+    let mut fonts = egui::FontDefinitions::default();
+    let usual = fonts.families.get(&egui::FontFamily::Proportional).cloned().unwrap_or_default();
+    for (face, name) in FACES {
+        let mut list = usual.clone();
+        if let Some(found) = crate::text::font_of(face) {
+            let mut data = egui::FontData::from_owned(found.data.as_ref().to_vec());
+            data.index = found.index;
+            fonts.font_data.insert(name.to_owned(), Arc::new(data));
+            list.insert(0, name.to_owned());
+        }
+        fonts.families.insert(family(face), list);
+    }
+    ctx.set_fonts(fonts);
+}
+
+impl App {
+    /// Start typing into the text element `id`.
+    fn start_typing(&mut self, id: u64, before: Snapshot) {
+        let Some(element) = self.drawing.elements.iter().find(|e| e.id == id) else { return };
+        let mut blank = (**element).clone();
+        blank.text = String::new();
+        self.typing = Some(Typing { id, before, blank: Arc::new(blank), area: egui::Rect::NOTHING, started: false });
+        self.selection.clear();
+        self.revision += 1;
+    }
+
+    /// A click with the text tool, or a double click with Select: edit the text under `at`, or
+    /// start a new one there. `false`: something other than text is there.
+    pub(crate) fn type_at(&mut self, at: Point, over_shapes: bool) -> bool {
+        if self.busy() || self.typing.is_some() {
+            return false;
+        }
+        let hit = geom::pick(&self.drawing.elements, at, 8.0 / self.view.zoom);
+        let under = hit.and_then(|id| self.drawing.elements.iter().find(|e| e.id == id));
+        let before = self.drawing.elements.clone();
+        match under {
+            Some(e) if e.shape == Shape::Text => {
+                let id = e.id;
+                self.start_typing(id, before);
+            }
+            Some(_) if !over_shapes => return false,
+            _ => {
+                let id = self.next_seed;
+                self.next_seed += 1;
+                // the pointer is in the middle of the first line
+                let from = at - Vec2::new(0.0, self.style.size * 0.625);
+                let mut element = Element { id, shape: Shape::Text, from, to: from, mid: Vec::new(), angle: 0.0, style: self.style, seed: id, text: String::new() };
+                element.fit();
+                self.drawing.add(element);
+                self.start_typing(id, before);
+            }
+        }
+        true
+    }
+
+    /// Close the text box. An empty text is removed.
+    pub(crate) fn finish_typing(&mut self) {
+        let Some(typing) = self.typing.take() else { return };
+        let Some(i) = self.drawing.elements.iter().position(|e| e.id == typing.id) else { return };
+        let typed = self.drawing.elements[i].text.trim_end().to_string();
+        let elements = Arc::make_mut(&mut self.drawing.elements);
+        if typed.is_empty() {
+            elements.remove(i);
+        } else {
+            if typed != elements[i].text {
+                let mut element = (*elements[i]).clone();
+                element.text = typed;
+                element.fit();
+                elements[i] = Arc::new(element);
+            }
+            self.selection.only(typing.id);
+        }
+        if self.tool == Tool::Text && !self.keep_tool {
+            self.tool = Tool::Select;
+        }
+        if *typing.before != *self.drawing.elements {
+            self.history.record(typing.before, &self.drawing.elements);
+        }
+        self.revision += 1;
+    }
+
+    /// Before anything else sees this frame: a press outside the text box closes it, so the
+    /// button or shape pressed works on a finished drawing.
+    pub(crate) fn typing_pressed_outside(&mut self, ctx: &egui::Context) {
+        let Some(typing) = &self.typing else { return };
+        let outside = ctx.input(|i| i.pointer.primary_pressed() && i.pointer.interact_pos().is_some_and(|p| !typing.area.contains(p)));
+        if outside {
+            self.finish_typing();
+        }
+    }
+
+    /// The drawing as the canvas shows it: without the letters now in the text box.
+    pub(crate) fn shown_drawing(&self) -> Document {
+        let mut shown = self.drawing.clone();
+        if let Some(typing) = &self.typing {
+            if let Some(i) = shown.elements.iter().position(|e| e.id == typing.id) {
+                Arc::make_mut(&mut shown.elements)[i] = typing.blank.clone();
+            }
+        }
+        shown
+    }
+
+    /// The text box, over the canvas whose top left corner is at `origin`.
+    pub(crate) fn text_box(&mut self, ctx: &egui::Context, canvas: egui::Rect) {
+        let Some(typing) = &self.typing else { return };
+        let (id, started) = (typing.id, typing.started);
+        let Some(element) = self.drawing.elements.iter().find(|e| e.id == id) else {
+            self.typing = None;
+            return;
+        };
+        let element = (**element).clone();
+        let zoom = self.view.zoom;
+        let rect = element.rect();
+        let at = self.view.affine() * rect.origin();
+        let size = ((element.style.size * zoom) as f32).clamp(SIZES.0, SIZES.1);
+        let [r, g, b] = theme::shown(element.style.stroke, Role::Stroke, self.dark);
+        let color = egui::Color32::from_rgb(r, g, b);
+        let width = (rect.width() * zoom) as f32 + size;
+        let format = egui::text::TextFormat {
+            font_id: egui::FontId::new(size, family(element.style.face)),
+            color,
+            line_height: Some(size * 1.25),
+            ..Default::default()
+        };
+
+        // Ctrl+Enter ends; Enter alone is a new line
+        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter)) {
+            self.finish_typing();
+            return;
+        }
+        let mut text = element.text.clone();
+        let box_id = egui::Id::new(("typing", id));
+        let shown = egui::Area::new(box_id)
+            .order(egui::Order::Middle)
+            .fixed_pos(canvas.min + egui::vec2(at.x as f32, at.y as f32))
+            .constrain(false)
+            .show(ctx, |ui| {
+                ui.set_clip_rect(canvas);
+                let mut layouter = |ui: &egui::Ui, buffer: &dyn egui::TextBuffer, _wrap: f32| {
+                    let mut job = egui::text::LayoutJob::single_section(buffer.as_str().to_owned(), format.clone());
+                    job.wrap.max_width = f32::INFINITY;
+                    ui.painter().layout_job(job)
+                };
+                let edit = egui::TextEdit::multiline(&mut text)
+                    .id(box_id.with("edit"))
+                    .frame(egui::Frame::NONE)
+                    .margin(egui::Margin::ZERO)
+                    .desired_rows(1)
+                    .desired_width(width)
+                    .char_limit(MOST_TEXT / 4)
+                    .layouter(&mut layouter);
+                edit.show(ui).response.response
+            });
+        let response = shown.inner;
+        if !started {
+            response.request_focus();
+        }
+        if let Some(typing) = &mut self.typing {
+            typing.area = shown.response.rect;
+            typing.started = true;
+        }
+        if text != element.text {
+            let mut new = element;
+            new.text = text;
+            new.fit();
+            if let Some(slot) = Arc::make_mut(&mut self.drawing.elements).iter_mut().find(|e| e.id == id) {
+                *slot = Arc::new(new);
+            }
+            self.revision += 1;
+            ctx.request_repaint();
+        }
+        // Esc takes the focus away
+        if started && response.lost_focus() {
+            self.finish_typing();
+            ctx.request_repaint();
+        }
+    }
+}
