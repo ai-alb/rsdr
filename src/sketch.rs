@@ -14,6 +14,9 @@ const CORNER_STEPS: usize = 6;
 const HEAD_ANGLE: f64 = 0.45;
 /// The same for a triangle.
 const TRIANGLE_ANGLE: f64 = 0.4;
+/// An element with this many path segments is cut to the view before drawing. Set high, because
+/// a cut element is encoded anew for every frame.
+const BIG: usize = 100_000;
 
 pub fn element(e: &Element) -> shapes::Element {
     let style = e.style;
@@ -96,7 +99,8 @@ pub fn element(e: &Element) -> shapes::Element {
     }
     let margin = style.width + 2.0;
     let bounds = items.iter().map(|i| i.path.bounding_box()).reduce(|a, b| a.union(b)).unwrap_or_else(|| e.rect());
-    let mut made = shapes::Element::new(bounds.inflate(margin, margin), items, Vec::new(), false);
+    let big = items.iter().map(|i| i.path.elements().len()).sum::<usize>() >= BIG;
+    let mut made = shapes::Element::new(bounds.inflate(margin, margin), items, Vec::new(), big);
     made.alpha = f32::from(style.opacity.min(100)) / 100.0;
     made
 }
