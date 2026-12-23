@@ -1,6 +1,7 @@
 //! Compute `vello` (buffers grow as needed; `vello_gpu` when they cannot) draws into a texture
 //! that egui shows.
 
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -8,8 +9,10 @@ use eframe::{egui, egui_wgpu::RenderState, wgpu};
 use vello_common::kurbo::{Affine, BezPath, Rect, Stroke};
 use vello::OverflowState;
 use vello_common::peniko::Color;
+use vello::peniko::{Blob, ImageAlphaType, ImageBrush, ImageData, ImageFormat};
 
 use crate::doc::{self, Document};
+use crate::picture::{self, Copies, Pixels};
 use crate::sketch;
 use crate::theme::{self, Role};
 use crate::view::grid_lines;
@@ -23,6 +26,17 @@ struct Target {
     view: wgpu::TextureView,
     id: egui::TextureId,
     size: (u16, u16),
+}
+
+/// The box drawn where a picture is not ready, or cannot be drawn by the fallback renderer.
+const WAITING: Rgb = [128, 128, 128];
+
+fn unit() -> Rect {
+    Rect::new(0.0, 0.0, 1.0, 1.0)
+}
+
+fn image_data(p: Pixels) -> ImageData {
+    ImageData { data: Blob::from(p.rgba), format: ImageFormat::Rgba8, alpha_type: ImageAlphaType::Alpha, width: p.width, height: p.height }
 }
 
 /// The last drawn frame, for the menu.
@@ -57,6 +71,10 @@ pub struct Canvas {
     stuck: Option<(Affine, usize)>,
     /// The last frame was drawn with `vello_gpu` for that reason.
     pub fallback: bool,
+    /// Decoded pictures.
+    pub pictures: Copies<ImageData>,
+    /// The longest side pictures are decoded to, from how many the drawing has.
+    side: u32,
 }
 
 impl Canvas {
@@ -97,6 +115,7 @@ impl Canvas {
                 }
             }
         }
+        redraw |= self.pictures.poll(image_data);
         if !redraw && self.last == Some((view, revision, grid.is_some())) {
             return Some(id);
         }
@@ -133,6 +152,9 @@ impl Canvas {
         self.sources.truncate(n);
         self.elements.truncate(n);
         self.pieces.truncate(n);
+        let shown: HashSet<u64> = self.elements.iter().filter_map(|e| e.picture.as_ref()).map(|(p, _)| p.id).collect();
+        self.pictures.keep_only(&shown);
+        self.side = picture::side_for(shown.len());
     }
 
     /// Whether an overflow answer is still on its way, so another frame is needed to read it.
@@ -200,6 +222,17 @@ impl Canvas {
         }
         for &i in &shown {
             let at = self.elements[i].transform(view);
+            if let Some((picture, frame)) = &self.elements[i].picture {
+                match self.pictures.get(picture, self.side) {
+                    Some(image) => {
+                        let pixels = Affine::scale_non_uniform(1.0 / f64::from(image.width), 1.0 / f64::from(image.height));
+                        let brush = ImageBrush::new(image).multiply_alpha(self.elements[i].alpha);
+                        self.frame.draw_image(brush.as_ref(), at * *frame * pixels);
+                    }
+                    None => self.frame.fill(vello::peniko::Fill::NonZero, at * *frame, color(WAITING), None, &unit()),
+                }
+                continue;
+            }
             // a huge element reaching past the view is cut down and encoded anew for this view
             if let Some(cut) = self.elements[i].clipped(area) {
                 encode(&mut self.frame, at, &cut, self.elements[i].alpha, dark);
@@ -295,6 +328,11 @@ fn build<'a>(scene: &mut vello_gpu::Scene, dark: bool, view: Affine, lines: Opti
     }
     for element in elements {
         scene.set_transform(element.transform(view));
+        if let Some((_, frame)) = &element.picture {
+            scene.set_transform(element.transform(view) * *frame);
+            scene.set_paint(color(WAITING));
+            scene.fill_rect(&unit());
+        }
         for item in element.items() {
             scene.set_paint(paint(item, element.alpha, dark));
             match item.paint {

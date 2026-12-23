@@ -1,7 +1,7 @@
 //! The database the drawings live in. One window holds it at a time.
 //! No `egui` here, so it can be tested on its own.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -13,12 +13,13 @@ use crate::book::{Book, Sheet};
 use crate::doc::{Bind, Element, LineShape, Style, TEXT_SIZES};
 use crate::format;
 use crate::history::Snapshot;
+use crate::picture::Picture;
 
 pub const FILE: &str = "rsdraw.db";
 /// Layout of the tables; a database with a higher number is left alone. 1 had no corners, dashes
 /// or opacity; 2 no arrowhead kinds;
-/// 3 no text; 4 no attached ends.
-const LAYOUT: i64 = 8;
+/// 3 no text; 4 no attached ends; 8 no pictures.
+const LAYOUT: i64 = 9;
 
 /// What is remembered besides the drawings.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -46,6 +47,8 @@ pub struct Store {
     db: Connection,
     /// The elements of each drawing as they are on disk, so only changed elements are written.
     written: HashMap<u64, Snapshot>,
+    /// The pictures on disk. Their bytes are written once.
+    stored: HashSet<u64>,
 }
 
 fn said(e: rusqlite::Error) -> String {
@@ -170,7 +173,9 @@ impl Store {
                 tail TEXT NOT NULL DEFAULT 'none', head TEXT NOT NULL DEFAULT 'arrow',
                 mid TEXT NOT NULL DEFAULT '', curved INTEGER NOT NULL DEFAULT 0,
                 text TEXT NOT NULL DEFAULT '', face TEXT NOT NULL DEFAULT 'hand', size REAL NOT NULL DEFAULT 36,
-                bind TEXT NOT NULL DEFAULT '', pins TEXT NOT NULL DEFAULT '', PRIMARY KEY (drawing, place));
+                bind TEXT NOT NULL DEFAULT '', pins TEXT NOT NULL DEFAULT '', picture INTEGER NOT NULL DEFAULT 0,
+                PRIMARY KEY (drawing, place));
+             CREATE TABLE IF NOT EXISTS picture (id INTEGER PRIMARY KEY, bytes BLOB NOT NULL);
              CREATE TABLE IF NOT EXISTS setting (key TEXT PRIMARY KEY, value TEXT NOT NULL);
              ",
         )
@@ -206,15 +211,31 @@ impl Store {
         if (1..=7).contains(&layout) {
             db.execute_batch("ALTER TABLE element ADD COLUMN pins TEXT NOT NULL DEFAULT '';").map_err(said)?;
         }
-        db.execute_batch("PRAGMA user_version = 8; COMMIT").map_err(said)?;
-        let mut store = Self { db, written: HashMap::new() };
-        let sheets = store.sheets()?;
+        if (1..=8).contains(&layout) {
+            db.execute_batch("ALTER TABLE element ADD COLUMN picture INTEGER NOT NULL DEFAULT 0;").map_err(said)?;
+        }
+        db.execute_batch("PRAGMA user_version = 9; COMMIT").map_err(said)?;
+        let mut store = Self { db, written: HashMap::new(), stored: HashSet::new() };
+        let pictures = store.pictures()?;
+        store.stored = pictures.keys().copied().collect();
+        let sheets = store.sheets(&pictures)?;
         store.written = sheets.iter().map(|s| (s.id, s.elements.clone())).collect();
         let (settings, current) = store.settings().map_err(said)?;
         Ok((store, Book::new(sheets, current), settings))
     }
 
-    fn sheets(&self) -> Result<Vec<Sheet>, String> {
+    fn pictures(&self) -> Result<HashMap<u64, Arc<Picture>>, String> {
+        let mut query = self.db.prepare("SELECT id, bytes FROM picture").map_err(said)?;
+        let rows = query.query_map([], |r| Ok((r.get::<_, i64>(0)? as u64, r.get::<_, Vec<u8>>(1)?))).map_err(said)?;
+        rows.map(|row| {
+            let (id, bytes) = row.map_err(said)?;
+            let picture = Picture::new(bytes).map_err(|e| format!("A saved picture is damaged: {e}"))?;
+            Ok((id, Arc::new(picture)))
+        })
+        .collect()
+    }
+
+    fn sheets(&self, pictures: &HashMap<u64, Arc<Picture>>) -> Result<Vec<Sheet>, String> {
         let mut query = self.db.prepare("SELECT id, name, open, zoom, x, y FROM drawing ORDER BY place").map_err(said)?;
         let rows = query
             .query_map([], |r| {
@@ -227,16 +248,16 @@ impl Store {
             .map_err(said)?;
         let mut sheets = rows.collect::<rusqlite::Result<Vec<_>>>().map_err(said)?;
         for sheet in &mut sheets {
-            sheet.elements = Arc::new(self.elements(sheet.id)?.into_iter().map(Arc::new).collect());
+            sheet.elements = Arc::new(self.elements(sheet.id, pictures)?.into_iter().map(Arc::new).collect());
         }
         Ok(sheets)
     }
 
     /// A row that cannot be read is an error: saving over it would lose it.
-    fn elements(&self, drawing: u64) -> Result<Vec<Element>, String> {
+    fn elements(&self, drawing: u64, pictures: &HashMap<u64, Arc<Picture>>) -> Result<Vec<Element>, String> {
         let mut query = self
             .db
-            .prepare("SELECT id, shape, x0, y0, x1, y1, angle, stroke, fill_color, fill, width, look, seed, round, dash, opacity, tail, head, mid, curved, text, face, size, bind, pins FROM element WHERE drawing = ?1 ORDER BY place")
+            .prepare("SELECT id, shape, x0, y0, x1, y1, angle, stroke, fill_color, fill, width, look, seed, round, dash, opacity, tail, head, mid, curved, text, face, size, bind, pins, picture FROM element WHERE drawing = ?1 ORDER BY place")
             .map_err(said)?;
         let rows = query
             .query_map([drawing as i64], |r| {
@@ -256,9 +277,10 @@ impl Store {
                 let (text, face, size): (String, String, f64) = (r.get(20)?, r.get(21)?, r.get(22)?);
                 let bind: String = r.get(23)?;
                 let held: String = r.get(24)?;
+                let picture = pictures.get(&(r.get::<_, i64>(25)? as u64)).cloned();
                 Ok(names.zip(heads).zip(bends(&mid)).zip(format::face_named(&face)).zip(binds(&bind)).zip(pins(&held)).map(|(((((((shape, fill), (look, dash)), (tail, head)), mid), face), bind), pins)| {
                     let style = Style { stroke, fill_color, fill, width, look, round, dash, opacity, tail, head, line: line_numbered(line), face, size };
-                    Element { id: id as u64, shape, from, to, mid, angle, style, seed: seed as u64, text, bind, pins }
+                    Element { id: id as u64, shape, from, to, mid, angle, style, seed: seed as u64, text, bind, pins, picture }
                 }))
             })
             .map_err(said)?;
@@ -302,18 +324,25 @@ impl Store {
     pub fn save(&mut self, book: &Book, s: &Settings) -> Result<(), String> {
         self.write(book, s).map_err(said)?;
         self.written = book.sheets.iter().map(|s| (s.id, s.elements.clone())).collect();
+        self.stored = pictures_of(book);
         Ok(())
     }
 
     fn write(&mut self, book: &Book, s: &Settings) -> rusqlite::Result<()> {
+        let needed = pictures_of(book);
+        let mut added = HashSet::new();
         let change = self.db.transaction()?;
+        for id in self.stored.difference(&needed) {
+            change.execute("DELETE FROM picture WHERE id = ?1", [*id as i64])?;
+        }
         for id in self.written.keys().filter(|id| book.sheet(**id).is_none()) {
             change.execute("DELETE FROM element WHERE drawing = ?1", [*id as i64])?;
         }
         change.execute("DELETE FROM drawing", [])?;
         {
             let mut add_sheet = change.prepare("INSERT INTO drawing VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")?;
-            let mut add = change.prepare("INSERT OR REPLACE INTO element VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27)")?;
+            let mut add = change.prepare("INSERT OR REPLACE INTO element VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28)")?;
+            let mut keep = change.prepare("INSERT OR REPLACE INTO picture VALUES (?1, ?2)")?;
             for (order, sheet) in book.sheets.iter().enumerate() {
                 let drawing = sheet.id as i64;
                 add_sheet.execute(params![order as i64, drawing, &*sheet.name, sheet.open, sheet.zoom, sheet.x, sheet.y])?;
@@ -327,6 +356,9 @@ impl Store {
                 for (place, e) in sheet.elements.iter().enumerate() {
                     if old.and_then(|old| old.get(place)).is_some_and(|old| Arc::ptr_eq(old, e)) {
                         continue;
+                    }
+                    if let Some(p) = e.picture.as_ref().filter(|p| !self.stored.contains(&p.id) && added.insert(p.id)) {
+                        keep.execute(params![p.id as i64, &p.bytes])?;
                     }
                     add.execute(params![
                         drawing,
@@ -356,6 +388,7 @@ impl Store {
                         e.style.size,
                         bind_text(&e.bind),
                         bends_text(e.pins.as_flattened()),
+                        e.picture.as_ref().map_or(0, |p| p.id as i64),
                     ])?;
                 }
             }
@@ -388,6 +421,11 @@ impl Store {
         }
         change.commit()
     }
+}
+
+/// The pictures the drawings use.
+fn pictures_of(book: &Book) -> HashSet<u64> {
+    book.sheets.iter().flat_map(|s| s.elements.iter()).filter_map(|e| e.picture.as_ref()).map(|p| p.id).collect()
 }
 
 #[cfg(test)]

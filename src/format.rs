@@ -1,18 +1,20 @@
 //! The `.rsdraw` file (JSON) for import and export, and the names elements are stored under.
 //! No `egui` here, so it can be tested on its own.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use serde_json::{json, Value};
 use vello_common::kurbo::Point;
 
 use crate::doc::{Bind, Dash, Element, Face, Fill, Head, LineShape, Look, Shape, Style, MOST_BENDS, MOST_PINS, TEXT_SIZES};
+use crate::picture::Picture;
 
 const APP: &str = "rsdraw";
 /// Version 1 had no corners, dashes or opacity; version 2 no arrowhead kinds;
 /// version 3 no text; version 4 no ids or attached ends;
-/// version 6 no elbow arrows; version 7 no pinned pieces.
-const VERSION: u64 = 8;
+/// version 6 no elbow arrows; version 7 no pinned pieces; version 8 no pictures.
+const VERSION: u64 = 9;
 /// The longest text of one element, in bytes.
 pub const MOST_TEXT: usize = 100_000;
 /// Coordinates further out than this are a damaged file.
@@ -21,8 +23,8 @@ const WIDEST: f64 = 1000.0;
 /// Ids and seeds count up from the largest one read, so none may be near the end of the range.
 const MOST: u64 = 1 << 53;
 
-const SHAPES: [(Shape, &str); 7] =
-    [(Shape::Rectangle, "rectangle"), (Shape::Diamond, "diamond"), (Shape::Ellipse, "ellipse"), (Shape::Line, "line"), (Shape::Arrow, "arrow"), (Shape::Pen, "pen"), (Shape::Text, "text")];
+const SHAPES: [(Shape, &str); 8] =
+    [(Shape::Rectangle, "rectangle"), (Shape::Diamond, "diamond"), (Shape::Ellipse, "ellipse"), (Shape::Line, "line"), (Shape::Arrow, "arrow"), (Shape::Pen, "pen"), (Shape::Text, "text"), (Shape::Image, "image")];
 const FACES: [(Face, &str); 4] = [(Face::Hand, "hand"), (Face::Sans, "normal"), (Face::Serif, "serif"), (Face::Code, "code")];
 const FILLS: [(Fill, &str); 3] = [(Fill::None, "none"), (Fill::Hatch, "hatch"), (Fill::Solid, "solid")];
 const DASHES: [(Dash, &str); 3] = [(Dash::Solid, "solid"), (Dash::Dashed, "dashed"), (Dash::Dotted, "dotted")];
@@ -111,7 +113,8 @@ pub fn sound(e: &Element) -> bool {
     let bends = e.mid.len() <= MOST_BENDS && e.mid.iter().all(|p| [p.x, p.y].iter().all(|v| v.is_finite() && v.abs() <= FAR));
     let pins = e.pins.len() <= MOST_PINS && e.pins.iter().flatten().all(|p| [p.x, p.y].iter().all(|v| v.is_finite() && v.abs() <= FAR));
     let text = e.text.len() <= MOST_TEXT && (TEXT_SIZES.0..=TEXT_SIZES.1).contains(&e.style.size);
-    near && bends && pins && text && e.bind.iter().flatten().all(bind_sound) && e.id < MOST && e.seed < MOST && e.angle.is_finite() && e.style.width > 0.0 && e.style.width <= WIDEST && (1..=100).contains(&e.style.opacity)
+    let framed = e.picture.is_some() == (e.shape == Shape::Image);
+    framed && near && bends && pins && text && e.bind.iter().flatten().all(bind_sound) && e.id < MOST && e.seed < MOST && e.angle.is_finite() && e.style.width > 0.0 && e.style.width <= WIDEST && (1..=100).contains(&e.style.opacity)
 }
 
 pub fn write(elements: &[Arc<Element>]) -> String {
@@ -142,13 +145,59 @@ pub fn write(elements: &[Arc<Element>]) -> String {
                 "text": e.text,
                 "face": face_name(e.style.face),
                 "size": e.style.size,
+                "picture": e.picture.as_ref().map(|p| p.id),
             })
         })
         .collect();
-    json!({ "app": APP, "version": VERSION, "elements": list }).to_string()
+    let mut pictures = serde_json::Map::new();
+    for p in elements.iter().filter_map(|e| e.picture.as_ref()) {
+        pictures.entry(p.id.to_string()).or_insert_with(|| Value::String(base64(&p.bytes)));
+    }
+    json!({ "app": APP, "version": VERSION, "elements": list, "pictures": pictures }).to_string()
 }
 
-fn element(v: &Value) -> Option<Element> {
+const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+fn base64(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let n = (0..3).fold(0u32, |n, i| n << 8 | u32::from(chunk.get(i).copied().unwrap_or(0)));
+        for i in 0..4 {
+            // a chunk of one byte fills two digits, of two bytes three
+            out.push(if i <= chunk.len() { char::from(DIGITS[(n >> (18 - 6 * i) & 63) as usize]) } else { '=' });
+        }
+    }
+    out
+}
+
+/// `None`: not base64.
+fn unbase64(text: &str) -> Option<Vec<u8>> {
+    let digits = text.trim_end_matches('=').as_bytes();
+    if text.len() % 4 != 0 || text.len() - digits.len() > 2 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(digits.len() / 4 * 3 + 2);
+    let (mut held, mut bits) = (0u32, 0);
+    for &c in digits {
+        let value = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return None,
+        };
+        held = (held << 6 | u32::from(value)) & 0xFFFF;
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((held >> bits) as u8);
+        }
+    }
+    Some(out)
+}
+
+fn element(v: &Value, pictures: &HashMap<u64, Arc<Picture>>) -> Option<Element> {
     let number = |key: &str| v.get(key)?.as_f64();
     let text = |key: &str| v.get(key)?.as_str();
     let color = |key: &str| {
@@ -216,6 +265,10 @@ fn element(v: &Value) -> Option<Element> {
         style,
         seed: v.get("seed")?.as_u64()?,
         text: typed,
+        picture: match v.get("picture") {
+            None | Some(Value::Null) => None,
+            Some(id) => Some(pictures.get(&id.as_u64()?)?.clone()),
+        },
     };
     if !sound(&e) {
         return None;
@@ -236,7 +289,13 @@ pub fn read(text: &str) -> Result<Vec<Element>, String> {
         return Err("This file is from another version of rsdraw".into());
     }
     let list = file.get("elements").and_then(Value::as_array).ok_or("The file has no list of shapes")?;
-    list.iter().enumerate().map(|(i, v)| element(v).ok_or_else(|| format!("Shape {} in the file is damaged", i + 1))).collect()
+    let mut pictures = HashMap::new();
+    for (id, data) in file.get("pictures").and_then(Value::as_object).into_iter().flatten() {
+        let picture = data.as_str().and_then(unbase64).ok_or("a picture is not readable".to_string()).and_then(Picture::new);
+        let id: u64 = id.parse().map_err(|_| "A picture in the file has no number")?;
+        pictures.insert(id, Arc::new(picture.map_err(|e| format!("A picture in the file is damaged: {e}"))?));
+    }
+    list.iter().enumerate().map(|(i, v)| element(v, &pictures).ok_or_else(|| format!("Shape {} in the file is damaged", i + 1))).collect()
 }
 
 #[cfg(test)]
@@ -246,12 +305,12 @@ mod tests {
     #[test]
     fn a_file_reads_back_as_written() {
         let style = Style { fill: Fill::Hatch, look: Look::Rough, round: true, dash: Dash::Dotted, opacity: 30, line: LineShape::Curved, tail: Head::Dot, head: Head::Crow, ..Style::default() };
-        let e = Element { id: 0, shape: Shape::Diamond, from: Point::new(-3.5, 0.1), to: Point::new(100.0, 40.0), mid: vec![Point::new(7.5, -2.0)], angle: 0.7, style, seed: 9, text: String::new(), bind: [None; 2], pins: Vec::new() };
+        let e = Element { id: 0, shape: Shape::Diamond, from: Point::new(-3.5, 0.1), to: Point::new(100.0, 40.0), mid: vec![Point::new(7.5, -2.0)], angle: 0.7, style, seed: 9, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None };
         let text = write(&[Arc::new(e.clone())]);
         assert_eq!(read(&text), Ok(vec![e]));
         assert!(read(&text.replace("diamond", "star")).is_err());
         assert!(read(&text.replace("100.0", "1e300")).is_err());
-        assert!(read(&text.replace("\"version\":8", "\"version\":9")).is_err());
+        assert!(read(&text.replace("\"version\":9", "\"version\":10")).is_err());
         assert!(read(&text.replace("dotted", "wavy")).is_err());
         let old = r#"{"app":"rsdraw","version":1,"elements":[{"type":"line","x0":0,"y0":0,"x1":1,"y1":1,"angle":0,"stroke":[0,0,0],"fillColor":[0,0,0],"fill":"none","width":2,"look":"clean","seed":1}]}"#;
         assert_eq!(read(old).map(|e| (e[0].style.dash, e[0].style.opacity)), Ok((Dash::Solid, 100)));
@@ -262,7 +321,7 @@ mod tests {
 
     #[test]
     fn attached_ends_come_back() {
-        let mut e = Element { id: 4, shape: Shape::Arrow, from: Point::ZERO, to: Point::new(10.0, 0.0), mid: Vec::new(), angle: 0.0, style: Style::default(), seed: 4, text: String::new(), bind: [None; 2], pins: Vec::new() };
+        let mut e = Element { id: 4, shape: Shape::Arrow, from: Point::ZERO, to: Point::new(10.0, 0.0), mid: Vec::new(), angle: 0.0, style: Style::default(), seed: 4, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None };
         e.bind = [None, Some(Bind { id: 2, fx: -1.0, fy: 0.25, inside: true })];
         let text = write(&[Arc::new(e.clone())]);
         assert_eq!(read(&text), Ok(vec![e]));
@@ -272,8 +331,32 @@ mod tests {
     #[test]
     fn text_comes_back_with_its_font_and_size() {
         let style = Style { face: Face::Code, size: 52.0, ..Style::default() };
-        let mut e = Element { id: 0, shape: Shape::Text, from: Point::new(5.0, 6.0), to: Point::new(5.0, 6.0), mid: Vec::new(), angle: 0.0, style, seed: 3, text: "one\ntwo \"three\"".into(), bind: [None; 2], pins: Vec::new() };
+        let mut e = Element { id: 0, shape: Shape::Text, from: Point::new(5.0, 6.0), to: Point::new(5.0, 6.0), mid: Vec::new(), angle: 0.0, style, seed: 3, text: "one\ntwo \"three\"".into(), bind: [None; 2], pins: Vec::new(), picture: None };
         e.fit();
         assert_eq!(read(&write(&[Arc::new(e.clone())])).unwrap(), [e]);
+    }
+
+    #[test]
+    fn a_picture_travels_in_the_file() {
+        for n in 0..10 {
+            let bytes: Vec<u8> = (0..n).map(|i| (i * 67 + 250) as u8).collect();
+            assert_eq!(unbase64(&base64(&bytes)), Some(bytes));
+        }
+        assert_eq!(base64(b"hi"), "aGk=");
+        assert!(unbase64("a*==").is_none() && unbase64("abc").is_none());
+    }
+
+    #[test]
+    fn a_picture_element_comes_back_with_its_bytes() {
+        let mut bytes = std::io::Cursor::new(Vec::new());
+        image::RgbaImage::new(3, 2).write_to(&mut bytes, image::ImageFormat::Png).unwrap();
+        let picture = Some(Arc::new(Picture::new(bytes.into_inner()).unwrap()));
+        let e = Element { id: 1, shape: Shape::Image, from: Point::ZERO, to: Point::new(3.0, 2.0), mid: Vec::new(), angle: 0.0, style: Style::default(), seed: 1, text: String::new(), bind: [None; 2], pins: Vec::new(), picture };
+        // two elements, one stored picture
+        let text = write(&[Arc::new(e.clone()), Arc::new(e.clone())]);
+        assert_eq!(text.matches("iVBOR").count(), 1);
+        assert_eq!(read(&text), Ok(vec![e.clone(), e]));
+        assert!(read(&text.replace("\"image\"", "\"rectangle\"")).is_err());
+        assert!(read(&text.replace("iVBOR", "AAAAA")).is_err());
     }
 }

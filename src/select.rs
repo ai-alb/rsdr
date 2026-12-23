@@ -294,7 +294,9 @@ impl Selection {
                 let (from, anchor) = (corners[corner], corners[(corner + 2) % 4]);
                 let mut to = from + (back * at - back * start);
                 // a turned shape in a group can only be scaled evenly
-                let even = shift || (g.original.len() > 1 && g.original.iter().any(|e| e.angle != 0.0));
+                // pictures keep their proportions unless Shift frees them
+                let pictures = g.original.iter().all(|e| e.shape == Shape::Image);
+                let even = (shift != pictures) || (g.original.len() > 1 && g.original.iter().any(|e| e.angle != 0.0));
                 // only where the corner can go to the spot: upright, free proportions
                 if let Some(targets) = targets.filter(|_| !even && frame.angle == 0.0 && g.original.iter().all(|e| e.shape != Shape::Text)) {
                     (to, self.guides) = targets.snap_point(to, zoom);

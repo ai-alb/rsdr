@@ -9,13 +9,12 @@ use crate::app::App;
 use crate::book::{Book, Sheet};
 use crate::doc::Element;
 use crate::format;
+use crate::insert::{self, Arriving};
 use crate::links;
 use crate::saver::{Saver, State, Status};
 use crate::store::{Settings, Store};
 use crate::tools::Tool;
 
-/// A larger import file is not one of ours.
-const LARGEST_FILE: u64 = 50 * 1024 * 1024;
 /// Holds the chosen folder, next to the default database.
 const POINTER: &str = "folder.txt";
 
@@ -25,6 +24,7 @@ pub(crate) enum Ask {
     Import,
     Export,
     Folder,
+    Picture,
 }
 
 #[derive(Default)]
@@ -39,6 +39,8 @@ pub(crate) struct Files {
     /// Outcome of the last import, export or folder change.
     pub note: String,
     export: Option<Receiver<String>>,
+    /// Pictures and imported drawings being read.
+    pub arriving: Vec<Arriving>,
 }
 
 impl Files {
@@ -185,7 +187,7 @@ impl App {
     }
 
     /// Put shapes on top of the drawing, selected, as one undo step.
-    fn add(&mut self, elements: Vec<Element>) {
+    pub(crate) fn add(&mut self, elements: Vec<Element>) {
         self.set_tool(Tool::Select);
         let mut next = self.next_seed;
         self.edit(|selection, drawing| {
@@ -210,36 +212,33 @@ impl App {
             return;
         }
         match ask {
-            Ask::Import => self.import(window),
+            Ask::Import => self.import(ctx, window),
+            Ask::Picture => self.pick_pictures(ctx, window),
             Ask::Export => self.export(ctx, window),
             Ask::Folder => self.change_folder(ctx, window),
         }
         ctx.request_repaint();
     }
 
-    fn import(&mut self, window: &eframe::Frame) {
+    fn import(&mut self, ctx: &egui::Context, window: &eframe::Frame) {
         let Some(path) = drawing_dialog().set_parent(window).pick_file() else { return };
-        let read = std::fs::metadata(&path)
-            .and_then(|m| if m.len() > LARGEST_FILE { Err(std::io::Error::other("the file is too large")) } else { std::fs::read_to_string(&path) })
-            .map_err(|e| e.to_string())
-            .and_then(|text| format::read(&text));
-        match read {
-            Ok(elements) => {
-                self.files.note = format!("Added {} shapes", elements.len());
-                self.add(elements);
-            }
-            Err(e) => self.files.note = format!("Import failed: {e}"),
-        }
+        self.bring_in(ctx, vec![path]);
+    }
+
+    fn pick_pictures(&mut self, ctx: &egui::Context, window: &eframe::Frame) {
+        let dialog = rfd::FileDialog::new().add_filter("Pictures", &insert::PICTURES).set_parent(window);
+        let Some(paths) = dialog.pick_files() else { return };
+        self.bring_in(ctx, paths);
     }
 
     fn export(&mut self, ctx: &egui::Context, window: &eframe::Frame) {
         let name = self.book.sheet(self.book.current).map_or_else(String::new, |s| file_name(&s.name));
         let Some(path) = drawing_dialog().set_parent(window).set_file_name(name).save_file() else { return };
-        let text = format::write(&self.drawing.elements);
+        let elements = self.drawing.elements.clone();
         let (done, outcome) = mpsc::channel();
         let ctx = ctx.clone();
         std::thread::spawn(move || {
-            let said = match write_file(&path, &text) {
+            let said = match write_file(&path, &format::write(&elements)) {
                 Ok(()) => format!("Exported to {}", path.display()),
                 Err(e) => format!("Export failed: {e}"),
             };

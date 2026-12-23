@@ -10,7 +10,7 @@ fn saved_things_come_back_and_one_window_holds_the_drawings() {
     assert!(book.sheets.len() == 1 && book.sheets[0].elements.is_empty() && settings == Settings::default());
     assert!(Store::open(&folder).err().is_some_and(|e| e.contains("another")));
     let style = Style { fill: Fill::Solid, look: Look::Sketch, round: true, dash: Dash::Dashed, opacity: 60, line: LineShape::Elbow, tail: crate::doc::Head::Bar, head: crate::doc::Head::HollowDot, ..Style::default() };
-    let e = Element { id: 3, shape: Shape::Arrow, from: Point::new(1.5, -2.0), to: Point::new(30.0, 40.0), mid: vec![Point::new(5.5, -6.25), Point::new(0.1, 7.0)], angle: 0.0, style, seed: 8, text: String::new(), bind: [None; 2], pins: vec![[Point::new(5.5, -6.25), Point::new(0.1, -6.25)], [Point::new(0.1, 7.0), Point::new(0.1, 40.0)]] };
+    let e = Element { id: 3, shape: Shape::Arrow, from: Point::new(1.5, -2.0), to: Point::new(30.0, 40.0), mid: vec![Point::new(5.5, -6.25), Point::new(0.1, 7.0)], angle: 0.0, style, seed: 8, text: String::new(), bind: [None; 2], pins: vec![[Point::new(5.5, -6.25), Point::new(0.1, -6.25)], [Point::new(0.1, 7.0), Point::new(0.1, 40.0)]], picture: None };
     let new_shapes = Style { stroke: [9, 8, 7], fill: Fill::Hatch, look: Look::Rough, width: 2.0, ..style };
     let s = Settings { grid: true, dark: false, style: new_shapes, keep_tool: true, autohide: false, minimap: true, snap: false };
     let mut e = e;
@@ -39,7 +39,7 @@ fn saved_things_come_back_and_one_window_holds_the_drawings() {
     }
     let left: i64 = store.db.query_row("SELECT count(*) FROM element", [], |r| r.get(0)).unwrap();
     assert_eq!(left, 2);
-    store.db.execute_batch("PRAGMA user_version = 9").unwrap();
+    store.db.execute_batch("PRAGMA user_version = 10").unwrap();
     drop(store);
     assert!(Store::open(&folder).err().is_some_and(|e| e.contains("newer")));
     std::fs::remove_dir_all(&folder).unwrap();
@@ -51,7 +51,7 @@ fn only_changed_elements_are_written() {
     std::fs::create_dir_all(&folder).unwrap();
     let _ = std::fs::remove_file(folder.join(FILE));
     let (mut store, mut book, settings) = Store::open(&folder).unwrap();
-    let make = |id: u64| Arc::new(Element { id, shape: Shape::Line, from: Point::ZERO, to: Point::new(9.0, 9.0), mid: Vec::new(), angle: 0.0, style: Style::default(), seed: id, text: String::new(), bind: [None; 2], pins: Vec::new() });
+    let make = |id: u64| Arc::new(Element { id, shape: Shape::Line, from: Point::ZERO, to: Point::new(9.0, 9.0), mid: Vec::new(), angle: 0.0, style: Style::default(), seed: id, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None });
     let mut elements: Vec<Arc<Element>> = (1..=5).map(make).collect();
     book.sheets[0].elements = Arc::new(elements.clone());
     store.save(&book, &settings).unwrap();
@@ -100,5 +100,42 @@ fn an_older_database_is_brought_up_to_date() {
     store.save(&book, &settings).unwrap();
     drop(store);
     assert!(Store::open(&folder).is_ok());
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
+#[test]
+fn a_picture_is_written_once_and_goes_with_its_last_element() {
+    let folder = std::env::temp_dir().join(format!("rsdraw-pictures-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let _ = std::fs::remove_file(folder.join(FILE));
+    let (mut store, mut book, settings) = Store::open(&folder).unwrap();
+    let mut bytes = std::io::Cursor::new(Vec::new());
+    image::RgbaImage::new(3, 2).write_to(&mut bytes, image::ImageFormat::Png).unwrap();
+    let picture = Some(Arc::new(crate::picture::Picture::new(bytes.into_inner()).unwrap()));
+    let make = |id: u64, to: f64| Arc::new(Element { id, shape: Shape::Image, from: Point::ZERO, to: Point::new(to, to), mid: Vec::new(), angle: 0.0, style: Style::default(), seed: id, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: picture.clone() });
+    let pictures = |store: &Store| store.db.query_row("SELECT count(*) FROM picture", [], |r| r.get::<_, i64>(0)).unwrap();
+    book.sheets[0].elements = Arc::new(vec![make(1, 9.0), make(2, 9.0)]);
+    store.save(&book, &settings).unwrap();
+    assert_eq!(pictures(&store), 1);
+    // a move writes the element's row and no picture
+    let before = store.db.total_changes();
+    store.save(&book, &settings).unwrap();
+    let always = store.db.total_changes() - before;
+    book.sheets[0].elements = Arc::new(vec![make(1, 20.0), book.sheets[0].elements[1].clone()]);
+    let before = store.db.total_changes();
+    store.save(&book, &settings).unwrap();
+    assert_eq!(store.db.total_changes() - before - always, 1);
+    drop(store);
+    let (mut store, mut book, settings) = Store::open(&folder).unwrap();
+    assert_eq!(book.sheets[0].elements[0].picture, picture);
+    let kept = book.sheets[0].elements.clone();
+    book.sheets[0].elements = Snapshot::default();
+    store.save(&book, &settings).unwrap();
+    assert_eq!(pictures(&store), 0);
+    // undo brings the elements back, and the picture is written again
+    book.sheets[0].elements = kept;
+    store.save(&book, &settings).unwrap();
+    assert_eq!(pictures(&store), 1);
+    drop(store);
     std::fs::remove_dir_all(&folder).unwrap();
 }

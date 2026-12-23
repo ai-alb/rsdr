@@ -59,8 +59,8 @@ pub fn hit(e: &Element, p: Point, tolerance: f64) -> bool {
         return e.points().windows(2).any(|s| to_segment(p, s[0], s[1]) <= reach);
     }
     let r = e.rect();
-    // text is picked anywhere in its box, also between the letters
-    if e.shape == Shape::Text {
+    // text is picked anywhere in its box, also between the letters; so is a picture
+    if matches!(e.shape, Shape::Text | Shape::Image) {
         return r.inflate(tolerance, tolerance).contains(p);
     }
     let filled = e.style.fill != Fill::None;
@@ -90,7 +90,7 @@ mod tests {
 
     fn made(shape: Shape, fill: Fill, angle: f64) -> Element {
         let style = Style { fill, ..Style::default() };
-        Element { id: 1, shape, from: Point::ZERO, to: Point::new(100.0, 40.0), mid: Vec::new(), angle, style, seed: 1, text: String::new(), bind: [None; 2], pins: Vec::new() }
+        Element { id: 1, shape, from: Point::ZERO, to: Point::new(100.0, 40.0), mid: Vec::new(), angle, style, seed: 1, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None }
     }
 
     #[test]

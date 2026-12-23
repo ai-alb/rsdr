@@ -48,7 +48,7 @@ fn local(e: &Element, at: Point) -> Vec2 {
 
 /// Whether a line's end can attach to this kind of element.
 fn takes_ends(shape: Shape) -> bool {
-    shape.is_box() || shape == Shape::Text
+    shape.is_box() || matches!(shape, Shape::Text | Shape::Image)
 }
 
 /// Whether `at` is inside the box shape or text, filled or not.

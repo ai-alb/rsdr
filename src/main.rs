@@ -14,11 +14,13 @@ mod format;
 mod geom;
 mod history;
 mod input;
+mod insert;
 mod label;
 mod links;
 mod minimap;
 mod overlay;
 mod panel;
+mod picture;
 mod saver;
 mod select;
 mod shapes;
@@ -55,13 +57,18 @@ fn device(adapter: &eframe::wgpu::Adapter) -> eframe::wgpu::DeviceDescriptor<'st
 }
 
 fn main() -> eframe::Result {
-    std::panic::set_hook(Box::new(|p| message(format!("rsdraw crashed.\n\n{p}"))));
+    std::panic::set_hook(Box::new(|p| {
+        // a picture that breaks its decoder is caught there, and the app goes on
+        if std::thread::current().name() != Some(picture::THREAD) {
+            message(format!("rsdraw crashed.\n\n{p}"));
+        }
+    }));
     let mut wgpu_cfg = eframe::egui_wgpu::WgpuConfiguration::default();
     if let eframe::egui_wgpu::WgpuSetup::CreateNew(c) = &mut wgpu_cfg.wgpu_setup {
         c.instance_descriptor.backends = eframe::wgpu::Backends::DX12;
         c.device_descriptor = std::sync::Arc::new(device);
     }
-    // window and taskbar icon: ready pixels, so no image decoder is needed
+    // window and taskbar icon: ready pixels, nothing to decode at start
     let icon = egui::IconData { rgba: include_bytes!("../assets/icon128.rgba").to_vec(), width: 128, height: 128 };
     let viewport = egui::ViewportBuilder::default()
         .with_title("rsdraw")

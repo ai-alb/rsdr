@@ -170,8 +170,10 @@ impl App {
         let now = ui.input(|i| i.time);
         let dark = self.dark;
         let fits = |prop: Prop| kinds.iter().any(|&k| prop.applies(k));
-        if let Some(Pick::Colour(colour, drag)) = colours(ui, "Stroke", style.stroke, &QUICK_STROKES, &STROKES, None, Role::Stroke, dark) {
-            self.set_prop(Prop::Stroke(colour), drag.then_some(now));
+        if fits(Prop::Stroke(style.stroke)) {
+            if let Some(Pick::Colour(colour, drag)) = colours(ui, "Stroke", style.stroke, &QUICK_STROKES, &STROKES, None, Role::Stroke, dark) {
+                self.set_prop(Prop::Stroke(colour), drag.then_some(now));
+            }
         }
         if fits(Prop::Fill(Fill::None)) {
             let clear = Some(style.fill == Fill::None);

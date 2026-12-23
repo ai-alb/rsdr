@@ -1,7 +1,8 @@
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
-use eframe::egui;
+use eframe::egui::{self, DroppedFile as _};
 use vello_common::kurbo::{Affine, Point, Size, Vec2};
 
 use crate::book::Book;
@@ -66,6 +67,8 @@ pub struct App {
     pub(crate) shown_draft: Option<Arc<doc::Element>>,
     pub(crate) next_seed: u64,
     last_frame: Instant,
+    /// The canvas in screen points, as last shown.
+    pub(crate) canvas_size: Size,
 }
 
 impl App {
@@ -99,8 +102,11 @@ impl App {
             shown_draft: None,
             next_seed: 1,
             last_frame: Instant::now(),
+            canvas_size: Size::new(1280.0, 800.0),
         };
         editor::add_fonts(&cc.egui_ctx);
+        let ctx = cc.egui_ctx.clone();
+        app.canvas.pictures.wake_with(move || ctx.request_repaint());
         app.open_at_start(&cc.egui_ctx);
         app
     }
@@ -146,6 +152,7 @@ impl eframe::App for App {
             canvas_rect = rect;
             let ppp = ui.ctx().pixels_per_point() as f64;
             let size = Size::new(rect.width().into(), rect.height().into());
+            self.canvas_size = size;
             if let Some(command) = command {
                 self.apply(command, size);
             }
@@ -192,6 +199,11 @@ impl eframe::App for App {
             }
         });
         self.text_box(ui.ctx(), canvas_rect);
+        let dropped: Vec<PathBuf> = ui.ctx().input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_path_buf()).collect());
+        if !dropped.is_empty() {
+            self.bring_in(ui.ctx(), dropped);
+        }
+        self.take_arrivals();
         self.autosave();
         self.file_dialogs(ui.ctx(), frame);
         // an overflow answer is read by drawing one more frame

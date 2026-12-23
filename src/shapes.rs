@@ -1,9 +1,12 @@
 //! What the renderers draw.
 //! No `egui` here, so it can be tested on its own.
 
+use std::sync::Arc;
+
 use vello_common::kurbo::{Affine, BezPath, Point, Rect, Vec2};
 
 use crate::clip;
+use crate::picture::Picture;
 
 pub type Rgb = [u8; 3];
 
@@ -34,6 +37,8 @@ pub struct Element {
     big: bool,
     /// How opaque it is drawn.
     pub alpha: f32,
+    /// A picture and where it goes: from the unit square to the coordinates of the items.
+    pub picture: Option<(Arc<Picture>, Affine)>,
 }
 
 impl Element {
@@ -42,7 +47,17 @@ impl Element {
         for item in &mut items {
             item.path.apply_affine(Affine::translate(-origin));
         }
-        Self { bounds, origin, items, big, alpha: 1.0 }
+        Self { bounds, origin, items, big, alpha: 1.0, picture: None }
+    }
+
+    /// A picture filling `rect`, then turned.
+    pub fn framed(picture: Arc<Picture>, rect: Rect, turn: Affine, opacity: u8) -> Self {
+        let frame = turn * Affine::translate(rect.origin().to_vec2()) * Affine::scale_non_uniform(rect.width(), rect.height());
+        let bounds = frame.transform_rect_bbox(Rect::new(0.0, 0.0, 1.0, 1.0));
+        let mut made = Self::new(bounds, Vec::new(), false);
+        made.picture = Some((picture, Affine::translate(-made.origin) * frame));
+        made.alpha = f32::from(opacity.min(100)) / 100.0;
+        made
     }
 
     /// Drawing coordinates, including wobble and line width.

@@ -1,0 +1,199 @@
+//! Pictures: the bytes as they came in, and the smaller copies that are drawn.
+//! No `egui` here, so it can be tested on its own.
+
+use std::collections::{HashMap, HashSet};
+use std::io::Cursor;
+use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::Arc;
+
+use image::metadata::Orientation;
+use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader};
+
+/// The database cannot hold a much larger value, and a save that always fails loses work.
+pub const MOST_BYTES: usize = 500 * 1024 * 1024;
+/// Most pixels of a picture that is taken in: more would not fit in memory when decoded.
+const MOST_PIXELS: u64 = 120_000_000;
+/// Decodes running at once.
+const MOST_RUNNING: usize = 2;
+/// Name of the threads that read pictures.
+pub const THREAD: &str = "picture";
+
+/// A picture as it came in. Never altered; elements, undo steps and tabs share it.
+pub struct Picture {
+    /// From the bytes, so the same picture is stored once.
+    pub id: u64,
+    pub bytes: Vec<u8>,
+    /// Pixels, the way up it is shown.
+    pub width: u32,
+    pub height: u32,
+}
+
+impl PartialEq for Picture {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id && self.bytes.len() == other.bytes.len()
+    }
+}
+
+impl std::fmt::Debug for Picture {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Picture({}, {} x {}, {} bytes)", self.id, self.width, self.height, self.bytes.len())
+    }
+}
+
+/// Whether the first bytes of a file are those of a kind of picture that can be read.
+pub fn known(start: &[u8]) -> bool {
+    matches!(image::guess_format(start), Ok(ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::WebP | ImageFormat::Gif))
+}
+
+/// A number for the bytes (FNV-1a), the same on every run, below 2^53 as other ids are.
+fn number(bytes: &[u8]) -> u64 {
+    let hash = bytes.iter().fold(0xcbf2_9ce4_8422_2325_u64, |h, &b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
+    (hash >> 11).max(1)
+}
+
+fn decoder(bytes: &[u8]) -> Result<(impl ImageDecoder + '_, Orientation), String> {
+    let reader = ImageReader::new(Cursor::new(bytes)).with_guessed_format().map_err(|e| e.to_string())?;
+    let mut decoder = reader.into_decoder().map_err(|e| e.to_string())?;
+    // a turn that cannot be read is no turn
+    let turn = decoder.orientation().unwrap_or(Orientation::NoTransforms);
+    Ok((decoder, turn))
+}
+
+/// Whether the turn swaps width and height.
+fn sideways(turn: Orientation) -> bool {
+    matches!(turn, Orientation::Rotate90 | Orientation::Rotate270 | Orientation::Rotate90FlipH | Orientation::Rotate270FlipH)
+}
+
+impl Picture {
+    /// Take in the bytes of a picture file. Only the header is read here.
+    pub fn new(bytes: Vec<u8>) -> Result<Self, String> {
+        if bytes.len() > MOST_BYTES {
+            return Err("the picture is over 500 MB".into());
+        }
+        if !known(&bytes) {
+            return Err("not a PNG, JPG, WebP or GIF picture".into());
+        }
+        let (width, height) = {
+            let (decoder, turn) = decoder(&bytes)?;
+            let (w, h) = decoder.dimensions();
+            if sideways(turn) { (h, w) } else { (w, h) }
+        };
+        if width == 0 || height == 0 || u64::from(width) * u64::from(height) > MOST_PIXELS {
+            return Err(format!("the picture is {width} x {height} pixels, which cannot be shown"));
+        }
+        Ok(Self { id: number(&bytes), bytes, width, height })
+    }
+
+    /// The pixels as drawn: turned as the file says, neither side over `side`, four bytes
+    /// each. A GIF gives its first frame.
+    pub fn pixels(&self, side: u32) -> Result<(u32, u32, Vec<u8>), String> {
+        let (decoder, turn) = decoder(&self.bytes)?;
+        let mut image = DynamicImage::from_decoder(decoder).map_err(|e| e.to_string())?;
+        image.apply_orientation(turn);
+        if image.width() > side || image.height() > side {
+            image = image.thumbnail(side, side);
+        }
+        let image = image.into_rgba8();
+        Ok((image.width(), image.height(), image.into_raw()))
+    }
+}
+
+/// The longest side to decode to when `pictures` different ones are in a drawing, so that all
+/// fit in the renderer's 8192 x 8192 atlas: one that does not fit is silently not drawn.
+pub fn side_for(pictures: usize) -> u32 {
+    match pictures {
+        0..=16 => 2048,
+        17..=64 => 1024,
+        65..=256 => 512,
+        _ => 256,
+    }
+}
+
+/// A decoded copy.
+pub struct Pixels {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
+struct Held<T> {
+    /// The side asked for last.
+    side: u32,
+    copy: Option<T>,
+    busy: bool,
+}
+
+type Done = (u64, u32, Option<Pixels>);
+
+/// Decoded copies, made on other threads. `T` is what the renderer keeps for one.
+pub struct Copies<T> {
+    held: HashMap<u64, Held<T>>,
+    sent: Sender<Done>,
+    done: Receiver<Done>,
+    running: usize,
+    /// Called from a decoding thread when there is something to pick up.
+    wake: Arc<dyn Fn() + Send + Sync>,
+}
+
+impl<T> Default for Copies<T> {
+    fn default() -> Self {
+        let (sent, done) = mpsc::channel();
+        Self { held: HashMap::new(), sent, done, running: 0, wake: Arc::new(|| {}) }
+    }
+}
+
+impl<T: Clone> Copies<T> {
+    pub fn wake_with(&mut self, wake: impl Fn() + Send + Sync + 'static) {
+        self.wake = Arc::new(wake);
+    }
+
+    /// The copy of `picture`, if there is one yet. Starts a decode if there is none of this
+    /// size; a copy of another size serves until then.
+    pub fn get(&mut self, picture: &Arc<Picture>, side: u32) -> Option<T> {
+        let held = self.held.entry(picture.id).or_insert(Held { side: 0, copy: None, busy: false });
+        if held.side != side && !held.busy && self.running < MOST_RUNNING {
+            (held.side, held.busy) = (side, true);
+            self.running += 1;
+            let (picture, sent, wake) = (picture.clone(), self.sent.clone(), self.wake.clone());
+            let work = move || {
+                // a decoder that panics on a bad file must still answer
+                let pixels = std::panic::catch_unwind(|| picture.pixels(side)).ok().and_then(Result::ok);
+                let pixels = pixels.map(|(width, height, rgba)| Pixels { width, height, rgba });
+                // nobody is listening if the app has closed
+                let _ = sent.send((picture.id, side, pixels));
+                wake();
+            };
+            // no thread to be had: try again at the next frame
+            if std::thread::Builder::new().name(THREAD.into()).spawn(work).is_err() {
+                (held.side, held.busy) = (0, false);
+                self.running -= 1;
+            }
+        }
+        held.copy.clone()
+    }
+
+    /// Pick up finished decodes. True if there were any, so the canvas is drawn again.
+    pub fn poll(&mut self, keep: impl Fn(Pixels) -> T) -> bool {
+        let mut any = false;
+        while let Ok((id, side, pixels)) = self.done.try_recv() {
+            any = true;
+            self.running -= 1;
+            if let Some(held) = self.held.get_mut(&id) {
+                held.busy = false;
+                // after a failure the grey box stays: `side` is kept, so it is not tried again
+                if held.side == side {
+                    held.copy = pixels.map(&keep);
+                }
+            }
+        }
+        any
+    }
+
+    /// Drop the copies of pictures that are no longer shown.
+    pub fn keep_only(&mut self, shown: &HashSet<u64>) {
+        self.held.retain(|id, _| shown.contains(id));
+    }
+}
+
+#[cfg(test)]
+mod tests;

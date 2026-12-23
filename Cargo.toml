@@ -1,6 +1,6 @@
 [package]
 name = "rsdraw"
-version = "0.39.0"
+version = "0.40.0"
 edition = "2021"
 
 [dependencies]
@@ -13,6 +13,7 @@ rfd = { version = "0.18.0", default-features = false } # message box + file dial
 rusqlite = { version = "=0.44.0", default-features = false, features = ["bundled"] } # the drawing on disk
 serde_json = "1.0.157" # import / export files
 parley = "=0.14.0" # text layout with the system's fonts
+image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif"] } # pictures
 skrifa = "0.50.0" # letter outlines; same version vello uses
 
 [build-dependencies]

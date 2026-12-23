@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use vello_common::kurbo::{Affine, BezPath, CubicBez, Point, Rect, Shape as _};
 
+use crate::picture::Picture;
 use crate::shapes::Rgb;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -19,6 +20,8 @@ pub enum Shape {
     Pen,
     /// Typed text. `from` and `to` are opposite corners of the box its letters take.
     Text,
+    /// A picture filling the box from `from` to `to`.
+    Image,
 }
 
 impl Shape {
@@ -160,6 +163,8 @@ impl Prop {
     /// Whether the setting means anything for this kind of shape.
     pub fn applies(self, shape: Shape) -> bool {
         match self {
+            // a picture has nothing but its opacity to set
+            _ if shape == Shape::Image => matches!(self, Prop::Opacity(_)),
             Prop::Background(_) | Prop::Fill(_) => shape.is_box(),
             // a freehand stroke is hand-drawn already
             Prop::Look(_) => shape != Shape::Pen && shape != Shape::Text,
@@ -235,6 +240,8 @@ pub struct Element {
     /// Elbow arrows only: the pieces of the route held where they were dragged to, each by its
     /// two ends, in route order.
     pub pins: Vec<[Point; 2]>,
+    /// Image elements only: the picture, shared by every copy of the element.
+    pub picture: Option<Arc<Picture>>,
 }
 
 /// Most pinned pieces of one elbow arrow.

@@ -219,6 +219,7 @@ impl App {
         ui.spacing_mut().item_spacing.y = 2.0;
         let mut top = None;
         for (ask, icon, name, tip) in [
+            (Ask::Picture, Icon::Import, "Insert picture\u{2026}", "Add PNG, JPG, WebP or GIF pictures; dragging files onto the window works too"),
             (Ask::Import, Icon::Import, "Import\u{2026}", "Add the shapes of a .rsdraw file (Ctrl+O)"),
             (Ask::Export, Icon::Export, "Export\u{2026}", "Save a copy as a .rsdraw file (Ctrl+S)"),
             (Ask::Folder, Icon::Folder, "Drawings folder\u{2026}", "Choose where the drawings are kept"),
