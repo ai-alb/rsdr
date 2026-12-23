@@ -84,6 +84,10 @@ impl App {
         self.edit(|s, d| arrange::flip(s, d, across));
     }
 
+    pub(crate) fn original_size(&mut self) {
+        self.edit(|s, d| arrange::original_size(s, d));
+    }
+
     /// Choose a style setting: for new shapes and for the selected ones. `drag`: one of a run of
     /// values from a slider or picker at `now` seconds, which make one undo step.
     pub(crate) fn set_prop(&mut self, prop: Prop, drag: Option<f64>) {
@@ -399,6 +403,9 @@ impl App {
                 }
                 if shift && i.key_pressed(egui::Key::V) {
                     self.flip(false);
+                }
+                if shift && i.key_pressed(egui::Key::O) {
+                    self.original_size();
                 }
                 let step = if shift { 10.0 } else { 1.0 };
                 for (key, x, y) in [

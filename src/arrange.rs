@@ -148,6 +148,28 @@ pub fn flip(selection: &Selection, drawing: &mut Document, across: bool) -> bool
     changed
 }
 
+/// Give the selected pictures one drawing unit per pixel (scale 100 %) about their middles.
+/// The turn and the mirroring stay.
+pub fn original_size(selection: &Selection, drawing: &mut Document) -> bool {
+    let ids = chosen(selection, drawing);
+    let mut changed = false;
+    for slot in Arc::make_mut(&mut drawing.elements).iter_mut().filter(|e| ids.contains(&e.id)) {
+        let Some(picture) = &slot.picture else { continue };
+        let half = Vec2::new(f64::from(picture.width), f64::from(picture.height)) / 2.0;
+        let middle = slot.rect().center();
+        let mut new = Element::clone(slot);
+        (new.from, new.to) = (middle - half, middle + half);
+        if new != **slot {
+            *slot = Arc::new(new);
+            changed = true;
+        }
+    }
+    if changed {
+        links::update(Arc::make_mut(&mut drawing.elements).as_mut_slice());
+    }
+    changed
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
