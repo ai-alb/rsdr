@@ -10,7 +10,7 @@ use crate::shapes::Rgb;
 use crate::theme::{self, Role};
 use crate::tools::Tool;
 
-pub const PANEL_WIDTH: f32 = 160.0;
+pub const PANEL_WIDTH: f32 = 220.0;
 const RED: egui::Color32 = egui::Color32::from_rgb(224, 49, 49);
 const SWATCH: f32 = 20.0;
 
