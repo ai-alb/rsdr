@@ -7,6 +7,7 @@ use vello_common::kurbo::{Affine, Point, Size, Vec2};
 use crate::bench::{Bench, CANVAS};
 use crate::canvas::Canvas;
 use crate::doc::{self, Document, Fill, Look, Shape, Style};
+use crate::files::Files;
 use crate::history::History;
 use crate::overlay;
 use crate::select::Selection;
@@ -31,7 +32,8 @@ pub struct App {
     canvas: Canvas,
     pub(crate) view: View,
     pub(crate) grid: bool,
-    dark: bool,
+    pub(crate) dark: bool,
+    pub(crate) files: Files,
     pub(crate) drawing: Document,
     /// Goes up with every change to what is drawn.
     pub(crate) revision: usize,
@@ -57,11 +59,12 @@ impl App {
         cc.egui_ctx.set_theme(egui::Theme::Dark);
         // Ctrl with plus, minus and 0 belong to the drawing, not to the size of the interface
         cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
-        Self {
+        let mut app = Self {
             canvas: Canvas::default(),
             view: View::default(),
             grid: false,
             dark: true,
+            files: Files::default(),
             drawing: Document::default(),
             revision: 0,
             tool: Tool::Select,
@@ -75,11 +78,17 @@ impl App {
             bench: None,
             note: String::new(),
             last_frame: Instant::now(),
-        }
+        };
+        app.open_at_start(&cc.egui_ctx);
+        app
     }
 }
 
 impl eframe::App for App {
+    fn on_exit(&mut self) {
+        self.close();
+    }
+
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         let now = Instant::now();
         let interval = (now - self.last_frame).as_secs_f32() * 1000.0;
@@ -152,6 +161,9 @@ impl eframe::App for App {
                     self.canvas.reset_growth();
                     self.note = "Benchmark stopped".into();
                 }
+            });
+            ui.horizontal(|ui| {
+                ui.add_enabled_ui(!running, |ui| self.file_bar(ui));
             });
         });
         let mut command = if running { None } else { self.keys(ui.ctx()) };
@@ -295,6 +307,8 @@ impl eframe::App for App {
                 }
             }
         });
+        self.autosave();
+        self.file_dialogs(ui.ctx(), frame);
         // an overflow answer is read by drawing one more frame
         if self.bench.is_some() || self.canvas.pending() || shown != (self.revision, self.selection.len(), self.tool) {
             ui.ctx().request_repaint();

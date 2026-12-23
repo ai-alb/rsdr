@@ -13,6 +13,8 @@ const VERSION: u64 = 1;
 /// Coordinates further out than this are a damaged file.
 const FAR: f64 = 1e9;
 const WIDEST: f64 = 1000.0;
+/// Ids and seeds count up from the largest one read, so none may be near the end of the range.
+const MOST: u64 = 1 << 53;
 
 const SHAPES: [(Shape, &str); 5] =
     [(Shape::Rectangle, "rectangle"), (Shape::Diamond, "diamond"), (Shape::Ellipse, "ellipse"), (Shape::Line, "line"), (Shape::Arrow, "arrow")];
@@ -54,7 +56,7 @@ pub fn look_named(name: &str) -> Option<Look> {
 /// Whether the numbers of an element from a file or the database can be drawn.
 pub fn sound(e: &Element) -> bool {
     let near = [e.from.x, e.from.y, e.to.x, e.to.y].iter().all(|v| v.is_finite() && v.abs() <= FAR);
-    near && e.angle.is_finite() && e.style.width > 0.0 && e.style.width <= WIDEST
+    near && e.id < MOST && e.seed < MOST && e.angle.is_finite() && e.style.width > 0.0 && e.style.width <= WIDEST
 }
 
 pub fn write(elements: &[Arc<Element>]) -> String {

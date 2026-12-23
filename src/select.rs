@@ -101,6 +101,10 @@ impl Selection {
         self.ids = BTreeSet::from([id]);
     }
 
+    pub fn choose(&mut self, ids: impl IntoIterator<Item = u64>) {
+        self.ids = ids.into_iter().collect();
+    }
+
     pub fn all(&mut self, drawing: &Document) {
         self.ids = drawing.elements.iter().map(|e| e.id).collect();
     }

@@ -7,6 +7,7 @@ use vello_common::kurbo::{Point, Vec2};
 
 use crate::app::{App, Command};
 use crate::doc::{Document, Shape};
+use crate::files::Ask;
 use crate::select::{Handle, Selection};
 use crate::tools::{Draft, Tool};
 
@@ -25,7 +26,7 @@ impl App {
     }
 
     /// End the drag on the selection, if any, as one undo step.
-    fn finish_gesture(&mut self) {
+    pub(crate) fn finish_gesture(&mut self) {
         if let Some(before) = self.selection.release() {
             self.history.record(before, &self.drawing.elements);
         }
@@ -214,6 +215,12 @@ impl App {
                 }
                 if i.key_pressed(egui::Key::A) {
                     self.select_all();
+                }
+                if i.key_pressed(egui::Key::O) {
+                    self.files.ask = Some(Ask::Import);
+                }
+                if i.key_pressed(egui::Key::S) {
+                    self.files.ask = Some(Ask::Export);
                 }
             } else {
                 if i.key_pressed(egui::Key::G) {
