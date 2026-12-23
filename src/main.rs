@@ -7,6 +7,8 @@ mod clip;
 mod doc;
 mod geom;
 mod history;
+mod input;
+mod overlay;
 mod select;
 mod shapes;
 mod sketch;

@@ -1,0 +1,64 @@
+//! The selection's frame, handles and marquee, painted by `egui` over the canvas.
+
+use eframe::egui::{self, Color32, Pos2, Shape, Stroke, StrokeKind};
+use vello_common::kurbo::Point;
+
+use crate::doc::Document;
+use crate::geom;
+use crate::select::{Handle, Selection, PAD};
+use crate::view::View;
+
+const SEL: Color32 = Color32::from_rgb(43, 108, 240);
+/// Half the size of a handle, in screen points.
+const KNOB: f32 = 4.5;
+
+/// `origin`: top left corner of the canvas on screen.
+pub fn paint(painter: &egui::Painter, origin: Pos2, view: View, selection: &Selection, drawing: &Document) {
+    let screen = |p: Point| {
+        let q = view.affine() * p;
+        origin + egui::vec2(q.x as f32, q.y as f32)
+    };
+    let line = Stroke::new(1.5, SEL);
+    // with several selected, mark each one
+    if selection.len() > 1 {
+        let thin = Stroke::new(1.0, SEL.gamma_multiply(0.55));
+        for e in selection.elements(drawing) {
+            let b = geom::bounds(e);
+            let r = egui::Rect::from_two_pos(screen(Point::new(b.x0, b.y0)), screen(Point::new(b.x1, b.y1))).expand(3.0);
+            if painter.clip_rect().intersects(r) {
+                let ring = [r.left_top(), r.right_top(), r.right_bottom(), r.left_bottom(), r.left_top()];
+                painter.extend(Shape::dashed_line(&ring, thin, 4.0, 3.0));
+            }
+        }
+    }
+    let pad = PAD / view.zoom;
+    let frame = selection.frame(drawing);
+    if let Some(frame) = frame {
+        painter.add(Shape::closed_line(frame.corners(pad).map(screen).to_vec(), line));
+    }
+    for (handle, at) in selection.handles(drawing, view.zoom) {
+        let at = screen(at);
+        match handle {
+            Handle::Corner(_) => {
+                let knob = egui::Rect::from_center_size(at, egui::Vec2::splat(KNOB * 2.0));
+                painter.rect_filled(knob, 1.0, Color32::WHITE);
+                painter.rect_stroke(knob, 1.0, line, StrokeKind::Middle);
+            }
+            Handle::Turn => {
+                if let Some(frame) = frame {
+                    let [left, right, ..] = frame.corners(pad);
+                    painter.line_segment([screen(left.midpoint(right)), at], line);
+                }
+                painter.circle(at, KNOB, Color32::WHITE, line);
+            }
+            Handle::End(_) => {
+                painter.circle(at, KNOB, Color32::WHITE, line);
+            }
+        }
+    }
+    if let Some(area) = selection.marquee() {
+        let r = egui::Rect::from_two_pos(screen(Point::new(area.x0, area.y0)), screen(Point::new(area.x1, area.y1)));
+        painter.rect_filled(r, 0.0, SEL.gamma_multiply(0.1));
+        painter.rect_stroke(r, 0.0, Stroke::new(1.0, SEL), StrokeKind::Middle);
+    }
+}

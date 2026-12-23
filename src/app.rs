@@ -7,6 +7,9 @@ use vello_common::kurbo::{Affine, Point, Size, Vec2};
 use crate::bench::{Bench, CANVAS};
 use crate::canvas::Canvas;
 use crate::doc::{self, Document, Fill, Look, Shape, Style};
+use crate::history::History;
+use crate::overlay;
+use crate::select::Selection;
 use crate::shapes::{Content, Load};
 use crate::tools::{Draft, Tool};
 use crate::view::View;
@@ -16,28 +19,33 @@ const ZOOM_STEP: f64 = 1.2;
 
 /// A view change asked for by a button or key.
 #[derive(Clone, Copy)]
-enum Command {
+pub(crate) enum Command {
     ZoomIn,
     ZoomOut,
     Actual,
     Fit,
 }
 
+/// The fields `input.rs` works on are shared with it.
 pub struct App {
     canvas: Canvas,
-    view: View,
-    grid: bool,
+    pub(crate) view: View,
+    pub(crate) grid: bool,
     dark: bool,
-    drawing: Document,
+    pub(crate) drawing: Document,
     /// Goes up with every change to what is drawn.
-    revision: usize,
-    tool: Tool,
+    pub(crate) revision: usize,
+    pub(crate) tool: Tool,
+    /// Stay with a drawing tool after a shape instead of going back to Select.
+    pub(crate) keep_tool: bool,
+    pub(crate) selection: Selection,
+    pub(crate) history: History,
     /// Used for new shapes.
-    style: Style,
-    draft: Option<Draft>,
+    pub(crate) style: Style,
+    pub(crate) draft: Option<Draft>,
     /// The draft as it is shown; replaced only when the draft changes.
-    shown_draft: Option<Arc<doc::Element>>,
-    next_seed: u64,
+    pub(crate) shown_draft: Option<Arc<doc::Element>>,
+    pub(crate) next_seed: u64,
     bench: Option<Bench>,
     /// Outcome of the last benchmark, shown in the status bar.
     note: String,
@@ -56,7 +64,10 @@ impl App {
             dark: true,
             drawing: Document::default(),
             revision: 0,
-            tool: Tool::Hand,
+            tool: Tool::Select,
+            keep_tool: false,
+            selection: Selection::default(),
+            history: History::default(),
             style: Style::default(),
             draft: None,
             shown_draft: None,
@@ -74,12 +85,15 @@ impl eframe::App for App {
         let interval = (now - self.last_frame).as_secs_f32() * 1000.0;
         self.last_frame = now;
         let running = self.bench.is_some();
+        // what the bars show; they are built before the mouse is handled
+        let shown = (self.revision, self.selection.len(), self.tool);
         egui::Panel::top("bar").show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.add_enabled_ui(!running, |ui| {
                     ui.label("Tool");
                     for (tool, name, tip) in [
                         (Tool::Hand, "Hand", "Drag to move the view (H)"),
+                        (Tool::Select, "Select", "Click or drag around shapes to select, Shift to add (V or 1)"),
                         (Tool::Draw(Shape::Rectangle), "Rectangle", "Drag to draw, Shift for a square (R or 2)"),
                         (Tool::Draw(Shape::Diamond), "Diamond", "Drag to draw, Shift for equal sides (D or 3)"),
                         (Tool::Draw(Shape::Ellipse), "Ellipse", "Drag to draw, Shift for a circle (O or 4)"),
@@ -87,8 +101,16 @@ impl eframe::App for App {
                         (Tool::Draw(Shape::Line), "Line", "Drag to draw, Shift for 15 degree steps (L or 6)"),
                     ] {
                         if ui.selectable_label(self.tool == tool, name).on_hover_text(tip).clicked() {
-                            self.tool = tool;
+                            self.set_tool(tool);
                         }
+                    }
+                    ui.separator();
+                    ui.label("After drawing");
+                    if ui.selectable_label(!self.keep_tool, "Select").on_hover_text("Go back to Select with the new shape selected (Q)").clicked() {
+                        self.keep_tool = false;
+                    }
+                    if ui.selectable_label(self.keep_tool, "Keep tool").on_hover_text("Stay with the drawing tool (Q)").clicked() {
+                        self.keep_tool = true;
                     }
                     ui.separator();
                     ui.label("Look");
@@ -147,6 +169,13 @@ impl eframe::App for App {
                         }
                     }
                     ui.separator();
+                    if ui.add_enabled(self.history.can_undo(), egui::Button::new("Undo")).on_hover_text("Take back the last change (Ctrl+Z)").clicked() {
+                        self.undo();
+                    }
+                    if ui.add_enabled(self.history.can_redo(), egui::Button::new("Redo")).on_hover_text("Do it again (Ctrl+Y or Ctrl+Shift+Z)").clicked() {
+                        self.redo();
+                    }
+                    ui.separator();
                     ui.label("Grid");
                     if ui.selectable_label(self.grid, "Show").on_hover_text("Show the grid (G)").clicked() {
                         self.grid = true;
@@ -187,6 +216,10 @@ impl eframe::App for App {
             if !self.note.is_empty() {
                 ui.label(&self.note);
             }
+        });
+        // always there, so selecting something does not resize the canvas
+        egui::Panel::right("selection").resizable(false).exact_size(120.0).show(ui, |ui| {
+            ui.add_enabled_ui(!running, |ui| self.selection_panel(ui));
         });
         egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
             let (rect, resp) = ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
@@ -229,6 +262,9 @@ impl eframe::App for App {
                     let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
                     ui.painter().image(id, rect, uv, egui::Color32::WHITE);
                 }
+                if self.bench.is_none() {
+                    overlay::paint(&ui.painter_at(rect), rect.min, self.view, &self.selection, &self.drawing);
+                }
                 if let Some(bench) = &mut self.bench {
                     let mut sample = self.canvas.times;
                     sample.interval = interval;
@@ -260,102 +296,35 @@ impl eframe::App for App {
             }
         });
         // an overflow answer is read by drawing one more frame
-        if self.bench.is_some() || self.canvas.pending() {
+        if self.bench.is_some() || self.canvas.pending() || shown != (self.revision, self.selection.len(), self.tool) {
             ui.ctx().request_repaint();
         }
     }
 }
 
 impl App {
-    /// Mouse on the canvas, whose top left corner is at `origin`: draw with the left button,
-    /// or move the view (Hand, Space, middle or right button).
-    fn pointer(&mut self, ui: &egui::Ui, resp: &egui::Response, origin: egui::Pos2) {
-        let view = self.view;
-        let to_drawing = |p: egui::Pos2| {
-            let at = p - origin;
-            view.affine().inverse() * Point::new(at.x.into(), at.y.into())
-        };
-        let (space, shift, escape, down, pressed_at, at) = ui.input(|i| {
-            let p = &i.pointer;
-            (i.key_down(egui::Key::Space), i.modifiers.shift, i.key_pressed(egui::Key::Escape), p.primary_down(), p.press_origin(), p.latest_pos())
-        });
-        if let Tool::Draw(shape) = self.tool {
-            if !space && resp.drag_started_by(egui::PointerButton::Primary) {
-                // the drag starts where the button went down, not where the movement was noticed
-                if let Some(p) = pressed_at.or(at) {
-                    self.draft = Some(Draft::new(shape, self.style, self.next_seed, to_drawing(p)));
-                    self.next_seed += 1;
-                }
+    fn selection_panel(&mut self, ui: &mut egui::Ui) {
+        ui.label("Selection");
+        ui.label(format!("{} selected", self.selection.len()));
+        let any = !self.selection.is_empty();
+        for (degrees, name, tip) in [
+            (-15.0_f64, "-15\u{b0}", "Turn 15 degrees anticlockwise"),
+            (15.0, "+15\u{b0}", "Turn 15 degrees clockwise"),
+            (90.0, "90\u{b0}", "Turn a quarter clockwise"),
+        ] {
+            if ui.add_enabled(any, egui::Button::new(name)).on_hover_text(tip).clicked() {
+                self.edit(|s, d| s.rotate(d, degrees.to_radians()));
             }
         }
-        if escape {
-            self.draft = None;
+        let oval = self.selection.has_oval(&self.drawing);
+        if ui.add_enabled(oval, egui::Button::new("Make circle")).on_hover_text("Make selected ellipses round").clicked() {
+            self.edit(|s, d| s.make_circle(d));
         }
-        if let Some(draft) = &mut self.draft {
-            if let Some(p) = at {
-                draft.drag(to_drawing(p), shift);
-            }
-            // also ends the shape if the release itself was never seen (window lost the mouse)
-            if !down {
-                if draft.is_meant(view.zoom) {
-                    self.drawing.add(draft.element().clone());
-                    self.revision += 1;
-                }
-                self.draft = None;
-            }
+        ui.separator();
+        let delete = egui::Button::new(egui::RichText::new("Delete").color(egui::Color32::from_rgb(224, 49, 49)));
+        if ui.add_enabled(any, delete).on_hover_text("Delete the selected shapes (Del or Backspace)").clicked() {
+            self.edit(|s, d| s.delete(d));
         }
-        if self.draft.as_ref().map(Draft::element) != self.shown_draft.as_deref() {
-            self.shown_draft = self.draft.as_ref().map(|d| Arc::new(d.element().clone()));
-            self.revision += 1;
-        }
-
-        let drawing_tool = self.tool != Tool::Hand && !space;
-        let panning = resp.dragged_by(egui::PointerButton::Middle)
-            || resp.dragged_by(egui::PointerButton::Secondary)
-            || (!drawing_tool && self.draft.is_none() && resp.dragged_by(egui::PointerButton::Primary));
-        if panning {
-            let d = resp.drag_delta();
-            self.view.pan(Vec2::new(d.x.into(), d.y.into()));
-            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-        } else if resp.hovered() {
-            ui.ctx().set_cursor_icon(if drawing_tool { egui::CursorIcon::Crosshair } else { egui::CursorIcon::Grab });
-        }
-    }
-
-    /// View and tool keys. Returns the zoom or fit asked for.
-    fn keys(&mut self, ctx: &egui::Context) -> Option<Command> {
-        ctx.input(|i| {
-            let ctrl = i.modifiers.command;
-            let shift = i.modifiers.shift;
-            if !ctrl && i.key_pressed(egui::Key::G) {
-                self.grid = !self.grid;
-            }
-            if !ctrl && !shift {
-                for (key, number, tool) in [
-                    (egui::Key::H, None, Tool::Hand),
-                    (egui::Key::R, Some(egui::Key::Num2), Tool::Draw(Shape::Rectangle)),
-                    (egui::Key::D, Some(egui::Key::Num3), Tool::Draw(Shape::Diamond)),
-                    (egui::Key::O, Some(egui::Key::Num4), Tool::Draw(Shape::Ellipse)),
-                    (egui::Key::A, Some(egui::Key::Num5), Tool::Draw(Shape::Arrow)),
-                    (egui::Key::L, Some(egui::Key::Num6), Tool::Draw(Shape::Line)),
-                ] {
-                    if i.key_pressed(key) || number.is_some_and(|n| i.key_pressed(n)) {
-                        self.tool = tool;
-                    }
-                }
-            }
-            if i.key_pressed(egui::Key::Minus) {
-                Some(Command::ZoomOut)
-            } else if i.key_pressed(egui::Key::Plus) || i.key_pressed(egui::Key::Equals) {
-                Some(Command::ZoomIn)
-            } else if (!ctrl && i.key_pressed(egui::Key::Z)) || (ctrl && i.key_pressed(egui::Key::Num0)) {
-                Some(Command::Actual)
-            } else if i.key_pressed(egui::Key::Exclamationmark) || (shift && i.key_pressed(egui::Key::Num1)) {
-                Some(Command::Fit)
-            } else {
-                None
-            }
-        })
     }
 
     /// `size`: the canvas in screen points. Zoom steps keep its centre in place.

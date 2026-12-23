@@ -1,0 +1,268 @@
+//! Mouse and keys: draw, select, move the view; and the edits they and the buttons ask for.
+
+use std::sync::Arc;
+
+use eframe::egui;
+use vello_common::kurbo::{Point, Vec2};
+
+use crate::app::{App, Command};
+use crate::doc::{Document, Shape};
+use crate::select::{Handle, Selection};
+use crate::tools::{Draft, Tool};
+
+impl App {
+    /// A shape is being drawn or dragged, so no other edit may start.
+    pub(crate) fn busy(&self) -> bool {
+        self.draft.is_some() || self.selection.busy()
+    }
+
+    pub(crate) fn set_tool(&mut self, tool: Tool) {
+        self.finish_gesture();
+        if tool != Tool::Select {
+            self.selection.clear();
+        }
+        self.tool = tool;
+    }
+
+    /// End the drag on the selection, if any, as one undo step.
+    fn finish_gesture(&mut self) {
+        if let Some(before) = self.selection.release() {
+            self.history.record(before, &self.drawing.elements);
+        }
+    }
+
+    /// Make one change to the drawing as one undo step.
+    pub(crate) fn edit(&mut self, change: impl FnOnce(&mut Selection, &mut Document) -> bool) {
+        if self.busy() {
+            return;
+        }
+        let before = self.drawing.elements.clone();
+        if change(&mut self.selection, &mut self.drawing) {
+            self.history.record(before, &self.drawing.elements);
+            self.revision += 1;
+        }
+    }
+
+    /// Arrow key move at `now` seconds; quick ones are one undo step.
+    fn nudge(&mut self, by: Vec2, now: f64) {
+        if self.busy() {
+            return;
+        }
+        let before = self.drawing.elements.clone();
+        if self.selection.nudge(&mut self.drawing, by) {
+            self.history.record_nudge(before, &self.drawing.elements, now);
+            self.revision += 1;
+        }
+    }
+
+    pub(crate) fn undo(&mut self) {
+        if !self.busy() && self.history.undo(&mut self.drawing) {
+            self.selection.prune(&self.drawing);
+            self.revision += 1;
+        }
+    }
+
+    pub(crate) fn redo(&mut self) {
+        if !self.busy() && self.history.redo(&mut self.drawing) {
+            self.selection.prune(&self.drawing);
+            self.revision += 1;
+        }
+    }
+
+    fn select_all(&mut self) {
+        if !self.busy() {
+            self.set_tool(Tool::Select);
+            self.selection.all(&self.drawing);
+        }
+    }
+
+    /// Esc: drop what is being drawn or dragged, else go to Select, else select nothing.
+    fn escape(&mut self) {
+        if self.draft.take().is_some() {
+        } else if self.selection.busy() {
+            if self.selection.cancel(&mut self.drawing) {
+                self.revision += 1;
+            }
+        } else if self.tool != Tool::Select {
+            self.set_tool(Tool::Select);
+        } else {
+            self.selection.clear();
+        }
+    }
+
+    /// Mouse on the canvas, whose top left corner is at `origin`: the left button draws or
+    /// selects; Hand, Space, the middle or the right button move the view.
+    pub(crate) fn pointer(&mut self, ui: &egui::Ui, resp: &egui::Response, origin: egui::Pos2) {
+        let view = self.view;
+        let to_drawing = |p: egui::Pos2| -> Point {
+            let at = p - origin;
+            view.affine().inverse() * Point::new(at.x.into(), at.y.into())
+        };
+        let (space, shift, down, pressed, pressed_at, at) = ui.input(|i| {
+            let p = &i.pointer;
+            (i.key_down(egui::Key::Space), i.modifiers.shift, p.primary_down(), p.primary_pressed(), p.press_origin(), p.latest_pos())
+        });
+
+        if let Tool::Draw(shape) = self.tool {
+            if !space && resp.drag_started_by(egui::PointerButton::Primary) {
+                // the drag starts where the button went down, not where the movement was noticed
+                if let Some(p) = pressed_at.or(at) {
+                    self.selection.clear();
+                    self.draft = Some(Draft::new(shape, self.style, self.next_seed, to_drawing(p)));
+                    self.next_seed += 1;
+                }
+            }
+        }
+        if let Some(draft) = &mut self.draft {
+            if let Some(p) = at {
+                draft.drag(to_drawing(p), shift);
+            }
+            // also ends the shape if the release itself was never seen (window lost the mouse)
+            if !down {
+                let made = draft.is_meant(view.zoom).then(|| draft.element().clone());
+                self.draft = None;
+                if let Some(element) = made {
+                    let id = element.id;
+                    let before = self.drawing.elements.clone();
+                    self.drawing.add(element);
+                    self.history.record(before, &self.drawing.elements);
+                    self.revision += 1;
+                    if !self.keep_tool {
+                        self.tool = Tool::Select;
+                        self.selection.only(id);
+                    }
+                }
+            }
+        }
+        if self.draft.as_ref().map(Draft::element) != self.shown_draft.as_deref() {
+            self.shown_draft = self.draft.as_ref().map(|d| Arc::new(d.element().clone()));
+            self.revision += 1;
+        }
+
+        // a press counts even if the button is already up again in the same frame
+        if self.tool == Tool::Select && !space && pressed && resp.contains_pointer() && !self.selection.busy() {
+            if let Some(p) = pressed_at.or(at) {
+                self.selection.press(&self.drawing, to_drawing(p), shift, view.zoom);
+            }
+        }
+        if self.selection.busy() {
+            if let Some(p) = at {
+                if self.selection.drag(&mut self.drawing, to_drawing(p), shift, view.zoom) {
+                    self.revision += 1;
+                }
+            }
+            if !down {
+                self.finish_gesture();
+            }
+        }
+
+        let hand = self.tool == Tool::Hand || space;
+        let panning = resp.dragged_by(egui::PointerButton::Middle)
+            || resp.dragged_by(egui::PointerButton::Secondary)
+            || (hand && !self.busy() && resp.dragged_by(egui::PointerButton::Primary));
+        if panning {
+            let d = resp.drag_delta();
+            self.view.pan(Vec2::new(d.x.into(), d.y.into()));
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        } else if resp.hovered() {
+            let cursor = match self.tool {
+                _ if hand => egui::CursorIcon::Grab,
+                Tool::Draw(_) => egui::CursorIcon::Crosshair,
+                _ => at.map_or(egui::CursorIcon::Default, |p| self.select_cursor(to_drawing(p))),
+            };
+            ui.ctx().set_cursor_icon(cursor);
+        }
+    }
+
+    /// The pointer's look over `at` with the Select tool.
+    fn select_cursor(&self, at: Point) -> egui::CursorIcon {
+        let zoom = self.view.zoom;
+        match self.selection.handle_at(&self.drawing, at, zoom) {
+            Some(Handle::Turn) => egui::CursorIcon::Grab,
+            Some(Handle::End(_)) => egui::CursorIcon::Move,
+            Some(Handle::Corner(_)) => {
+                let from_middle = self.selection.frame(&self.drawing).map_or(Vec2::ZERO, |f| at - f.rect.center());
+                if from_middle.x * from_middle.y > 0.0 {
+                    egui::CursorIcon::ResizeNwSe
+                } else {
+                    egui::CursorIcon::ResizeNeSw
+                }
+            }
+            None if Selection::over_shape(&self.drawing, at, zoom) => egui::CursorIcon::Move,
+            None => egui::CursorIcon::Default,
+        }
+    }
+
+    /// Edit, view and tool keys. Returns the zoom or fit asked for.
+    pub(crate) fn keys(&mut self, ctx: &egui::Context) -> Option<Command> {
+        ctx.input(|i| {
+            let ctrl = i.modifiers.command;
+            let shift = i.modifiers.shift;
+            if i.key_pressed(egui::Key::Escape) {
+                self.escape();
+            }
+            if ctrl {
+                if i.key_pressed(egui::Key::Z) {
+                    if shift {
+                        self.redo();
+                    } else {
+                        self.undo();
+                    }
+                }
+                if i.key_pressed(egui::Key::Y) {
+                    self.redo();
+                }
+                if i.key_pressed(egui::Key::A) {
+                    self.select_all();
+                }
+            } else {
+                if i.key_pressed(egui::Key::G) {
+                    self.grid = !self.grid;
+                }
+                if i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace) {
+                    self.edit(|s, d| s.delete(d));
+                }
+                let step = if shift { 10.0 } else { 1.0 };
+                for (key, x, y) in [
+                    (egui::Key::ArrowLeft, -1.0, 0.0),
+                    (egui::Key::ArrowRight, 1.0, 0.0),
+                    (egui::Key::ArrowUp, 0.0, -1.0),
+                    (egui::Key::ArrowDown, 0.0, 1.0),
+                ] {
+                    if i.key_pressed(key) {
+                        self.nudge(Vec2::new(x, y) * step, i.time);
+                    }
+                }
+            }
+            if !ctrl && !shift {
+                if i.key_pressed(egui::Key::Q) {
+                    self.keep_tool = !self.keep_tool;
+                }
+                for (key, number, tool) in [
+                    (egui::Key::H, None, Tool::Hand),
+                    (egui::Key::V, Some(egui::Key::Num1), Tool::Select),
+                    (egui::Key::R, Some(egui::Key::Num2), Tool::Draw(Shape::Rectangle)),
+                    (egui::Key::D, Some(egui::Key::Num3), Tool::Draw(Shape::Diamond)),
+                    (egui::Key::O, Some(egui::Key::Num4), Tool::Draw(Shape::Ellipse)),
+                    (egui::Key::A, Some(egui::Key::Num5), Tool::Draw(Shape::Arrow)),
+                    (egui::Key::L, Some(egui::Key::Num6), Tool::Draw(Shape::Line)),
+                ] {
+                    if i.key_pressed(key) || number.is_some_and(|n| i.key_pressed(n)) {
+                        self.set_tool(tool);
+                    }
+                }
+            }
+            if i.key_pressed(egui::Key::Minus) {
+                Some(Command::ZoomOut)
+            } else if i.key_pressed(egui::Key::Plus) || i.key_pressed(egui::Key::Equals) {
+                Some(Command::ZoomIn)
+            } else if (!ctrl && i.key_pressed(egui::Key::Z)) || (ctrl && i.key_pressed(egui::Key::Num0)) {
+                Some(Command::Actual)
+            } else if i.key_pressed(egui::Key::Exclamationmark) || (shift && i.key_pressed(egui::Key::Num1)) {
+                Some(Command::Fit)
+            } else {
+                None
+            }
+        })
+    }
+}

@@ -86,3 +86,17 @@ fn a_line_has_end_handles_and_ovals_become_circles() {
     assert_eq!(d.elements[1].rect(), Rect::new(212.5, -12.5, 287.5, 62.5));
     assert!(s.delete(&mut d) && d.elements.len() == 1 && s.is_empty());
 }
+
+#[test]
+fn a_click_on_a_handle_changes_nothing() {
+    let mut d = drawing(&[(Shape::Line, [0.0, 0.0, 100.0, 0.0], 0.0), (Shape::Rectangle, [0.0, 100.0, 100.0, 150.0], 0.7)]);
+    let before = d.elements.clone();
+    let mut s = Selection::default();
+    for id in [1, 2] {
+        s.only(id);
+        for (_, p) in s.handles(&d, 1.0) {
+            assert!(!drag(&mut s, &mut d, (p.x + 4.0, p.y), (p.x + 5.0, p.y), false));
+        }
+    }
+    assert_eq!(*before, *d.elements);
+}

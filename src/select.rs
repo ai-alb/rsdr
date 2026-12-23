@@ -15,7 +15,7 @@ use crate::tools;
 
 /// All in screen points: space between the shapes and the frame, height of the turn handle above
 /// it, how close counts as on a handle or a shape, and movement that is still a click.
-const PAD: f64 = 7.0;
+pub const PAD: f64 = 7.0;
 const TURN_GAP: f64 = 26.0;
 const HANDLE_REACH: f64 = 10.0;
 const HIT_REACH: f64 = 6.0;
@@ -54,7 +54,7 @@ impl Frame {
 
 enum Action {
     /// `click`: select only this one if the pointer is released without having moved.
-    Move { click: Option<u64>, moved: bool },
+    Move { click: Option<u64> },
     Resize { corner: usize, frame: Frame },
     Turn { centre: Point, from: f64 },
     End(usize),
@@ -65,6 +65,8 @@ struct Gesture {
     action: Action,
     start: Point,
     at: Point,
+    /// The pointer has left the spot it went down on, so this is a drag and not a click.
+    moved: bool,
     /// The selected elements as they were when the button went down.
     original: Vec<Arc<Element>>,
     /// The whole drawing then, for undo and cancel.
@@ -188,7 +190,7 @@ impl Selection {
             } else if self.ids.len() > 1 {
                 click = Some(id);
             }
-            Action::Move { click, moved: false }
+            Action::Move { click }
         } else {
             if !shift {
                 self.ids.clear();
@@ -196,7 +198,7 @@ impl Selection {
             Action::Marquee { base: self.ids.clone() }
         };
         let original = self.elements(drawing).cloned().collect();
-        self.gesture = Some(Gesture { action, start: at, at, original, before: drawing.elements.clone() });
+        self.gesture = Some(Gesture { action, start: at, at, moved: false, original, before: drawing.elements.clone() });
     }
 
     /// The box around the selected geometry, without line widths; upright for a single shape.
@@ -213,12 +215,15 @@ impl Selection {
         let Some(g) = &mut self.gesture else { return false };
         g.at = at;
         let start = g.start;
+        // a click must not edit anything, however the handle was caught
+        if !g.moved && !matches!(g.action, Action::Marquee { .. }) {
+            if (at - start).hypot() * zoom < CLICK {
+                return false;
+            }
+            g.moved = true;
+        }
         match &mut g.action {
-            Action::Move { moved, .. } => {
-                if !*moved && (at - start).hypot() * zoom < CLICK {
-                    return false;
-                }
-                *moved = true;
+            Action::Move { .. } => {
                 let mut by = at - start;
                 if shift {
                     if by.x.abs() > by.y.abs() {
@@ -264,7 +269,9 @@ impl Selection {
                 change(drawing, &g.original, |e| {
                     let mut new = e.clone();
                     let other = if end == 0 { e.to } else { e.from };
-                    let to = if shift { tools::constrained(Shape::Line, other, at) } else { at };
+                    // moved by as far as the pointer has, so the end does not jump to it
+                    let to = if end == 0 { e.from } else { e.to } + (at - start);
+                    let to = if shift { tools::constrained(Shape::Line, other, to) } else { to };
                     if end == 0 {
                         new.from = to;
                     } else {
@@ -287,8 +294,10 @@ impl Selection {
     /// The button came up. Returns the drawing as it was before, for undo.
     pub fn release(&mut self) -> Option<Snapshot> {
         let g = self.gesture.take()?;
-        if let Action::Move { click: Some(id), moved: false } = g.action {
-            self.only(id);
+        if let Action::Move { click: Some(id) } = g.action {
+            if !g.moved {
+                self.only(id);
+            }
         }
         Some(g.before)
     }
