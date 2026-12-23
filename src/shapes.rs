@@ -47,12 +47,16 @@ impl Element {
         for item in &mut items {
             item.path.apply_affine(Affine::translate(-origin));
         }
-        Self { bounds, origin, items, big, alpha: 1.0, picture: None }
+        Self { bounds, origin, items, big, alpha: 1.0, picture: None, mirror: [false; 2] }
     }
 
     /// A picture filling `rect`, then turned.
-    pub fn framed(picture: Arc<Picture>, rect: Rect, turn: Affine, opacity: u8) -> Self {
+    pub fn framed(picture: Arc<Picture>, rect: Rect, turn: Affine, mirror: [bool; 2], opacity: u8) -> Self {
         let frame = turn * Affine::translate(rect.origin().to_vec2()) * Affine::scale_non_uniform(rect.width(), rect.height());
+        // mirrored within the unit square the picture is drawn into
+        let way = |m: bool| if m { -1.0 } else { 1.0 };
+        let shift = |m: bool| if m { 1.0 } else { 0.0 };
+        let frame = frame * Affine::new([way(mirror[0]), 0.0, 0.0, way(mirror[1]), shift(mirror[0]), shift(mirror[1])]);
         let bounds = frame.transform_rect_bbox(Rect::new(0.0, 0.0, 1.0, 1.0));
         let mut made = Self::new(bounds, Vec::new(), false);
         made.picture = Some((picture, Affine::translate(-made.origin) * frame));

@@ -242,6 +242,9 @@ pub struct Element {
     pub pins: Vec<[Point; 2]>,
     /// Image elements only: the picture, shared by every copy of the element.
     pub picture: Option<Arc<Picture>>,
+    /// Image elements only: the picture is shown mirrored left to right, and top to bottom,
+    /// within its own box, before the turn.
+    pub mirror: [bool; 2],
 }
 
 /// Most pinned pieces of one elbow arrow.
