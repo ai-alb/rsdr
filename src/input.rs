@@ -196,6 +196,10 @@ impl App {
 
     /// Edit, view and tool keys. Returns the zoom or fit asked for.
     pub(crate) fn keys(&mut self, ctx: &egui::Context) -> Option<Command> {
+        // letters and Backspace typed into a name box are not commands
+        if ctx.text_edit_focused() {
+            return None;
+        }
         ctx.input(|i| {
             let ctrl = i.modifiers.command;
             let shift = i.modifiers.shift;

@@ -2,19 +2,16 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver};
-use std::sync::Arc;
 
 use eframe::egui;
-use vello_common::kurbo::{Point, Vec2};
 
 use crate::app::App;
+use crate::book::{Book, Sheet};
 use crate::doc::Element;
 use crate::format;
-use crate::history::History;
 use crate::saver::{Saver, State, Status};
 use crate::store::{Settings, Store};
 use crate::tools::Tool;
-use crate::view::View;
 
 /// A larger import file is not one of ours.
 const LARGEST_FILE: u64 = 50 * 1024 * 1024;
@@ -28,6 +25,8 @@ pub(crate) enum Ask {
     Import,
     Export,
     Folder,
+    /// Delete the drawing with this number, once confirmed.
+    Delete(u64),
 }
 
 #[derive(Default)]
@@ -73,7 +72,7 @@ fn write_file(path: &Path, text: &str) -> std::io::Result<()> {
     std::fs::rename(&beside, path)
 }
 
-fn open_store(folder: &Path) -> Result<(Store, Vec<Element>, Settings), String> {
+fn open_store(folder: &Path) -> Result<(Store, Book, Settings), String> {
     if !folder.is_dir() {
         return Err(format!("The folder {} is not there", folder.display()));
     }
@@ -90,6 +89,16 @@ fn yes(text: String) -> bool {
         == rfd::MessageDialogResult::Yes
 }
 
+fn message(text: String) {
+    rfd::MessageDialog::new().set_level(rfd::MessageLevel::Error).set_title("rsdraw").set_description(text).show();
+}
+
+/// A drawing's name as a file name Windows accepts.
+fn file_name(name: &str) -> String {
+    let safe: String = name.chars().map(|c| if c.is_control() || r#"<>:"/\|?*"#.contains(c) { '_' } else { c }).collect();
+    format!("{safe}.rsdraw")
+}
+
 fn drawing_dialog() -> rfd::FileDialog {
     rfd::FileDialog::new().add_filter("rsdraw drawing", &["rsdraw"])
 }
@@ -101,25 +110,21 @@ impl App {
             open_store(&self.files.folder)
         });
         match opened {
-            Ok((store, elements, settings)) => {
-                self.load(ctx, elements, settings);
+            Ok((store, book, settings)) => {
+                self.load(ctx, book, settings);
                 self.start_saving(ctx, store);
             }
             Err(e) => self.files.problem = e,
         }
     }
 
-    /// Show a saved drawing in place of what is there.
-    fn load(&mut self, ctx: &egui::Context, elements: Vec<Element>, s: Settings) {
-        self.next_seed = elements.iter().map(|e| e.id.max(e.seed).saturating_add(1)).fold(self.next_seed, u64::max);
-        self.drawing.elements = Arc::new(elements.into_iter().map(Arc::new).collect());
-        self.selection.clear();
-        self.history = History::default();
-        self.draft = None;
-        self.revision += 1;
-        self.view = View::default();
-        self.view.zoom_to(Point::ZERO, s.zoom);
-        self.view.offset = Vec2::new(s.x, s.y);
+    /// Show saved drawings in place of what is there.
+    fn load(&mut self, ctx: &egui::Context, book: Book, s: Settings) {
+        let elements = book.sheets.iter().flat_map(|sheet| sheet.elements.iter());
+        self.next_seed = elements.map(|e| e.id.max(e.seed).saturating_add(1)).fold(self.next_seed, u64::max);
+        self.book = book;
+        self.tabs.forget();
+        self.show_current();
         self.grid = s.grid;
         self.dark = s.dark;
         ctx.set_theme(if s.dark { egui::Theme::Dark } else { egui::Theme::Light });
@@ -130,16 +135,13 @@ impl App {
 
     fn state(&self) -> State {
         let settings = Settings {
-            zoom: self.view.zoom,
-            x: self.view.offset.x,
-            y: self.view.offset.y,
             grid: self.grid,
             dark: self.dark,
             look: self.style.look,
             fill: self.style.fill,
             keep_tool: self.keep_tool,
         };
-        State { drawing: self.drawing.elements.clone(), settings }
+        State { book: self.book_now(), settings }
     }
 
     /// Autosave into `store` from now on. What is shown counts as already saved.
@@ -161,7 +163,7 @@ impl App {
             return;
         }
         let state = self.state();
-        if self.files.sent.as_ref().is_some_and(|sent| sent.same(&state)) {
+        if self.files.sent.as_ref() == Some(&state) {
             return;
         }
         if let Some(saver) = &mut self.files.saver {
@@ -199,8 +201,16 @@ impl App {
             Ask::Import => self.import(window),
             Ask::Export => self.export(ctx, window),
             Ask::Folder => self.change_folder(ctx, window),
+            Ask::Delete(id) => self.confirm_delete(id),
         }
         ctx.request_repaint();
+    }
+
+    fn confirm_delete(&mut self, id: u64) {
+        let Some(sheet) = self.book.sheet(id) else { return };
+        if yes(format!("Delete \"{}\" for good? This cannot be undone.", sheet.name)) {
+            self.delete_drawing(id);
+        }
     }
 
     fn import(&mut self, window: &eframe::Frame) {
@@ -219,7 +229,8 @@ impl App {
     }
 
     fn export(&mut self, ctx: &egui::Context, window: &eframe::Frame) {
-        let Some(path) = drawing_dialog().set_parent(window).set_file_name("drawing.rsdraw").save_file() else { return };
+        let name = self.book.sheet(self.book.current).map_or_else(String::new, |s| file_name(&s.name));
+        let Some(path) = drawing_dialog().set_parent(window).set_file_name(name).save_file() else { return };
         let text = format::write(&self.drawing.elements);
         let (done, outcome) = mpsc::channel();
         let ctx = ctx.clone();
@@ -236,27 +247,28 @@ impl App {
         self.files.note = "Exporting\u{2026}".into();
     }
 
-    /// Save where we are, then show the drawing of another folder (a new one starts empty). Shapes
+    /// Save where we are, then show the drawings of another folder (a new one starts empty). Drawings
     /// that could not be saved where they were come along, so they are not lost.
     fn change_folder(&mut self, ctx: &egui::Context, window: &eframe::Frame) {
-        let dialog = rfd::FileDialog::new().set_parent(window).set_title("Folder for the drawing");
+        let dialog = rfd::FileDialog::new().set_parent(window).set_title("Folder for the drawings");
         let Some(folder) = dialog.set_directory(&self.files.folder).pick_folder() else { return };
         if self.files.saver.is_some() && folder == self.files.folder {
             return;
         }
         let state = self.state();
         let mut old = self.files.saver.take().and_then(Saver::stop);
-        let saved = old.as_mut().is_some_and(|store| store.save(&state.drawing, &state.settings).is_ok());
+        let saved = old.as_mut().is_some_and(|store| store.save(&state.book, &state.settings).is_ok());
         match open_store(&folder) {
-            Ok((store, elements, settings)) => {
+            Ok((store, book, settings)) => {
                 drop(old);
-                let along: Vec<Element> = if saved { Vec::new() } else { state.drawing.iter().map(|e| Element::clone(e)).collect() };
-                self.load(ctx, elements, settings);
+                let along: Vec<Sheet> =
+                    if saved { Vec::new() } else { state.book.sheets.into_iter().filter(|s| !s.elements.is_empty()).collect() };
+                self.load(ctx, book, settings);
                 self.start_saving(ctx, store);
                 self.files.note = String::new();
                 if !along.is_empty() {
-                    self.files.note = "The unsaved shapes were added to this folder's drawing".into();
-                    self.add(along);
+                    self.files.note = "The unsaved drawings were added to this folder".into();
+                    self.change_book(|book| along.into_iter().for_each(|sheet| book.take_in(sheet)));
                 }
                 self.files.folder = folder;
                 let remembered = home().and_then(|home| {
@@ -283,18 +295,20 @@ impl App {
         let state = self.state();
         if let Some(mut store) = self.files.saver.take().and_then(Saver::stop) {
             loop {
-                match store.save(&state.drawing, &state.settings) {
+                match store.save(&state.book, &state.settings) {
                     Ok(()) => return,
                     Err(e) if yes(format!("The last changes could not be saved: {e}\n\nTry again?")) => {}
                     Err(_) => break,
                 }
             }
         }
-        while !state.drawing.is_empty() && yes("The drawing is not saved. Save a copy to a file?".into()) {
-            let Some(path) = drawing_dialog().set_file_name("drawing.rsdraw").save_file() else { continue };
-            match write_file(&path, &format::write(&state.drawing)) {
-                Ok(()) => break,
-                Err(e) => self.files.note = e.to_string(),
+        for sheet in state.book.sheets.iter().filter(|s| !s.elements.is_empty()) {
+            while yes(format!("\"{}\" is not saved. Save a copy to a file?", sheet.name)) {
+                let Some(path) = drawing_dialog().set_file_name(file_name(&sheet.name)).save_file() else { continue };
+                match write_file(&path, &format::write(&sheet.elements)) {
+                    Ok(()) => break,
+                    Err(e) => message(format!("The copy could not be written: {e}")),
+                }
             }
         }
     }

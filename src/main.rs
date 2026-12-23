@@ -2,6 +2,7 @@
 
 mod app;
 mod bench;
+mod book;
 mod canvas;
 mod clip;
 mod doc;
@@ -16,6 +17,7 @@ mod select;
 mod shapes;
 mod sketch;
 mod store;
+mod tabs;
 mod theme;
 mod tools;
 mod view;

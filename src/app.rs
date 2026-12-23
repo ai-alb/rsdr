@@ -5,6 +5,7 @@ use eframe::{egui, egui_wgpu::RenderState};
 use vello_common::kurbo::{Affine, Point, Size, Vec2};
 
 use crate::bench::{Bench, CANVAS};
+use crate::book::Book;
 use crate::canvas::Canvas;
 use crate::doc::{self, Document, Fill, Look, Shape, Style};
 use crate::files::Files;
@@ -12,6 +13,7 @@ use crate::history::History;
 use crate::overlay;
 use crate::select::Selection;
 use crate::shapes::{Content, Load};
+use crate::tabs::Tabs;
 use crate::tools::{Draft, Tool};
 use crate::view::View;
 
@@ -34,6 +36,10 @@ pub struct App {
     pub(crate) grid: bool,
     pub(crate) dark: bool,
     pub(crate) files: Files,
+    /// All drawings. The shown one is worked on in `drawing` and `view`; its entry here lags.
+    pub(crate) book: Book,
+    pub(crate) tabs: Tabs,
+    /// The shown drawing.
     pub(crate) drawing: Document,
     /// Goes up with every change to what is drawn.
     pub(crate) revision: usize,
@@ -65,6 +71,8 @@ impl App {
             grid: false,
             dark: true,
             files: Files::default(),
+            book: Book::default(),
+            tabs: Tabs::default(),
             drawing: Document::default(),
             revision: 0,
             tool: Tool::Select,
@@ -165,6 +173,9 @@ impl eframe::App for App {
             ui.horizontal(|ui| {
                 ui.add_enabled_ui(!running, |ui| self.file_bar(ui));
             });
+            ui.horizontal(|ui| {
+                ui.add_enabled_ui(!running, |ui| ui.horizontal(|ui| self.tab_strip(ui)));
+            });
         });
         let mut command = if running { None } else { self.keys(ui.ctx()) };
         egui::Panel::bottom("view").show(ui, |ui| {
@@ -233,6 +244,7 @@ impl eframe::App for App {
         egui::Panel::right("selection").resizable(false).exact_size(120.0).show(ui, |ui| {
             ui.add_enabled_ui(!running, |ui| self.selection_panel(ui));
         });
+        self.drawings_panel(ui, !running);
         egui::CentralPanel::default().frame(egui::Frame::NONE).show(ui, |ui| {
             let (rect, resp) = ui.allocate_exact_size(ui.available_size(), egui::Sense::click_and_drag());
             let ppp = ui.ctx().pixels_per_point() as f64;
