@@ -75,7 +75,7 @@ mod tests {
     use vello_common::kurbo::Point;
 
     fn element(id: u64) -> Element {
-        Element { id, shape: Shape::Line, from: Point::ZERO, to: Point::new(1.0, 1.0), mid: Vec::new(), angle: 0.0, style: Style::default(), seed: id }
+        Element { id, shape: Shape::Line, from: Point::ZERO, to: Point::new(1.0, 1.0), mid: Vec::new(), angle: 0.0, style: Style::default(), seed: id, text: String::new() }
     }
 
     #[test]

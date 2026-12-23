@@ -10,14 +10,14 @@ use rusqlite::{params, Connection};
 use vello_common::kurbo::Point;
 
 use crate::book::{Book, Sheet};
-use crate::doc::{Element, Style};
+use crate::doc::{Element, Style, TEXT_SIZES};
 use crate::format;
 use crate::history::Snapshot;
 
 pub const FILE: &str = "rsdraw.db";
 /// Layout of the tables; a database with a higher number is left alone. 1 had no corners, dashes
 /// or opacity; 2 no arrowhead kinds.
-const LAYOUT: i64 = 3;
+const LAYOUT: i64 = 4;
 
 /// What is remembered besides the drawings.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -77,6 +77,12 @@ fn bends(text: &str) -> Option<Vec<Point>> {
         .collect()
 }
 
+/// The box of a text depends on the fonts of this computer.
+fn fitted(mut e: Element) -> Element {
+    e.fit();
+    e
+}
+
 impl Store {
     /// Open the database in `folder`, making it if there is none, and read it.
     pub fn open(folder: &Path) -> Result<(Self, Book, Settings), String> {
@@ -98,7 +104,8 @@ impl Store {
                 width REAL NOT NULL, look TEXT NOT NULL, seed INTEGER NOT NULL, round INTEGER NOT NULL DEFAULT 0,
                 dash TEXT NOT NULL DEFAULT 'solid', opacity INTEGER NOT NULL DEFAULT 100,
                 tail TEXT NOT NULL DEFAULT 'none', head TEXT NOT NULL DEFAULT 'arrow',
-                mid TEXT NOT NULL DEFAULT '', curved INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (drawing, place));
+                mid TEXT NOT NULL DEFAULT '', curved INTEGER NOT NULL DEFAULT 0,
+                text TEXT NOT NULL DEFAULT '', face TEXT NOT NULL DEFAULT 'hand', size REAL NOT NULL DEFAULT 36, PRIMARY KEY (drawing, place));
              CREATE TABLE IF NOT EXISTS setting (key TEXT PRIMARY KEY, value TEXT NOT NULL);
              ",
         )
@@ -120,7 +127,15 @@ impl Store {
             )
             .map_err(said)?;
         }
-        db.execute_batch("PRAGMA user_version = 3; COMMIT").map_err(said)?;
+        if (1..=3).contains(&layout) {
+            db.execute_batch(
+                "ALTER TABLE element ADD COLUMN text TEXT NOT NULL DEFAULT '';
+                 ALTER TABLE element ADD COLUMN face TEXT NOT NULL DEFAULT 'hand';
+                 ALTER TABLE element ADD COLUMN size REAL NOT NULL DEFAULT 36;",
+            )
+            .map_err(said)?;
+        }
+        db.execute_batch("PRAGMA user_version = 4; COMMIT").map_err(said)?;
         let mut store = Self { db, written: HashMap::new() };
         let sheets = store.sheets()?;
         store.written = sheets.iter().map(|s| (s.id, s.elements.clone())).collect();
@@ -150,7 +165,7 @@ impl Store {
     fn elements(&self, drawing: u64) -> Result<Vec<Element>, String> {
         let mut query = self
             .db
-            .prepare("SELECT id, shape, x0, y0, x1, y1, angle, stroke, fill_color, fill, width, look, seed, round, dash, opacity, tail, head, mid, curved FROM element WHERE drawing = ?1 ORDER BY place")
+            .prepare("SELECT id, shape, x0, y0, x1, y1, angle, stroke, fill_color, fill, width, look, seed, round, dash, opacity, tail, head, mid, curved, text, face, size FROM element WHERE drawing = ?1 ORDER BY place")
             .map_err(said)?;
         let rows = query
             .query_map([drawing as i64], |r| {
@@ -167,13 +182,14 @@ impl Store {
                 let names = format::shape_named(&shape).zip(format::fill_named(&fill)).zip(format::look_named(&look).zip(format::dash_named(&dash)));
                 let heads = format::head_named(&tail).zip(format::head_named(&head));
                 let (mid, curved): (String, bool) = (r.get(18)?, r.get(19)?);
-                Ok(names.zip(heads).zip(bends(&mid)).map(|((((shape, fill), (look, dash)), (tail, head)), mid)| {
-                    let style = Style { stroke, fill_color, fill, width, look, round, dash, opacity, tail, head, curved };
-                    Element { id: id as u64, shape, from, to, mid, angle, style, seed: seed as u64 }
+                let (text, face, size): (String, String, f64) = (r.get(20)?, r.get(21)?, r.get(22)?);
+                Ok(names.zip(heads).zip(bends(&mid)).zip(format::face_named(&face)).map(|(((((shape, fill), (look, dash)), (tail, head)), mid), face)| {
+                    let style = Style { stroke, fill_color, fill, width, look, round, dash, opacity, tail, head, curved, face, size };
+                    Element { id: id as u64, shape, from, to, mid, angle, style, seed: seed as u64, text }
                 }))
             })
             .map_err(said)?;
-        rows.map(|row| row.map_err(said)?.filter(format::sound).ok_or_else(|| "A saved drawing has a damaged shape".to_string()))
+        rows.map(|row| row.map_err(said)?.filter(format::sound).map(fitted).ok_or_else(|| "A saved drawing has a damaged shape".to_string()))
             .collect()
     }
 
@@ -198,6 +214,8 @@ impl Store {
                 tail: map.get("tail").and_then(|v| format::head_named(v)).unwrap_or(d.style.tail),
                 head: map.get("head").and_then(|v| format::head_named(v)).unwrap_or(d.style.head),
                 curved: flag("curved", d.style.curved),
+                face: map.get("face").and_then(|v| format::face_named(v)).unwrap_or(d.style.face),
+                size: map.get("size").and_then(|v| v.parse().ok()).filter(|v| (TEXT_SIZES.0..=TEXT_SIZES.1).contains(v)).unwrap_or(d.style.size),
             },
             keep_tool: flag("keep_tool", d.keep_tool),
         };
@@ -219,7 +237,7 @@ impl Store {
         change.execute("DELETE FROM drawing", [])?;
         {
             let mut add_sheet = change.prepare("INSERT INTO drawing VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")?;
-            let mut add = change.prepare("INSERT INTO element VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22)")?;
+            let mut add = change.prepare("INSERT INTO element VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25)")?;
             for (order, sheet) in book.sheets.iter().enumerate() {
                 let drawing = sheet.id as i64;
                 add_sheet.execute(params![order as i64, drawing, &*sheet.name, sheet.open, sheet.zoom, sheet.x, sheet.y])?;
@@ -251,6 +269,9 @@ impl Store {
                         format::head_name(e.style.head),
                         bends_text(&e.mid),
                         e.style.curved,
+                        &e.text,
+                        format::face_name(e.style.face),
+                        e.style.size,
                     ])?;
                 }
             }
@@ -271,6 +292,8 @@ impl Store {
                 ("tail", format::head_name(s.style.tail).to_string()),
                 ("head", format::head_name(s.style.head).to_string()),
                 ("curved", flag(s.style.curved)),
+                ("face", format::face_name(s.style.face).to_string()),
+                ("size", s.style.size.to_string()),
                 ("keep_tool", flag(s.keep_tool)),
             ] {
                 set.execute(params![key, value])?;
@@ -294,7 +317,7 @@ mod tests {
         assert!(book.sheets.len() == 1 && book.sheets[0].elements.is_empty() && settings == Settings::default());
         assert!(Store::open(&folder).err().is_some_and(|e| e.contains("another")));
         let style = Style { fill: Fill::Solid, look: Look::Sketch, round: true, dash: Dash::Dashed, opacity: 60, curved: true, tail: crate::doc::Head::Bar, head: crate::doc::Head::HollowDot, ..Style::default() };
-        let e = Element { id: 3, shape: Shape::Arrow, from: Point::new(1.5, -2.0), to: Point::new(30.0, 40.0), mid: vec![Point::new(5.5, -6.25), Point::new(0.1, 7.0)], angle: 0.0, style, seed: 8 };
+        let e = Element { id: 3, shape: Shape::Arrow, from: Point::new(1.5, -2.0), to: Point::new(30.0, 40.0), mid: vec![Point::new(5.5, -6.25), Point::new(0.1, 7.0)], angle: 0.0, style, seed: 8, text: String::new() };
         let new_shapes = Style { stroke: [9, 8, 7], fill: Fill::Hatch, look: Look::Rough, width: 2.0, ..style };
         let s = Settings { grid: true, dark: false, style: new_shapes, keep_tool: true };
         book.sheets[0].elements = Arc::new(vec![Arc::new(e.clone()), Arc::new(e.clone())]);
@@ -321,7 +344,7 @@ mod tests {
         }
         let left: i64 = store.db.query_row("SELECT count(*) FROM element", [], |r| r.get(0)).unwrap();
         assert_eq!(left, 2);
-        store.db.execute_batch("PRAGMA user_version = 4").unwrap();
+        store.db.execute_batch("PRAGMA user_version = 5").unwrap();
         drop(store);
         assert!(Store::open(&folder).err().is_some_and(|e| e.contains("newer")));
         std::fs::remove_dir_all(&folder).unwrap();

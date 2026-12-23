@@ -23,7 +23,10 @@ pub fn element(e: &Element) -> shapes::Element {
     let mut fill_rng = Rng::new(e.seed ^ 0x5EED);
     let mut items = Vec::new();
     let mut outline = BezPath::new();
-    if e.shape == Shape::Pen {
+    if e.shape == Shape::Text {
+        let letters = crate::text::outline(&e.text, style.face, style.size, e.rect().origin());
+        items.push(Item { path: letters, paint: Paint::Solid, color: style.stroke });
+    } else if e.shape == Shape::Pen {
         stroke(&mut outline, &e.points());
         outline = dashed(outline, style.dash, style.width);
     } else if e.shape.is_line() {
@@ -403,7 +406,7 @@ mod tests {
 
     fn made(shape: Shape, fill: Fill, look: Look) -> shapes::Element {
         let style = Style { fill, look, ..Style::default() };
-        element(&Element { id: 7, shape, from: Point::new(500.0, 400.0), to: Point::new(700.0, 520.0), mid: Vec::new(), angle: 0.0, style, seed: 7 })
+        element(&Element { id: 7, shape, from: Point::new(500.0, 400.0), to: Point::new(700.0, 520.0), mid: Vec::new(), angle: 0.0, style, seed: 7, text: String::new() })
     }
 
     #[test]
@@ -436,7 +439,7 @@ mod tests {
     fn corners_dashes_and_opacity() {
         let of = |round, dash, look, opacity| {
             let style = Style { round, dash, look, opacity, fill: Fill::Hatch, ..Style::default() };
-            element(&Element { id: 1, shape: Shape::Rectangle, from: Point::ZERO, to: Point::new(200.0, 120.0), mid: Vec::new(), angle: 0.0, style, seed: 1 })
+            element(&Element { id: 1, shape: Shape::Rectangle, from: Point::ZERO, to: Point::new(200.0, 120.0), mid: Vec::new(), angle: 0.0, style, seed: 1, text: String::new() })
         };
         let moves = |e: &shapes::Element| e.items(false)[1].path.elements().iter().filter(|p| matches!(p, kurbo::PathEl::MoveTo(_))).count();
         assert_eq!(moves(&of(false, Dash::Solid, Look::Clean, 100)), 1);
@@ -465,7 +468,7 @@ mod tests {
         use Head::*;
         let of = |shape, tail, head| {
             let style = Style { tail, head, ..Style::default() };
-            element(&Element { id: 1, shape, from: Point::ZERO, to: Point::new(200.0, 0.0), mid: Vec::new(), angle: 0.0, style, seed: 1 })
+            element(&Element { id: 1, shape, from: Point::ZERO, to: Point::new(200.0, 0.0), mid: Vec::new(), angle: 0.0, style, seed: 1, text: String::new() })
         };
         let bare = of(Shape::Arrow, None, None).items(false)[0].path.elements().len();
         for kind in [Open, Double, Half, Triangle, HollowTriangle, Diamond, HollowDiamond, Dot, HollowDot, Bar, Crow, Cross] {

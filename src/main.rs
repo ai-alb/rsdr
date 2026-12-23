@@ -21,6 +21,7 @@ mod shapes;
 mod sketch;
 mod store;
 mod tabs;
+mod text;
 mod theme;
 mod tools;
 mod view;

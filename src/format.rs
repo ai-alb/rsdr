@@ -6,19 +6,23 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 use vello_common::kurbo::Point;
 
-use crate::doc::{Dash, Element, Fill, Head, Look, Shape, Style, MOST_BENDS};
+use crate::doc::{Dash, Element, Face, Fill, Head, Look, Shape, Style, MOST_BENDS, TEXT_SIZES};
 
 const APP: &str = "rsdraw";
-/// Version 1 had no corners, dashes or opacity; version 2 no arrowhead kinds.
-const VERSION: u64 = 3;
+/// Version 1 had no corners, dashes or opacity; version 2 no arrowhead kinds;
+/// version 3 no text.
+const VERSION: u64 = 4;
+/// The longest text of one element, in bytes.
+pub const MOST_TEXT: usize = 100_000;
 /// Coordinates further out than this are a damaged file.
 const FAR: f64 = 1e9;
 const WIDEST: f64 = 1000.0;
 /// Ids and seeds count up from the largest one read, so none may be near the end of the range.
 const MOST: u64 = 1 << 53;
 
-const SHAPES: [(Shape, &str); 6] =
-    [(Shape::Rectangle, "rectangle"), (Shape::Diamond, "diamond"), (Shape::Ellipse, "ellipse"), (Shape::Line, "line"), (Shape::Arrow, "arrow"), (Shape::Pen, "pen")];
+const SHAPES: [(Shape, &str); 7] =
+    [(Shape::Rectangle, "rectangle"), (Shape::Diamond, "diamond"), (Shape::Ellipse, "ellipse"), (Shape::Line, "line"), (Shape::Arrow, "arrow"), (Shape::Pen, "pen"), (Shape::Text, "text")];
+const FACES: [(Face, &str); 4] = [(Face::Hand, "hand"), (Face::Sans, "normal"), (Face::Serif, "serif"), (Face::Code, "code")];
 const FILLS: [(Fill, &str); 3] = [(Fill::None, "none"), (Fill::Hatch, "hatch"), (Fill::Solid, "solid")];
 const DASHES: [(Dash, &str); 3] = [(Dash::Solid, "solid"), (Dash::Dashed, "dashed"), (Dash::Dotted, "dotted")];
 const LOOKS: [(Look, &str); 3] = [(Look::Clean, "clean"), (Look::Sketch, "sketch"), (Look::Rough, "rough")];
@@ -87,11 +91,20 @@ pub fn head_named(name: &str) -> Option<Head> {
     named(&HEADS, name)
 }
 
+pub fn face_name(v: Face) -> &'static str {
+    name_of(&FACES, v)
+}
+
+pub fn face_named(name: &str) -> Option<Face> {
+    named(&FACES, name)
+}
+
 /// Whether the numbers of an element from a file or the database can be drawn.
 pub fn sound(e: &Element) -> bool {
     let near = [e.from.x, e.from.y, e.to.x, e.to.y].iter().all(|v| v.is_finite() && v.abs() <= FAR);
     let bends = e.mid.len() <= MOST_BENDS && e.mid.iter().all(|p| [p.x, p.y].iter().all(|v| v.is_finite() && v.abs() <= FAR));
-    near && bends && e.id < MOST && e.seed < MOST && e.angle.is_finite() && e.style.width > 0.0 && e.style.width <= WIDEST && (1..=100).contains(&e.style.opacity)
+    let text = e.text.len() <= MOST_TEXT && (TEXT_SIZES.0..=TEXT_SIZES.1).contains(&e.style.size);
+    near && bends && text && e.id < MOST && e.seed < MOST && e.angle.is_finite() && e.style.width > 0.0 && e.style.width <= WIDEST && (1..=100).contains(&e.style.opacity)
 }
 
 pub fn write(elements: &[Arc<Element>]) -> String {
@@ -115,6 +128,9 @@ pub fn write(elements: &[Arc<Element>]) -> String {
                 "tail": head_name(e.style.tail),
                 "head": head_name(e.style.head),
                 "seed": e.seed,
+                "text": e.text,
+                "face": face_name(e.style.face),
+                "size": e.style.size,
             })
         })
         .collect();
@@ -143,13 +159,16 @@ fn element(v: &Value) -> Option<Element> {
         tail: head("tail", Head::None)?,
         head: head("head", Head::Open)?,
         curved: v.get("curved").map_or(Some(false), Value::as_bool)?,
+        face: v.get("face").map_or(Some(Face::Hand), |f| f.as_str().and_then(face_named))?,
+        size: v.get("size").map_or(Some(Style::default().size), Value::as_f64)?,
     };
     let point = |p: &Value| match p.as_array()?.as_slice() {
         [x, y] => Some(Point::new(x.as_f64()?, y.as_f64()?)),
         _ => None,
     };
     let mid = v.get("mid").map_or(Some(Vec::new()), |m| m.as_array()?.iter().map(point).collect())?;
-    let e = Element {
+    let typed = v.get("text").map_or(Some(""), Value::as_str)?.to_string();
+    let mut e = Element {
         mid,
         id: 0,
         shape: shape_named(text("type")?)?,
@@ -158,8 +177,14 @@ fn element(v: &Value) -> Option<Element> {
         angle: number("angle")?,
         style,
         seed: v.get("seed")?.as_u64()?,
+        text: typed,
     };
-    sound(&e).then_some(e)
+    if !sound(&e) {
+        return None;
+    }
+    // the box depends on the fonts of this computer
+    e.fit();
+    Some(e)
 }
 
 /// The elements of a file, without ids yet. All or nothing: one bad element refuses the file,
@@ -183,12 +208,12 @@ mod tests {
     #[test]
     fn a_file_reads_back_as_written() {
         let style = Style { fill: Fill::Hatch, look: Look::Rough, round: true, dash: Dash::Dotted, opacity: 30, curved: true, tail: Head::Dot, head: Head::Crow, ..Style::default() };
-        let e = Element { id: 0, shape: Shape::Diamond, from: Point::new(-3.5, 0.1), to: Point::new(100.0, 40.0), mid: vec![Point::new(7.5, -2.0)], angle: 0.7, style, seed: 9 };
+        let e = Element { id: 0, shape: Shape::Diamond, from: Point::new(-3.5, 0.1), to: Point::new(100.0, 40.0), mid: vec![Point::new(7.5, -2.0)], angle: 0.7, style, seed: 9, text: String::new() };
         let text = write(&[Arc::new(e.clone())]);
         assert_eq!(read(&text), Ok(vec![e]));
         assert!(read(&text.replace("diamond", "star")).is_err());
         assert!(read(&text.replace("100.0", "1e300")).is_err());
-        assert!(read(&text.replace("\"version\":3", "\"version\":4")).is_err());
+        assert!(read(&text.replace("\"version\":4", "\"version\":5")).is_err());
         assert!(read(&text.replace("dotted", "wavy")).is_err());
         let old = r#"{"app":"rsdraw","version":1,"elements":[{"type":"line","x0":0,"y0":0,"x1":1,"y1":1,"angle":0,"stroke":[0,0,0],"fillColor":[0,0,0],"fill":"none","width":2,"look":"clean","seed":1}]}"#;
         assert_eq!(read(old).map(|e| (e[0].style.dash, e[0].style.opacity)), Ok((Dash::Solid, 100)));

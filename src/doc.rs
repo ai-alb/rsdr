@@ -17,6 +17,8 @@ pub enum Shape {
     Arrow,
     /// A freehand stroke. Its points are `from`, `mid`, `to`; it turns like a box.
     Pen,
+    /// Typed text. `from` and `to` are opposite corners of the box its letters take.
+    Text,
 }
 
 impl Shape {
@@ -66,6 +68,18 @@ impl Look {
     }
 }
 
+/// The kind of font text is set in.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Face {
+    Hand,
+    Sans,
+    Serif,
+    Code,
+}
+
+/// The smallest and largest text size.
+pub const TEXT_SIZES: (f64, f64) = (6.0, 400.0);
+
 /// What an arrow carries at an end.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Head {
@@ -102,11 +116,15 @@ pub struct Style {
     /// Arrows only: the head where the arrow starts (`tail`) and where it ends (`head`).
     pub tail: Head,
     pub head: Head,
+    /// Text only.
+    pub face: Face,
+    /// Text only: the height of the letters in drawing units.
+    pub size: f64,
 }
 
 impl Default for Style {
     fn default() -> Self {
-        Self { stroke: [30, 30, 30], fill_color: [165, 216, 255], fill: Fill::None, width: 4.0, look: Look::Clean, round: false, dash: Dash::Solid, opacity: 100, tail: Head::None, head: Head::Open, curved: false }
+        Self { stroke: [30, 30, 30], fill_color: [165, 216, 255], fill: Fill::None, width: 4.0, look: Look::Clean, round: false, dash: Dash::Solid, opacity: 100, tail: Head::None, head: Head::Open, curved: false, face: Face::Hand, size: 36.0 }
     }
 }
 
@@ -124,6 +142,8 @@ pub enum Prop {
     Tail(Head),
     Head(Head),
     Curve(bool),
+    Face(Face),
+    Size(f64),
 }
 
 impl Prop {
@@ -132,10 +152,12 @@ impl Prop {
         match self {
             Prop::Background(_) | Prop::Fill(_) => shape.is_box(),
             // a freehand stroke is hand-drawn already
-            Prop::Look(_) => shape != Shape::Pen,
+            Prop::Look(_) => shape != Shape::Pen && shape != Shape::Text,
             Prop::Round(_) => shape == Shape::Rectangle,
             Prop::Tail(_) | Prop::Head(_) => shape == Shape::Arrow,
             Prop::Curve(_) => shape.is_line(),
+            Prop::Face(_) | Prop::Size(_) => shape == Shape::Text,
+            Prop::Width(_) | Prop::Dash(_) => shape != Shape::Text,
             _ => true,
         }
     }
@@ -159,6 +181,8 @@ impl Prop {
             Prop::Tail(tail) => style.tail = tail,
             Prop::Head(head) => style.head = head,
             Prop::Curve(curved) => style.curved = curved,
+            Prop::Face(face) => style.face = face,
+            Prop::Size(size) => style.size = size.clamp(TEXT_SIZES.0, TEXT_SIZES.1),
         }
     }
 }
@@ -181,9 +205,21 @@ pub struct Element {
     pub style: Style,
     /// Fixes the wobble, so a shape looks the same every time it is drawn.
     pub seed: u64,
+    /// Text only: what was typed, lines ended by `\n`.
+    pub text: String,
 }
 
 impl Element {
+    /// Give a text element the box its letters take now, keeping its top left corner where it
+    /// is. Other shapes are left alone.
+    pub fn fit(&mut self) {
+        if self.shape == Shape::Text {
+            let at = self.rect().origin();
+            self.from = at;
+            self.to = at + crate::text::measure(&self.text, self.style.face, self.style.size);
+        }
+    }
+
     pub fn rect(&self) -> Rect {
         Rect::from_points(self.from, self.to)
     }
