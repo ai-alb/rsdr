@@ -3,12 +3,16 @@
 use std::time::Instant;
 
 use eframe::{egui, egui_wgpu::RenderState, wgpu};
-use vello_common::kurbo::{Affine, Rect, Stroke};
+use vello_common::kurbo::{Affine, BezPath, Rect, Stroke};
 use vello::OverflowState;
 use vello_common::peniko::Color;
 
 use crate::bench::{Kind, Sample};
-use crate::shapes::{elements, is_simple, visible, Content, Element, Item, Paint, Rgb};
+use crate::doc::Document;
+use crate::view::grid_lines;
+use crate::shapes::{elements, from_document, is_simple, visible, Content, Element, Item, Load, Paint, Rgb};
+
+const GRID: Rgb = [230, 233, 238];
 
 struct Target {
     texture: wgpu::Texture,
@@ -23,11 +27,13 @@ struct Target {
 #[derive(Default)]
 pub struct Canvas {
     target: Option<Target>,
-    last: Option<(Kind, Affine, Content)>,
+    last: Option<(Kind, Affine, Content, bool)>,
     /// Compute `vello`: built on first use (compiles shaders).
     vello: Option<vello::Renderer>,
     frame: vello::Scene,
-    /// The test drawing, built once per content.
+    /// The test drawing (empty for the benchmark's one huge path).
+    document: Document,
+    /// What is drawn for it, built once per content.
     elements: Vec<Element>,
     loaded: Option<Content>,
     /// For `Kind::Reuse`: each element encoded once, full and simple form.
@@ -47,7 +53,8 @@ impl Canvas {
     /// The benchmark also gets no `vello_gpu` fallback, so it shows what compute `vello` alone does.
     /// `clear`: wipe the canvas before compute `vello`, so a frame it fails to draw shows as blank.
     #[allow(clippy::too_many_arguments)]
-    pub fn draw(&mut self, rs: &RenderState, size: (u16, u16), kind: Kind, view: Affine, content: Content, always: bool, wait: bool, clear: bool) -> Option<egui::TextureId> {
+    /// `grid`: pixels per screen point if the background grid is shown.
+    pub fn draw(&mut self, rs: &RenderState, size: (u16, u16), kind: Kind, view: Affine, content: Content, grid: Option<f64>, always: bool, wait: bool, clear: bool) -> Option<egui::TextureId> {
         if self.target.as_ref().map_or(true, |t| t.size != size) {
             if let Some(old) = self.target.take() {
                 rs.renderer.write().free_texture(&old.id);
@@ -73,14 +80,14 @@ impl Canvas {
                 }
                 OverflowState::Stuck => {
                     stuck = true;
-                    if let Some((_, drawn_view, drawn)) = self.last {
+                    if let Some((_, drawn_view, drawn, _)) = self.last {
                         self.stuck = Some((drawn_view, drawn));
                         redraw = !wait;
                     }
                 }
             }
         }
-        if !always && !redraw && self.last == Some((kind, view, content)) {
+        if !always && !redraw && self.last == Some((kind, view, content, grid.is_some())) {
             return Some(id);
         }
         self.fallback = kind == Kind::Grow && !wait && self.stuck.is_some_and(|(at, what)| what == content && near(at, view, size));
@@ -88,14 +95,22 @@ impl Canvas {
             self.clear(rs);
         }
         if self.loaded != Some(content) {
-            self.elements = elements(content);
+            (self.document, self.elements) = match content.load {
+                Load::Grid => {
+                    let document = Document::test_grid(content.count);
+                    let elements = from_document(&document, content.heavy);
+                    (document, elements)
+                }
+                Load::Huge => (Document::default(), elements(content)),
+            };
             self.pieces = std::iter::repeat_with(Default::default).take(self.elements.len()).collect();
             self.loaded = Some(content);
         }
+        let lines = grid.and_then(|ppp| grid_lines(view, size.0.into(), size.1.into(), ppp).map(|path| (path, ppp)));
         self.times = match kind {
-            Kind::Gpu => self.draw_gpu(rs, view),
-            Kind::Grow if self.fallback => self.draw_gpu(rs, view),
-            Kind::Vello | Kind::Reuse | Kind::Grow => self.draw_vello(rs, kind, view),
+            Kind::Gpu => self.draw_gpu(rs, view, lines),
+            Kind::Grow if self.fallback => self.draw_gpu(rs, view, lines),
+            Kind::Vello | Kind::Reuse | Kind::Grow => self.draw_vello(rs, kind, view, lines),
         };
         if kind == Kind::Grow {
             self.times.grew = grew;
@@ -108,7 +123,7 @@ impl Canvas {
             finish(rs);
             self.times.gpu = millis(start);
         }
-        self.last = Some((kind, view, content));
+        self.last = Some((kind, view, content, grid.is_some()));
         Some(id)
     }
 
@@ -120,6 +135,11 @@ impl Canvas {
     /// Number of elements in the drawing.
     pub fn total(&self) -> usize {
         self.elements.len()
+    }
+
+    /// The box around the drawing, for zoom to fit.
+    pub fn bounds(&self) -> Option<Rect> {
+        self.document.bounds()
     }
 
     /// Forget grown buffers, so the next benchmark case starts from the defaults.
@@ -144,13 +164,13 @@ impl Canvas {
         );
     }
 
-    fn draw_gpu(&mut self, rs: &RenderState, view: Affine) -> Sample {
+    fn draw_gpu(&mut self, rs: &RenderState, view: Affine, lines: Option<(BezPath, f64)>) -> Sample {
         let Some(t) = self.target.as_mut() else { return Sample::default() };
         let start = Instant::now();
         let shown = visible(&self.elements, view, t.size.0.into(), t.size.1.into());
         let culled = Instant::now();
         let simple = is_simple(view);
-        build(&mut t.scene, view, shown.iter().flat_map(|&i| self.elements[i].items(simple)));
+        build(&mut t.scene, view, lines, shown.iter().flat_map(|&i| self.elements[i].items(simple)));
         let built = Instant::now();
         let mut encoder = rs.device.create_command_encoder(&Default::default());
         let done = t.renderer.render(
@@ -168,7 +188,7 @@ impl Canvas {
         Sample { cull: (culled - start).as_secs_f32() * 1000.0, scene: (built - culled).as_secs_f32() * 1000.0, render: millis(built), shown: shown.len(), ..Default::default() }
     }
 
-    fn draw_vello(&mut self, rs: &RenderState, kind: Kind, view: Affine) -> Sample {
+    fn draw_vello(&mut self, rs: &RenderState, kind: Kind, view: Affine, lines: Option<(BezPath, f64)>) -> Sample {
         let Some(t) = self.target.as_ref() else { return Sample::default() };
         let renderer = self.vello.get_or_insert_with(|| {
             let options = vello::RendererOptions { antialiasing_support: vello::AaSupport::area_only(), ..Default::default() };
@@ -180,6 +200,9 @@ impl Canvas {
         let culled = Instant::now();
         let simple = is_simple(view);
         let area = view.inverse().transform_rect_bbox(Rect::new(0.0, 0.0, t.size.0.into(), t.size.1.into()));
+        if let Some((path, width)) = &lines {
+            self.frame.stroke(&Stroke::new(*width), Affine::IDENTITY, color(GRID), None, path);
+        }
         for &i in &shown {
             // a huge element reaching past the view is cut down and encoded anew for this view
             if kind == Kind::Grow {
@@ -306,11 +329,16 @@ fn new_target(rs: &RenderState, size: (u16, u16)) -> Target {
 }
 
 /// The caller passes only what is on screen.
-fn build<'a>(scene: &mut vello_gpu::Scene, view: Affine, items: impl Iterator<Item = &'a Item>) {
+fn build<'a>(scene: &mut vello_gpu::Scene, view: Affine, lines: Option<(BezPath, f64)>, items: impl Iterator<Item = &'a Item>) {
     scene.reset();
     scene.set_transform(Affine::IDENTITY);
     scene.set_paint(Color::from_rgb8(255, 255, 255));
     scene.fill_rect(&Rect::new(0.0, 0.0, 8192.0, 8192.0));
+    if let Some((path, width)) = lines {
+        scene.set_paint(color(GRID));
+        scene.set_stroke(Stroke::new(width));
+        scene.stroke_path(&path);
+    }
     scene.set_transform(view);
     for item in items {
         scene.set_paint(color(item.color));

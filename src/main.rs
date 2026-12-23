@@ -4,7 +4,9 @@ mod app;
 mod bench;
 mod canvas;
 mod clip;
+mod doc;
 mod shapes;
+mod view;
 
 use eframe::egui;
 

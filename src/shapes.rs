@@ -7,6 +7,7 @@
 use vello_common::kurbo::{Affine, BezPath, Ellipse, Point, Rect, Shape, Vec2};
 
 use crate::clip;
+use crate::doc::{self, Document};
 
 pub type Rgb = [u8; 3];
 
@@ -16,8 +17,8 @@ const LINE: Rgb = [30, 30, 30];
 const GAP: f64 = 8.0;
 /// An element reaching this little past the view is not worth cutting.
 const SLACK: f64 = 16.0;
+/// Width of a test shape, for deciding when shapes are tiny.
 const WIDTH: f64 = 70.0;
-const HEIGHT: f64 = 50.0;
 /// A shape narrower than this many pixels is drawn in its simple form.
 const SIMPLE_BELOW: f64 = 16.0;
 
@@ -90,7 +91,7 @@ pub struct Content {
 
 pub fn elements(content: Content) -> Vec<Element> {
     match content.load {
-        Load::Grid => grid(content.count, content.heavy),
+        Load::Grid => from_document(&Document::test_grid(content.count), content.heavy),
         Load::Huge => vec![huge(content.count)],
     }
 }
@@ -120,14 +121,15 @@ fn huge(segments: usize) -> Element {
     Element { bounds, full, simple: Vec::new(), big: true }
 }
 
-fn grid(count: usize, heavy: bool) -> Vec<Element> {
-    let columns = (count as f64).sqrt().ceil() as usize;
-    (0..count)
-        .map(|i| {
-            let x = (i % columns) as f64 * 90.0 + 20.0;
-            let y = (i / columns) as f64 * 70.0 + 20.0;
-            let r = Rect::new(x, y, x + WIDTH, y + HEIGHT);
-            let round = i % 2 == 1;
+/// What the renderers draw for each element of the document.
+pub fn from_document(document: &Document, heavy: bool) -> Vec<Element> {
+    document
+        .elements
+        .iter()
+        .enumerate()
+        .map(|(i, element)| {
+            let r = element.rect;
+            let round = element.shape == doc::Shape::Ellipse;
             let path = if round { Ellipse::from_rect(r).to_path(0.1) } else { r.to_path(0.1) };
             let plain = vec![
                 Item { path: path.clone(), paint: Paint::Fill, color: FILL },
