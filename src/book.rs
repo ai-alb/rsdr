@@ -125,22 +125,6 @@ impl Book {
         self.sheets.push(sheet);
     }
 
-    /// Put a deleted drawing back at its place in the list and show it. `stand_in` is the empty
-    /// drawing made when the last one was deleted: it goes again if nothing was done with it.
-    /// Returns the drawing's number, which changes if it has been taken since.
-    pub fn restore(&mut self, place: usize, mut sheet: Sheet, stand_in: Option<u64>) -> u64 {
-        if let Some(stand_in) = stand_in {
-            self.sheets.retain(|s| s.id != stand_in || !s.elements.is_empty() || &*s.name != "Drawing 1");
-        }
-        if self.sheets.iter().any(|s| s.id == sheet.id) {
-            sheet.id = self.next_id();
-        }
-        let id = sheet.id;
-        self.sheets.insert(place.min(self.sheets.len()), sheet);
-        self.show(id);
-        id
-    }
-
     /// Put a drawing's tab away; the drawing stays. The last tab cannot be closed.
     pub fn close(&mut self, id: u64) {
         let Some(i) = self.place(id) else { return };
@@ -155,19 +139,16 @@ impl Book {
         }
     }
 
-    /// Take a drawing out of the book. If it was the only one an empty one takes its place, and
-    /// that one's number is returned.
-    pub fn delete(&mut self, id: u64) -> Option<u64> {
-        let i = self.place(id)?;
+    /// Remove a drawing for good.
+    pub fn delete(&mut self, id: u64) {
+        let Some(i) = self.place(id) else { return };
         // the empty drawing that replaces the last one gets a number of its own
         let fresh = self.next_id();
         self.sheets.remove(i);
-        let stand_in = self.sheets.is_empty().then_some(fresh);
-        if stand_in.is_some() {
+        if self.sheets.is_empty() {
             self.sheets.push(Sheet::new(fresh, "Drawing 1"));
         }
         self.settle(i);
-        stand_in
     }
 
     /// An empty name is ignored.
@@ -209,21 +190,6 @@ mod tests {
         book.delete(2);
         assert_eq!(names(&book), ["Drawing 1 *"]);
         assert_eq!(book.current, 3);
-    }
-
-    #[test]
-    fn deleted_drawings_come_back() {
-        let mut book = Book::default();
-        book.add();
-        let second = book.sheets[1].clone();
-        assert_eq!(book.delete(2), None);
-        let first = book.sheets[0].clone();
-        let stand_in = book.delete(1);
-        assert_eq!(stand_in, Some(2));
-        assert_eq!(book.restore(0, first, stand_in), 1);
-        assert_eq!(names(&book), ["Drawing 1 *"]);
-        assert_eq!(book.restore(1, second, None), 2);
-        assert_eq!(names(&book), ["Drawing 1", "Drawing 2 *"]);
     }
 
     #[test]

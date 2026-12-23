@@ -6,8 +6,8 @@ use eframe::egui;
 use vello_common::kurbo::{Point, Vec2};
 
 use crate::app::App;
-use crate::book::{Book, Sheet};
-use crate::history::{self, History};
+use crate::book::Book;
+use crate::history::History;
 use crate::select::Selection;
 use crate::tools::Tool;
 use crate::ui::icons::Icon;
@@ -22,25 +22,8 @@ pub(crate) struct Tabs {
     /// The list of all drawings is shown.
     list: bool,
     renaming: Option<Rename>,
-    /// Deleted drawings, newest last. Kept until the app closes or they are removed for good.
-    deleted: Vec<Gone>,
-    /// Drawings brought back by undo, for redo: when, and the number.
-    restored: Vec<(u64, u64)>,
-    /// The status card says what was deleted last.
-    notice: bool,
     /// A tab just closed, on its way to the All drawings button: name, place, time.
     flying: Option<(std::sync::Arc<str>, egui::Rect, f64)>,
-}
-
-/// A deleted drawing, with what is needed to put it back.
-struct Gone {
-    at: u64,
-    /// Where it was in the list.
-    place: usize,
-    sheet: Sheet,
-    /// The empty drawing that took its place, if it was the only one.
-    stand_in: Option<u64>,
-    history: History,
 }
 
 struct Rename {
@@ -67,34 +50,6 @@ impl Tabs {
     pub(crate) fn forget(&mut self) {
         self.memory.clear();
         self.renaming = None;
-        self.purge();
-        self.restored.clear();
-    }
-
-    /// Remove the deleted drawings for good.
-    fn purge(&mut self) {
-        self.deleted = Vec::new();
-        self.notice = false;
-    }
-
-    /// The name to show in the status card.
-    pub(crate) fn notice(&self) -> Option<std::sync::Arc<str>> {
-        self.deleted.last().filter(|_| self.notice).map(|gone| gone.sheet.name.clone())
-    }
-
-    pub(crate) fn dismiss_notice(&mut self) {
-        self.notice = false;
-    }
-
-    /// When the newest deletion that can be undone was made.
-    pub(crate) fn delete_stamp(&self) -> Option<u64> {
-        self.deleted.last().map(|gone| gone.at)
-    }
-
-    /// When the newest restored drawing that redo may delete again was restored. A change to a
-    /// drawing made since then rules it out, as with any redo.
-    pub(crate) fn redo_delete_stamp(&self) -> Option<u64> {
-        self.restored.last().map(|&(at, _)| at).filter(|&at| at > history::last_record())
     }
 }
 
@@ -141,45 +96,10 @@ impl App {
         self.show_current();
     }
 
-    /// Delete at once; undo brings it back.
+    /// Delete at once and for good: undo covers only changes inside a drawing.
     fn delete_drawing(&mut self, id: u64) {
-        self.tabs.restored.clear();
-        self.remove_drawing(id);
-    }
-
-    fn remove_drawing(&mut self, id: u64) {
         self.tabs.renaming = None;
-        // a drag under way belongs to the undo steps kept with the drawing
-        self.finish_gesture();
-        let book = self.book_now();
-        let Some(place) = book.sheets.iter().position(|s| s.id == id) else { return };
-        let sheet = book.sheets[place].clone();
-        let history = if id == self.book.current {
-            std::mem::take(&mut self.history)
-        } else {
-            self.tabs.memory.remove(&id).map(|(history, _)| history).unwrap_or_default()
-        };
-        let mut stand_in = None;
-        self.change_book(|book| stand_in = book.delete(id));
-        self.tabs.deleted.push(Gone { at: history::stamp(), place, sheet, stand_in, history });
-        self.tabs.notice = true;
-    }
-
-    /// Bring back the drawing deleted last.
-    pub(crate) fn undo_delete(&mut self) {
-        let Some(Gone { place, sheet, stand_in, history, .. }) = self.tabs.deleted.pop() else { return };
-        let mut id = 0;
-        self.change_book(|book| id = book.restore(place, sheet, stand_in));
-        self.history = history;
-        self.tabs.restored.push((history::stamp(), id));
-        self.tabs.notice = false;
-    }
-
-    /// Delete again the drawing that undo brought back last.
-    pub(crate) fn redo_delete(&mut self) {
-        if let Some((_, id)) = self.tabs.restored.pop() {
-            self.remove_drawing(id);
-        }
+        self.change_book(|book| book.delete(id));
     }
 
     fn act(&mut self, act: Option<Act>) {
@@ -272,8 +192,7 @@ impl App {
             });
         });
         widgets::divider(ui);
-        let below = if self.tabs.deleted.is_empty() { 40.0 } else { 80.0 };
-        egui::ScrollArea::vertical().max_height(height - below).show(ui, |ui| {
+        egui::ScrollArea::vertical().max_height(height - 40.0).show(ui, |ui| {
             for sheet in &self.book.sheets {
                 let id = sheet.id;
                 if let Some(rename) = self.tabs.renaming.as_mut().filter(|r| r.id == id) {
@@ -303,21 +222,13 @@ impl App {
                         if widgets::button(ui, Icon::Pen, false, "Rename").clicked() {
                             self.tabs.renaming = Some(Rename { id, name: sheet.name.to_string(), fresh: true });
                         }
-                        if widgets::button(ui, Icon::Delete, false, "Delete this drawing (Undo brings it back)").clicked() {
+                        if widgets::button(ui, Icon::Delete, false, "Delete this drawing for good").clicked() {
                             act = Some(Act::Delete(id));
                         }
                     });
                 }
             }
         });
-        if !self.tabs.deleted.is_empty() {
-            widgets::divider(ui);
-            let label = format!("Delete permanently ({})", self.tabs.deleted.len());
-            let button = egui::Button::new(egui::RichText::new(label).color(widgets::RED));
-            if ui.add(button).on_hover_text("Remove the deleted drawings for good. This cannot be undone.").clicked() {
-                self.tabs.purge();
-            }
-        }
         if let Some((id, name)) = renamed {
             self.tabs.renaming = None;
             if let Some(name) = name {
