@@ -83,17 +83,6 @@ pub enum OverflowState {
     Stuck,
 }
 
-/// The answer for one or more finished frames.
-#[derive(Clone, Copy, Debug)]
-pub struct Overflow {
-    /// Whether to do anything.
-    pub state: OverflowState,
-    /// The shaders' failure bits.
-    pub failed: u32,
-    /// Total size of the bump buffers of the newest finished frame.
-    pub bytes: u64,
-}
-
 struct Pending {
     buffer: wgpu::Buffer,
     ready: Receiver<bool>,
@@ -227,7 +216,7 @@ impl Renderer {
     }
 
     /// Look at the counters that have arrived. Never waits. `None`: nothing new.
-    pub fn poll_overflow(&mut self, device: &Device) -> Option<Overflow> {
+    pub fn poll_overflow(&mut self, device: &Device) -> Option<OverflowState> {
         if self.growth.pending.is_empty() {
             return None;
         }
@@ -236,7 +225,7 @@ impl Renderer {
         let limits = device.limits();
         let limit = limits.max_storage_buffer_binding_size.min(limits.max_buffer_size);
         let before = self.growth.floor;
-        let mut answer: Option<Overflow> = None;
+        let mut answer: Option<OverflowState> = None;
         while let Some(front) = self.growth.pending.front() {
             let mapped = match front.ready.try_recv() {
                 Err(TryRecvError::Empty) => break,
@@ -256,25 +245,22 @@ impl Renderer {
             let used = front.used;
             self.growth.pending.pop_front();
             // no counters = cannot tell, so give up on this renderer for the frame
-            let (mut state, failed) = match bump {
+            let mut state = match bump {
                 Some(bump) => {
                     let state = judge(&mut self.growth.floor, &used, &bump, limit);
                     if state == OverflowState::Fit {
                         self.growth.shrink(needs(&used, &bump));
                     }
-                    (state, bump.failed)
+                    state
                 }
-                None => (OverflowState::Stuck, u32::MAX),
+                None => OverflowState::Stuck,
             };
             // an earlier frame that grew still needs the redraw, even if a later one fitted
-            if state == OverflowState::Fit && answer.is_some_and(|a| a.state == OverflowState::Grew)
+            if state == OverflowState::Fit && answer == Some(OverflowState::Grew)
             {
                 state = OverflowState::Grew;
             }
-            let bytes = (0..COUNT)
-                .map(|i| u64::from(used.len[i]) * u64::from(used.element_bytes[i]))
-                .sum();
-            answer = Some(Overflow { state, failed, bytes });
+            answer = Some(state);
         }
         if before != self.growth.floor {
             // the pool never frees by itself: drop the outgrown buffers
@@ -286,11 +272,5 @@ impl Renderer {
     /// Whether counters are still on their way, so the caller should poll again soon.
     pub fn overflow_pending(&self) -> bool {
         !self.growth.pending.is_empty()
-    }
-
-    /// Go back to the default buffer sizes.
-    pub fn reset_growth(&mut self) {
-        self.growth = Growth::default();
-        self.engine.clear_pool();
     }
 }

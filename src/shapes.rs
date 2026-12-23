@@ -1,4 +1,4 @@
-//! What the renderers draw. An element can also have a simple form for when it is tiny on screen.
+//! What the renderers draw.
 //! No `egui` here, so it can be tested on its own.
 
 use vello_common::kurbo::{Affine, BezPath, Point, Rect, Vec2};
@@ -9,11 +9,6 @@ pub type Rgb = [u8; 3];
 
 /// An element reaching this little past the view is not worth cutting.
 const SLACK: f64 = 16.0;
-/// Typical width of a shape, for deciding when shapes are tiny.
-const WIDTH: f64 = 70.0;
-/// A shape narrower than this many pixels is drawn in its simple form.
-const SIMPLE_BELOW: f64 = 16.0;
-
 #[derive(Clone, Copy)]
 pub enum Paint {
     Fill,
@@ -34,9 +29,7 @@ pub struct Element {
     /// The item paths are relative to this point. The renderer works in `f32`, which is only
     /// precise enough for deep zoom when the numbers are small.
     origin: Vec2,
-    full: Vec<Item>,
-    /// Flat fill and plain outline. Empty if `full` is already that.
-    simple: Vec<Item>,
+    items: Vec<Item>,
     /// So many segments that the part off screen is worth cutting away.
     big: bool,
     /// How opaque it is drawn.
@@ -44,12 +37,12 @@ pub struct Element {
 }
 
 impl Element {
-    pub fn new(bounds: Rect, mut full: Vec<Item>, mut simple: Vec<Item>, big: bool) -> Self {
+    pub fn new(bounds: Rect, mut items: Vec<Item>, big: bool) -> Self {
         let origin = bounds.origin().to_vec2();
-        for item in full.iter_mut().chain(&mut simple) {
+        for item in &mut items {
             item.path.apply_affine(Affine::translate(-origin));
         }
-        Self { bounds, origin, full, simple, big, alpha: 1.0 }
+        Self { bounds, origin, items, big, alpha: 1.0 }
     }
 
     /// Drawing coordinates, including wobble and line width.
@@ -62,12 +55,8 @@ impl Element {
         view * Affine::translate(self.origin)
     }
 
-    pub fn items(&self, simple: bool) -> &[Item] {
-        if simple && !self.simple.is_empty() {
-            &self.simple
-        } else {
-            &self.full
-        }
+    pub fn items(&self) -> &[Item] {
+        &self.items
     }
 
     /// The items cut down to `area` (drawing coordinates). `None`: use `items` as they are,
@@ -86,7 +75,7 @@ impl Element {
             };
             Item { path, paint: item.paint, color: item.color }
         };
-        Some(self.full.iter().map(cut).collect())
+        Some(self.items.iter().map(cut).collect())
     }
 }
 
@@ -99,11 +88,6 @@ pub fn visible(elements: &[Element], view: Affine, width: f64, height: f64) -> V
         .filter(|(_, e)| e.bounds.x1 >= area.x0 && e.bounds.x0 <= area.x1 && e.bounds.y1 >= area.y0 && e.bounds.y0 <= area.y1)
         .map(|(i, _)| i)
         .collect()
-}
-
-/// Whether shapes are so small at this view that the simple form is enough.
-pub fn is_simple(view: Affine) -> bool {
-    WIDTH * view.as_coeffs()[0] < SIMPLE_BELOW
 }
 
 /// Small fixed-seed generator (xorshift), so an element gets the same wobble every time.

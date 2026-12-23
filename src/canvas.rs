@@ -13,7 +13,7 @@ use crate::doc::{self, Document};
 use crate::sketch;
 use crate::theme::{self, Role};
 use crate::view::grid_lines;
-use crate::shapes::{is_simple, visible, Element, Item, Paint, Rgb};
+use crate::shapes::{visible, Element, Item, Paint, Rgb};
 
 struct Target {
     texture: wgpu::Texture,
@@ -50,8 +50,8 @@ pub struct Canvas {
     elements: Vec<Element>,
     /// The drawing revision that `elements` show.
     loaded: Option<usize>,
-    /// Each element encoded once, full and simple form.
-    pieces: Vec<[Option<vello::Scene>; 2]>,
+    /// Each element encoded once.
+    pieces: Vec<Option<vello::Scene>>,
     pub times: Times,
     /// View and drawing revision that compute `vello` cannot draw even with grown buffers.
     stuck: Option<(Affine, usize)>,
@@ -69,7 +69,7 @@ impl Canvas {
         if self.dark != dark {
             self.dark = dark;
             // encoded pieces hold the old colours
-            self.pieces.iter_mut().for_each(|p| *p = Default::default());
+            self.pieces.iter_mut().for_each(|p| *p = None);
             self.last = None;
         }
         if self.target.as_ref().map_or(true, |t| t.size != size) {
@@ -85,8 +85,8 @@ impl Canvas {
         // what the GPU says about earlier frames; never waits
         let report = self.vello.as_mut().and_then(|r| r.poll_overflow(&rs.device));
         let mut redraw = false;
-        if let Some(report) = report {
-            match report.state {
+        if let Some(state) = report {
+            match state {
                 OverflowState::Fit => {}
                 OverflowState::Grew => redraw = true,
                 OverflowState::Stuck => {
@@ -121,11 +121,11 @@ impl Canvas {
                 if n < self.sources.len() {
                     self.sources[n] = source.clone();
                     self.elements[n] = element;
-                    self.pieces[n] = Default::default();
+                    self.pieces[n] = None;
                 } else {
                     self.sources.push(source.clone());
                     self.elements.push(element);
-                    self.pieces.push(Default::default());
+                    self.pieces.push(None);
                 }
             }
             n += 1;
@@ -167,8 +167,7 @@ impl Canvas {
         let Some(t) = self.target.as_mut() else { return Times::default() };
         let start = Instant::now();
         let shown = visible(&self.elements, view, t.size.0.into(), t.size.1.into());
-        let simple = is_simple(view);
-        build(&mut t.scene, self.dark, view, lines, shown.iter().map(|&i| (&self.elements[i], simple)));
+        build(&mut t.scene, self.dark, view, lines, shown.iter().map(|&i| &self.elements[i]));
         let mut encoder = rs.device.create_command_encoder(&Default::default());
         let done = t.renderer.render(
             &t.scene,
@@ -195,7 +194,6 @@ impl Canvas {
         let start = Instant::now();
         self.frame.reset();
         let shown = visible(&self.elements, view, t.size.0.into(), t.size.1.into());
-        let simple = is_simple(view);
         let area = view.inverse().transform_rect_bbox(Rect::new(0.0, 0.0, t.size.0.into(), t.size.1.into()));
         if let Some((path, width)) = &lines {
             self.frame.stroke(&Stroke::new(*width), Affine::IDENTITY, color(theme::grid(dark)), None, path);
@@ -207,8 +205,8 @@ impl Canvas {
                 encode(&mut self.frame, at, &cut, self.elements[i].alpha, dark);
                 continue;
             }
-            let (items, alpha) = (self.elements[i].items(simple), self.elements[i].alpha);
-            let piece = self.pieces[i][usize::from(simple)].get_or_insert_with(|| {
+            let (items, alpha) = (self.elements[i].items(), self.elements[i].alpha);
+            let piece = self.pieces[i].get_or_insert_with(|| {
                 let mut scene = vello::Scene::new();
                 encode(&mut scene, Affine::IDENTITY, items, alpha, dark);
                 scene
@@ -285,7 +283,7 @@ fn new_target(rs: &RenderState, size: (u16, u16)) -> Target {
 }
 
 /// The caller passes only what is on screen.
-fn build<'a>(scene: &mut vello_gpu::Scene, dark: bool, view: Affine, lines: Option<(BezPath, f64)>, elements: impl Iterator<Item = (&'a Element, bool)>) {
+fn build<'a>(scene: &mut vello_gpu::Scene, dark: bool, view: Affine, lines: Option<(BezPath, f64)>, elements: impl Iterator<Item = &'a Element>) {
     scene.reset();
     scene.set_transform(Affine::IDENTITY);
     scene.set_paint(color(theme::background(dark)));
@@ -295,9 +293,9 @@ fn build<'a>(scene: &mut vello_gpu::Scene, dark: bool, view: Affine, lines: Opti
         scene.set_stroke(Stroke::new(width));
         scene.stroke_path(&path);
     }
-    for (element, simple) in elements {
+    for element in elements {
         scene.set_transform(element.transform(view));
-        for item in element.items(simple) {
+        for item in element.items() {
             scene.set_paint(paint(item, element.alpha, dark));
             match item.paint {
                 Paint::Fill | Paint::Solid => scene.fill_path(&item.path),

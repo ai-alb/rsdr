@@ -138,7 +138,7 @@ pub mod low_level {
     pub use vello_encoding;
 }
 #[cfg(feature = "wgpu")]
-pub use grow::{Overflow, OverflowState};
+pub use grow::OverflowState;
 /// Styling and composition primitives.
 pub use peniko;
 /// 2D geometry, with a focus on curves.

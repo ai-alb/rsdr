@@ -100,7 +100,7 @@ pub fn element(e: &Element) -> shapes::Element {
     let margin = style.width + 2.0;
     let bounds = items.iter().map(|i| i.path.bounding_box()).reduce(|a, b| a.union(b)).unwrap_or_else(|| e.rect());
     let big = items.iter().map(|i| i.path.elements().len()).sum::<usize>() >= BIG;
-    let mut made = shapes::Element::new(bounds.inflate(margin, margin), items, Vec::new(), big);
+    let mut made = shapes::Element::new(bounds.inflate(margin, margin), items, big);
     made.alpha = f32::from(style.opacity.min(100)) / 100.0;
     made
 }
@@ -433,7 +433,7 @@ mod tests {
     fn hachure_lies_inside_the_shape() {
         for shape in [Shape::Rectangle, Shape::Diamond, Shape::Ellipse] {
             let e = made(shape, Fill::Hatch, Look::Clean);
-            let items = e.items(false);
+            let items = e.items();
             assert_eq!(items.len(), 2);
             assert!(items[0].path.elements().len() > 10, "{shape:?}");
         }
@@ -448,7 +448,7 @@ mod tests {
             let style = Style { round, dash, look, opacity, fill: Fill::Hatch, ..Style::default() };
             element(&Element { id: 1, shape: Shape::Rectangle, from: Point::ZERO, to: Point::new(200.0, 120.0), mid: Vec::new(), angle: 0.0, style, seed: 1, text: String::new(), bind: [None; 2] })
         };
-        let moves = |e: &shapes::Element| e.items(false)[1].path.elements().iter().filter(|p| matches!(p, kurbo::PathEl::MoveTo(_))).count();
+        let moves = |e: &shapes::Element| e.items()[1].path.elements().iter().filter(|p| matches!(p, kurbo::PathEl::MoveTo(_))).count();
         assert_eq!(moves(&of(false, Dash::Solid, Look::Clean, 100)), 1);
         assert!(moves(&of(false, Dash::Dashed, Look::Clean, 100)) > 10);
         assert!(moves(&of(false, Dash::Dotted, Look::Sketch, 100)) > moves(&of(false, Dash::Dashed, Look::Sketch, 100)));
@@ -467,7 +467,7 @@ mod tests {
     fn the_same_element_wobbles_the_same_way() {
         let a = made(Shape::Ellipse, Fill::Hatch, Look::Sketch);
         let b = made(Shape::Ellipse, Fill::Hatch, Look::Sketch);
-        assert_eq!(a.items(false)[1].path.elements(), b.items(false)[1].path.elements());
+        assert_eq!(a.items()[1].path.elements(), b.items()[1].path.elements());
     }
 
     #[test]
@@ -477,10 +477,10 @@ mod tests {
             let style = Style { tail, head, ..Style::default() };
             element(&Element { id: 1, shape, from: Point::ZERO, to: Point::new(200.0, 0.0), mid: Vec::new(), angle: 0.0, style, seed: 1, text: String::new(), bind: [Option::None; 2] })
         };
-        let bare = of(Shape::Arrow, None, None).items(false)[0].path.elements().len();
+        let bare = of(Shape::Arrow, None, None).items()[0].path.elements().len();
         for kind in [Open, Double, Half, Triangle, HollowTriangle, Diamond, HollowDiamond, Dot, HollowDot, Bar, Crow, Cross] {
             for made in [of(Shape::Arrow, None, kind), of(Shape::Arrow, kind, None)] {
-                let items = made.items(false);
+                let items = made.items();
                 let filled = matches!(kind, Triangle | Diamond | Dot);
                 assert_eq!(items.len(), if filled { 2 } else { 1 }, "{kind:?}");
                 assert!(items.last().unwrap().path.elements().len() > bare, "{kind:?}");
@@ -489,6 +489,6 @@ mod tests {
             }
         }
         // a plain line has no heads, whatever its style says
-        assert_eq!(of(Shape::Line, Triangle, Triangle).items(false).len(), 1);
+        assert_eq!(of(Shape::Line, Triangle, Triangle).items().len(), 1);
     }
 }
