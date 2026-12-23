@@ -11,6 +11,7 @@ use vello_common::kurbo::{Affine, ParamCurve as _, Point, Rect, Vec2};
 use crate::doc::{Document, Element, Shape, TEXT_SIZES};
 use crate::geom;
 use crate::history::Snapshot;
+use crate::links;
 
 /// All in screen points: space between the shapes and the frame, height of the turn handle above
 /// it, how close counts as on a handle or a shape, and movement that is still a click.
@@ -74,12 +75,15 @@ struct Gesture {
     original: Vec<Arc<Element>>,
     /// The whole drawing then, for undo and cancel.
     before: Snapshot,
+    zoom: f64,
 }
 
 #[derive(Default)]
 pub struct Selection {
     ids: BTreeSet<u64>,
     gesture: Option<Gesture>,
+    /// A dragged end is not to attach to a shape (Ctrl or Alt).
+    pub free: bool,
 }
 
 impl Selection {
@@ -210,7 +214,7 @@ impl Selection {
             Action::Marquee { base: self.ids.clone() }
         };
         let original = self.elements(drawing).cloned().collect();
-        self.gesture = Some(Gesture { action, start: at, at, moved: false, original, before: drawing.elements.clone() });
+        self.gesture = Some(Gesture { action, start: at, at, moved: false, original, before: drawing.elements.clone(), zoom });
     }
 
     /// The box around the selected geometry, without line widths; upright for a single shape.
@@ -302,9 +306,17 @@ impl Selection {
         }
     }
 
-    /// The button came up. Returns the drawing as it was before, for undo.
-    pub fn release(&mut self) -> Option<Snapshot> {
+    /// The button came up. An end of a line dropped on a shape attaches to it. Returns the
+    /// drawing as it was before, for undo.
+    pub fn release(&mut self, drawing: &mut Document) -> Option<Snapshot> {
         let g = self.gesture.take()?;
+        if let (Action::Node(node), true, false, Some(line)) = (&g.action, g.moved, self.free, g.original.first()) {
+            let last = line.mid.len() + 1;
+            let ends = [*node == 0, *node == last];
+            if ends.contains(&true) {
+                links::attach(Arc::make_mut(&mut drawing.elements).as_mut_slice(), line.id, ends, g.zoom);
+            }
+        }
         if let Action::Move { click: Some(id) } = g.action {
             if !g.moved {
                 self.only(id);
@@ -325,7 +337,9 @@ impl Selection {
         if self.ids.is_empty() {
             return false;
         }
-        Arc::make_mut(&mut drawing.elements).retain(|e| !self.ids.contains(&e.id));
+        let elements = Arc::make_mut(&mut drawing.elements);
+        elements.retain(|e| !self.ids.contains(&e.id));
+        links::update(elements);
         self.ids.clear();
         true
     }
@@ -365,26 +379,22 @@ fn is_oval(e: &Element) -> bool {
 }
 
 /// Replace each element of `original` in the drawing with `make` of it, so a drag never adds up
-/// rounding errors. Returns whether anything changed.
+/// rounding errors, and let attached ends follow. Returns whether anything changed.
 fn change(drawing: &mut Document, original: &[Arc<Element>], make: impl Fn(&Element) -> Element) -> bool {
     let original: HashMap<u64, &Arc<Element>> = original.iter().map(|e| (e.id, e)).collect();
-    let new: Vec<(usize, Element)> = drawing
-        .elements
-        .iter()
-        .enumerate()
-        .filter_map(|(i, now)| {
-            let new = make(original.get(&now.id)?);
-            (new != **now).then_some((i, new))
-        })
-        .collect();
-    if new.is_empty() {
-        return false;
+    let mut elements: Vec<Arc<Element>> = drawing.elements.to_vec();
+    for slot in &mut elements {
+        let Some(&old) = original.get(&slot.id) else { continue };
+        let mut new = make(old);
+        links::loosen(old, &mut new, |id| original.contains_key(&id));
+        *slot = Arc::new(new);
     }
-    let elements = Arc::make_mut(&mut drawing.elements);
-    for (i, element) in new {
-        elements[i] = Arc::new(element);
+    links::update(&mut elements);
+    let same = elements.iter().zip(drawing.elements.iter()).all(|(a, b)| Arc::ptr_eq(a, b) || a == b);
+    if !same {
+        drawing.elements = Arc::new(elements);
     }
-    true
+    !same
 }
 
 fn moved_by(e: &Element, by: Vec2) -> Element {

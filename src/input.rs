@@ -10,6 +10,7 @@ use crate::arrange::{self, Order};
 use crate::doc::{Document, Prop, Shape};
 use crate::eraser::Eraser;
 use crate::files::Ask;
+use crate::links;
 use crate::select::{Handle, Selection};
 use crate::tools::{Draft, Tool};
 
@@ -33,8 +34,10 @@ impl App {
         if let Some(eraser) = self.erasing.take() {
             self.history.record(eraser.finish(), &self.drawing.elements);
         }
-        if let Some(before) = self.selection.release() {
+        if let Some(before) = self.selection.release(&mut self.drawing) {
             self.history.record(before, &self.drawing.elements);
+            // the release may have moved an end onto a shape
+            self.revision += 1;
         }
     }
 
@@ -142,6 +145,9 @@ impl App {
             let at = p - origin;
             view.affine().inverse() * Point::new(at.x.into(), at.y.into())
         };
+        // Ctrl or Alt: an end drawn or dragged does not attach to a shape
+        let free = ui.input(|i| i.modifiers.command || i.modifiers.alt);
+        self.selection.free = free;
         let (space, shift, down, pressed, pressed_at, at) = ui.input(|i| {
             let p = &i.pointer;
             (i.key_down(egui::Key::Space), i.modifiers.shift, p.primary_down(), p.primary_pressed(), p.press_origin(), p.latest_pos())
@@ -181,6 +187,9 @@ impl App {
                     let (id, shape) = (element.id, element.shape);
                     let before = self.drawing.elements.clone();
                     self.drawing.add(element);
+                    if shape.is_line() && !free {
+                        links::attach(Arc::make_mut(&mut self.drawing.elements).as_mut_slice(), id, [true, true], view.zoom);
+                    }
                     self.history.record(before, &self.drawing.elements);
                     self.revision += 1;
                     // the pen stays: writing takes many strokes

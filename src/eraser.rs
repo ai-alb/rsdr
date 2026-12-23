@@ -8,6 +8,7 @@ use vello_common::kurbo::Point;
 use crate::doc::Document;
 use crate::geom;
 use crate::history::Snapshot;
+use crate::links;
 
 /// How near the pointer has to come, and how far apart it is sampled along its way, in screen points.
 const REACH: f64 = 8.0;
@@ -27,7 +28,9 @@ fn erase(drawing: &mut Document, at: Point, zoom: f64) -> bool {
     if !drawing.elements.iter().any(|e| geom::hit(e, at, reach)) {
         return false;
     }
-    Arc::make_mut(&mut drawing.elements).retain(|e| !geom::hit(e, at, reach));
+    let elements = Arc::make_mut(&mut drawing.elements);
+    elements.retain(|e| !geom::hit(e, at, reach));
+    links::update(elements);
     true
 }
 

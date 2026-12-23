@@ -9,6 +9,7 @@ use crate::app::App;
 use crate::book::{Book, Sheet};
 use crate::doc::Element;
 use crate::format;
+use crate::links;
 use crate::saver::{Saver, State, Status};
 use crate::store::{Settings, Store};
 use crate::tools::Tool;
@@ -189,9 +190,9 @@ impl App {
         let mut next = self.next_seed;
         self.edit(|selection, drawing| {
             let mut ids = Vec::with_capacity(elements.len());
-            for mut element in elements {
-                element.id = next;
-                next += 1;
+            let mut elements = elements;
+            links::renumber(&mut elements, &mut next);
+            for element in elements {
                 ids.push(element.id);
                 drawing.add(element);
             }

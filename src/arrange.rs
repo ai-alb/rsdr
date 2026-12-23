@@ -8,6 +8,7 @@ use vello_common::kurbo::{Point, Vec2};
 
 use crate::doc::{Document, Element, Prop};
 use crate::geom;
+use crate::links;
 use crate::select::Selection;
 
 /// How far a copy lands from its original, right and down, in drawing units.
@@ -28,16 +29,15 @@ fn chosen(selection: &Selection, drawing: &Document) -> BTreeSet<u64> {
 /// Copies go on top and become the selection. A copy keeps the wobble of its original.
 /// `next`: the first unused number.
 pub fn duplicate(selection: &mut Selection, drawing: &mut Document, next: &mut u64) -> bool {
-    let copies: Vec<Element> = selection
+    let mut copies: Vec<Element> = selection
         .elements(drawing)
         .map(|e| {
             let mut copy = Element::clone(e);
-            copy.id = *next;
-            *next += 1;
             copy.map_points(|p| p + OFFSET);
             copy
         })
         .collect();
+    links::renumber(&mut copies, next);
     if copies.is_empty() {
         return false;
     }
@@ -98,6 +98,8 @@ pub fn restyle(selection: &Selection, drawing: &mut Document, prop: Prop) -> boo
             *slot = Arc::new(new);
         }
     }
+    // a wider line keeps more space to its shapes
+    links::update(Arc::make_mut(&mut drawing.elements).as_mut_slice());
     true
 }
 
@@ -113,10 +115,25 @@ pub fn flip(selection: &Selection, drawing: &mut Document, across: bool) -> bool
         new.map_points(mirror);
         // lines carry their turn in their points; a box turns the other way round
         new.angle = -new.angle;
+        // an end stays on the mirrored spot of a shape that flips too, and lets go of others
+        links::loosen(slot, &mut new, |id| ids.contains(&id));
+        new.bind = new.bind.map(|b| b.map(|mut b| {
+            if ids.contains(&b.id) {
+                if across {
+                    b.fx = -b.fx;
+                } else {
+                    b.fy = -b.fy;
+                }
+            }
+            b
+        }));
         if new != **slot {
             *slot = Arc::new(new);
             changed = true;
         }
+    }
+    if changed {
+        links::update(Arc::make_mut(&mut drawing.elements).as_mut_slice());
     }
     changed
 }

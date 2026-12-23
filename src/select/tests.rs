@@ -14,7 +14,7 @@ fn drawing(boxes: &[(Shape, [f64; 4], f64)]) -> Document {
 fn drag(s: &mut Selection, d: &mut Document, from: (f64, f64), to: (f64, f64), shift: bool) -> bool {
     s.press(d, from.into(), shift, 1.0);
     let changed = s.drag(d, to.into(), shift, 1.0);
-    s.release();
+    s.release(d);
     changed
 }
 
@@ -123,4 +123,30 @@ fn a_line_gains_bends_and_loses_them() {
     assert!(d.elements[0].mid.is_empty() && !s.remove_node(&mut d, Point::new(0.0, 10.0), 1.0));
     assert!(drag(&mut s, &mut d, (50.0, 10.0), (50.0, 90.0), false));
     assert!(s.has_bends(&d) && s.straighten(&mut d) && !s.straighten(&mut d));
+}
+
+#[test]
+fn arrows_follow_their_shapes_and_let_go_when_dragged_away() {
+    let mut d = drawing(&[(Shape::Rectangle, [0.0, 0.0, 100.0, 100.0], 0.0), (Shape::Rectangle, [300.0, 0.0, 400.0, 100.0], 0.0), (Shape::Arrow, [150.0, 50.0, 250.0, 50.0], 0.0)]);
+    let mut s = Selection::default();
+    let ends = |d: &Document| d.elements[2].bind.map(|b| b.map(|b| b.id));
+    // drag each end of the arrow onto a shape
+    s.only(3);
+    assert!(drag(&mut s, &mut d, (150.0, 50.0), (100.0, 50.0), false));
+    s.only(3);
+    assert!(drag(&mut s, &mut d, (250.0, 50.0), (300.0, 50.0), false));
+    assert_eq!(ends(&d), [Some(1), Some(2)]);
+    // a shape moved takes its end along
+    let before = d.elements[2].to;
+    assert!(drag(&mut s, &mut d, (400.0, 100.0), (400.0, 300.0), false));
+    assert!(d.elements[2].to.y > before.y && ends(&d) == [Some(1), Some(2)]);
+    // holding still changes nothing more
+    s.press(&d, Point::new(350.0, 300.0), false, 1.0);
+    assert!(s.drag(&mut d, Point::new(350.0, 320.0), false, 1.0));
+    assert!(!s.drag(&mut d, Point::new(350.0, 320.0), false, 1.0));
+    s.release(&mut d);
+    // the arrow moved on its own lets go of both
+    s.only(3);
+    assert!(s.nudge(&mut d, Vec2::new(0.0, 5.0)));
+    assert_eq!(ends(&d), [None, None]);
 }
