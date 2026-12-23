@@ -29,7 +29,8 @@ fn family(face: Face) -> &'static str {
     }
 }
 
-fn layout(text: &str, face: Face, size: f64) -> Layout<()> {
+/// `wrap`: the widest a line may be; `None`: lines end only where typed.
+fn layout(text: &str, face: Face, size: f64, wrap: Option<f64>) -> Layout<()> {
     FONTS.with(|fonts| {
         let (fonts, layouts) = &mut *fonts.borrow_mut();
         let mut builder = layouts.ranged_builder(fonts, text, 1.0, false);
@@ -37,14 +38,14 @@ fn layout(text: &str, face: Face, size: f64) -> Layout<()> {
         builder.push_default(StyleProperty::FontSize(size as f32));
         builder.push_default(StyleProperty::LineHeight(LineHeight::FontSizeRelative(LINE)));
         let mut layout = builder.build(text);
-        layout.break_all_lines(None);
+        layout.break_all_lines(wrap.map(|w| w as f32));
         layout
     })
 }
 
 /// Width and height of `text`. Never narrower than a caret, never lower than one line.
 pub fn measure(text: &str, face: Face, size: f64) -> Vec2 {
-    let layout = layout(text, face, size);
+    let layout = layout(text, face, size, None);
     let lines = text.split('\n').count().max(1);
     Vec2::new(f64::from(layout.full_width()).max(4.0), f64::from(layout.height()).max(lines as f64 * size * f64::from(LINE)))
 }
@@ -52,7 +53,7 @@ pub fn measure(text: &str, face: Face, size: f64) -> Vec2 {
 /// The font file `face` resolves to on this computer, and the face's place in it. The editor
 /// types with the same font.
 pub fn font_of(face: Face) -> Option<FontData> {
-    let layout = layout("a", face, 16.0);
+    let layout = layout("a", face, 16.0, None);
     let line = layout.lines().next()?;
     let font = line.items().find_map(|item| match item {
         PositionedLayoutItem::GlyphRun(run) => Some(run.run().font().clone()),
@@ -99,11 +100,33 @@ impl OutlinePen for Letter<'_> {
     }
 }
 
+/// Height of `text` wrapped to `width`. Never lower than the lines typed.
+pub fn wrapped_height(text: &str, face: Face, size: f64, width: f64) -> f64 {
+    let lines = text.split('\n').count().max(1);
+    f64::from(layout(text, face, size, Some(width)).height()).max(lines as f64 * size * f64::from(LINE))
+}
+
 /// The outlines of `text`, its top left corner at `origin`. Letters without an outline (spaces,
 /// colour emoji) add nothing.
 pub fn outline(text: &str, face: Face, size: f64, origin: Point) -> BezPath {
+    letters(&layout(text, face, size, None), origin, None)
+}
+
+/// The outlines of `text` wrapped to `width`, every line centred and the whole block about `centre`.
+pub fn outline_centred(text: &str, face: Face, size: f64, centre: Point, width: f64) -> BezPath {
+    let layout = layout(text, face, size, Some(width));
+    let origin = centre - Vec2::new(width / 2.0, f64::from(layout.height()) / 2.0);
+    letters(&layout, origin, Some(width))
+}
+
+/// `centre`: the width to centre each line in.
+fn letters(layout: &Layout<()>, origin: Point, centre: Option<f64>) -> BezPath {
     let mut path = BezPath::new();
-    for line in layout(text, face, size).lines() {
+    for line in layout.lines() {
+        let metrics = line.metrics();
+        // spaces at the end of a line do not count towards its middle
+        let shift = centre.map_or(0.0, |width| (width - f64::from(metrics.advance - metrics.hanging_advance)) / 2.0);
+        let origin = origin + Vec2::new(shift, 0.0);
         for item in line.items() {
             let PositionedLayoutItem::GlyphRun(glyphs) = item else { continue };
             let run = glyphs.run();
@@ -127,6 +150,17 @@ pub fn outline(text: &str, face: Face, size: f64, origin: Point) -> BezPath {
 mod tests {
     use super::*;
     use vello_common::kurbo::Shape as _;
+
+    #[test]
+    fn a_label_wraps_and_is_centred() {
+        let (centre, width) = (Point::new(100.0, 100.0), 120.0);
+        let text = "one two three four";
+        assert!(wrapped_height(text, Face::Sans, 20.0, width) >= 50.0);
+        if font_of(Face::Sans).is_some() {
+            let b = outline_centred(text, Face::Sans, 20.0, centre, width).bounding_box();
+            assert!(b.x0 >= 38.0 && b.x1 <= 162.0 && (b.center().x - 100.0).abs() < 8.0 && (b.center().y - 100.0).abs() < 12.0, "{b:?}");
+        }
+    }
 
     #[test]
     fn letters_lie_in_the_measured_box() {

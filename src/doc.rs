@@ -156,7 +156,8 @@ impl Prop {
             Prop::Round(_) => shape == Shape::Rectangle,
             Prop::Tail(_) | Prop::Head(_) => shape == Shape::Arrow,
             Prop::Curve(_) => shape.is_line(),
-            Prop::Face(_) | Prop::Size(_) => shape == Shape::Text,
+            // a box shape has these for its label
+            Prop::Face(_) | Prop::Size(_) => shape == Shape::Text || shape.is_box(),
             Prop::Width(_) | Prop::Dash(_) => shape != Shape::Text,
             _ => true,
         }

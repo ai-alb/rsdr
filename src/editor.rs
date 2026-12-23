@@ -11,6 +11,9 @@ use crate::doc::{Document, Element, Face, Shape};
 use crate::format::MOST_TEXT;
 use crate::geom;
 use crate::history::Snapshot;
+use crate::label;
+use crate::links;
+use crate::text;
 use crate::theme::{self, Role};
 use crate::tools::Tool;
 
@@ -43,7 +46,7 @@ pub(crate) fn add_fonts(ctx: &egui::Context) {
     let usual = fonts.families.get(&egui::FontFamily::Proportional).cloned().unwrap_or_default();
     for (face, name) in FACES {
         let mut list = usual.clone();
-        if let Some(found) = crate::text::font_of(face) {
+        if let Some(found) = text::font_of(face) {
             let mut data = egui::FontData::from_owned(found.data.as_ref().to_vec());
             data.index = found.index;
             fonts.font_data.insert(name.to_owned(), Arc::new(data));
@@ -66,7 +69,8 @@ impl App {
     }
 
     /// A click with the text tool, or a double click with Select: edit the text under `at`, or
-    /// start a new one there. `false`: something other than text is there.
+    /// start a new one there. A double click in a box shape edits its label. `false`: a line or
+    /// stroke is there.
     pub(crate) fn type_at(&mut self, at: Point, over_shapes: bool) -> bool {
         if self.busy() || self.typing.is_some() {
             return false;
@@ -74,13 +78,17 @@ impl App {
         let hit = geom::pick(&self.drawing.elements, at, 8.0 / self.view.zoom);
         let under = hit.and_then(|id| self.drawing.elements.iter().find(|e| e.id == id));
         let before = self.drawing.elements.clone();
-        match under {
-            Some(e) if e.shape == Shape::Text => {
-                let id = e.id;
-                self.start_typing(id, before);
-            }
-            Some(_) if !over_shapes => return false,
-            _ => {
+        // the text tool always makes free text; a double click also reaches inside unfilled shapes
+        let boxed = match under {
+            Some(e) if e.shape == Shape::Text => Some(e.id),
+            _ if over_shapes => None,
+            Some(e) if e.shape.is_box() => Some(e.id),
+            Some(_) => return false,
+            None => self.drawing.elements.iter().rev().find(|e| links::inside(e, at)).map(|e| e.id),
+        };
+        match boxed {
+            Some(id) => self.start_typing(id, before),
+            None => {
                 let id = self.next_seed;
                 self.next_seed += 1;
                 // the pointer is in the middle of the first line
@@ -94,13 +102,13 @@ impl App {
         true
     }
 
-    /// Close the text box. An empty text is removed.
+    /// Close the text box. An empty text element is removed; a shape keeps its place.
     pub(crate) fn finish_typing(&mut self) {
         let Some(typing) = self.typing.take() else { return };
         let Some(i) = self.drawing.elements.iter().position(|e| e.id == typing.id) else { return };
         let typed = self.drawing.elements[i].text.trim_end().to_string();
         let elements = Arc::make_mut(&mut self.drawing.elements);
-        if typed.is_empty() {
+        if typed.is_empty() && elements[i].shape == Shape::Text {
             elements.remove(i);
         } else {
             if typed != elements[i].text {
@@ -152,11 +160,18 @@ impl App {
         let element = (**element).clone();
         let zoom = self.view.zoom;
         let rect = element.rect();
-        let at = self.view.affine() * rect.origin();
+        // free text grows from its corner; a label is centred in its shape and wraps to it
+        let wrap = element.shape.is_box().then(|| label::room(&element));
+        let origin = match wrap {
+            Some(room) => rect.center() - Vec2::new(room, text::wrapped_height(&element.text, element.style.face, element.style.size, room)) / 2.0,
+            None => rect.origin(),
+        };
+        let at = self.view.affine() * origin;
         let size = ((element.style.size * zoom) as f32).clamp(SIZES.0, SIZES.1);
         let [r, g, b] = theme::shown(element.style.stroke, Role::Stroke, self.dark);
         let color = egui::Color32::from_rgb(r, g, b);
-        let width = (rect.width() * zoom) as f32 + size;
+        let width = wrap.map_or_else(|| (rect.width() * zoom) as f32 + size, |room| (room * zoom) as f32);
+        let across = if wrap.is_some() { egui::Align::Center } else { egui::Align::LEFT };
         let format = egui::text::TextFormat {
             font_id: egui::FontId::new(size, family(element.style.face)),
             color,
@@ -169,7 +184,7 @@ impl App {
             self.finish_typing();
             return;
         }
-        let mut text = element.text.clone();
+        let mut typed = element.text.clone();
         let box_id = egui::Id::unique(("typing", id));
         let shown = egui::Area::new(box_id)
             .order(egui::Order::Middle)
@@ -179,15 +194,18 @@ impl App {
                 ui.set_clip_rect(canvas);
                 let mut layouter = |ui: &egui::Ui, buffer: &dyn egui::TextBuffer, _wrap: f32| {
                     let mut job = egui::text::LayoutJob::single_section(buffer.as_str().to_owned(), format.clone());
-                    job.wrap.max_width = f32::INFINITY;
+                    job.wrap.max_width = if wrap.is_some() { width } else { f32::INFINITY };
+                    job.halign = across;
+                    job.keep_trailing_whitespace = true;
                     ui.painter().layout_job(job)
                 };
-                let edit = egui::TextEdit::multiline(&mut text)
+                let edit = egui::TextEdit::multiline(&mut typed)
                     .id(box_id.with("edit"))
                     .frame(egui::Frame::NONE)
                     .margin(egui::Margin::ZERO)
                     .desired_rows(1)
                     .desired_width(width)
+                    .horizontal_align(across)
                     .char_limit(MOST_TEXT / 4)
                     .layouter(&mut layouter);
                 edit.show(ui).response.response
@@ -200,9 +218,9 @@ impl App {
             typing.area = shown.response.rect;
             typing.started = true;
         }
-        if text != element.text {
+        if typed != element.text {
             let mut new = element;
-            new.text = text;
+            new.text = typed;
             new.fit();
             if let Some(slot) = Arc::make_mut(&mut self.drawing.elements).iter_mut().find(|e| e.id == id) {
                 *slot = Arc::new(new);

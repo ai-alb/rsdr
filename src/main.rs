@@ -14,6 +14,7 @@ mod format;
 mod geom;
 mod history;
 mod input;
+mod label;
 mod links;
 mod minimap;
 mod overlay;

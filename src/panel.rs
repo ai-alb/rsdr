@@ -5,7 +5,7 @@ use eframe::egui;
 
 use crate::app::App;
 use crate::arrange::Order;
-use crate::doc::{Dash, Face, Fill, Head, Look, Prop, Shape, Style, TEXT_SIZES};
+use crate::doc::{Dash, Element, Face, Fill, Head, Look, Prop, Shape, Style, TEXT_SIZES};
 use crate::shapes::Rgb;
 use crate::theme::{self, Role};
 use crate::tools::Tool;
@@ -85,6 +85,11 @@ fn colours(ui: &mut egui::Ui, title: &str, now: Rgb, list: &[Rgb], role: Role, d
     picked
 }
 
+/// Whether the shape has letters in it.
+fn is_lettered(e: &Element) -> bool {
+    e.shape == Shape::Text || (e.shape.is_box() && !e.text.is_empty())
+}
+
 impl App {
     /// The style shown and the kinds of shape it is for: the selection, else the drawing tool.
     fn shown_style(&self) -> (Style, Vec<Shape>) {
@@ -104,7 +109,7 @@ impl App {
             if let Some(arrow) = selected.iter().find(|e| e.shape == Shape::Arrow) {
                 (style.tail, style.head) = (arrow.style.tail, arrow.style.head);
             }
-            if let Some(typed) = selected.iter().find(|e| e.shape == Shape::Text) {
+            if let Some(typed) = selected.iter().find(|e| is_lettered(e)) {
                 (style.face, style.size) = (typed.style.face, typed.style.size);
             }
             return (style, selected.iter().map(|e| e.shape).collect());
@@ -171,7 +176,9 @@ impl App {
                 self.set_prop(Prop::Dash(v), None);
             }
         }
-        if fits(Prop::Face(Face::Hand)) {
+        // boxes take a font for their label, so these show only once there are letters to set
+        let lettered = kinds.contains(&Shape::Text) || self.selection.elements(&self.drawing).any(|e| is_lettered(e));
+        if lettered {
             let faces = [(Face::Hand, "Hand", "Segoe Print"), (Face::Sans, "Sans", "Segoe UI"), (Face::Serif, "Serif", "Georgia"), (Face::Code, "Code", "Consolas")];
             if let Some(v) = words(ui, "Font", style.face, &faces) {
                 self.set_prop(Prop::Face(v), None);
