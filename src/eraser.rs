@@ -75,7 +75,7 @@ mod tests {
     fn drawing() -> Document {
         let mut d = Document::default();
         for (id, x) in [(1, 0.0), (2, 100.0), (3, 200.0)] {
-            d.add(Element { id, shape: Shape::Line, from: Point::new(x, -10.0), to: Point::new(x, 10.0), mid: Vec::new(), angle: 0.0, style: Style::default(), seed: id, text: String::new() });
+            d.add(Element { id, shape: Shape::Line, from: Point::new(x, -10.0), to: Point::new(x, 10.0), mid: Vec::new(), angle: 0.0, style: Style::default(), seed: id, text: String::new(), bind: [None; 2] });
         }
         d
     }

@@ -32,7 +32,7 @@ pub struct Draft {
 impl Draft {
     /// `number` is new for every shape: it is its id and fixes its wobble.
     pub fn new(shape: Shape, style: Style, number: u64, at: Point) -> Self {
-        Self { element: Element { id: number, shape, from: at, to: at, mid: Vec::new(), angle: 0.0, style, seed: number, text: String::new() } }
+        Self { element: Element { id: number, shape, from: at, to: at, mid: Vec::new(), angle: 0.0, style, seed: number, text: String::new(), bind: [None; 2] } }
     }
 
     /// Move the free end to `to`. `constrain` (Shift): square, circle, or a 15 degree step.

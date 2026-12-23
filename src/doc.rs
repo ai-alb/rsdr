@@ -187,6 +187,16 @@ impl Prop {
     }
 }
 
+/// The shape an end of a line or arrow is attached to.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Bind {
+    pub id: u64,
+    /// The spot aimed at: its offset from the middle of the shape, as a share of half the
+    /// width and half the height, before the shape's turn.
+    pub fx: f64,
+    pub fy: f64,
+}
+
 /// Most points of a line or stroke between its ends.
 pub const MOST_BENDS: usize = 100_000;
 
@@ -205,8 +215,10 @@ pub struct Element {
     pub style: Style,
     /// Fixes the wobble, so a shape looks the same every time it is drawn.
     pub seed: u64,
-    /// Text only: what was typed, lines ended by `\n`.
+    /// What was typed, lines ended by `\n`: a text element's letters, or a box shape's label.
     pub text: String,
+    /// Lines and arrows only: what the start and the end are attached to.
+    pub bind: [Option<Bind>; 2],
 }
 
 impl Element {

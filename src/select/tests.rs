@@ -6,7 +6,7 @@ fn drawing(boxes: &[(Shape, [f64; 4], f64)]) -> Document {
     for (i, &(shape, [x0, y0, x1, y1], angle)) in boxes.iter().enumerate() {
         let id = i as u64 + 1;
         let style = Style { fill: Fill::Solid, ..Style::default() };
-        d.add(Element { id, shape, from: Point::new(x0, y0), to: Point::new(x1, y1), mid: Vec::new(), angle, style, seed: id, text: String::new() });
+        d.add(Element { id, shape, from: Point::new(x0, y0), to: Point::new(x1, y1), mid: Vec::new(), angle, style, seed: id, text: String::new(), bind: [None; 2] });
     }
     d
 }

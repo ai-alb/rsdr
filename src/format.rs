@@ -6,12 +6,12 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 use vello_common::kurbo::Point;
 
-use crate::doc::{Dash, Element, Face, Fill, Head, Look, Shape, Style, MOST_BENDS, TEXT_SIZES};
+use crate::doc::{Bind, Dash, Element, Face, Fill, Head, Look, Shape, Style, MOST_BENDS, TEXT_SIZES};
 
 const APP: &str = "rsdraw";
 /// Version 1 had no corners, dashes or opacity; version 2 no arrowhead kinds;
-/// version 3 no text.
-const VERSION: u64 = 4;
+/// version 3 no text; version 4 no ids or attached ends.
+const VERSION: u64 = 5;
 /// The longest text of one element, in bytes.
 pub const MOST_TEXT: usize = 100_000;
 /// Coordinates further out than this are a damaged file.
@@ -99,12 +99,17 @@ pub fn face_named(name: &str) -> Option<Face> {
     named(&FACES, name)
 }
 
+/// An attached end as a value, or `None` for a damaged one.
+pub fn bind_sound(b: &Bind) -> bool {
+    b.id < MOST && [b.fx, b.fy].iter().all(|v| v.is_finite() && v.abs() <= 1.0)
+}
+
 /// Whether the numbers of an element from a file or the database can be drawn.
 pub fn sound(e: &Element) -> bool {
     let near = [e.from.x, e.from.y, e.to.x, e.to.y].iter().all(|v| v.is_finite() && v.abs() <= FAR);
     let bends = e.mid.len() <= MOST_BENDS && e.mid.iter().all(|p| [p.x, p.y].iter().all(|v| v.is_finite() && v.abs() <= FAR));
     let text = e.text.len() <= MOST_TEXT && (TEXT_SIZES.0..=TEXT_SIZES.1).contains(&e.style.size);
-    near && bends && text && e.id < MOST && e.seed < MOST && e.angle.is_finite() && e.style.width > 0.0 && e.style.width <= WIDEST && (1..=100).contains(&e.style.opacity)
+    near && bends && text && e.bind.iter().flatten().all(bind_sound) && e.id < MOST && e.seed < MOST && e.angle.is_finite() && e.style.width > 0.0 && e.style.width <= WIDEST && (1..=100).contains(&e.style.opacity)
 }
 
 pub fn write(elements: &[Arc<Element>]) -> String {
@@ -112,6 +117,8 @@ pub fn write(elements: &[Arc<Element>]) -> String {
         .iter()
         .map(|e| {
             json!({
+                "id": e.id,
+                "bind": e.bind.map(|b| b.map(|b| json!([b.id, b.fx, b.fy]))),
                 "type": shape_name(e.shape),
                 "x0": e.from.x, "y0": e.from.y, "x1": e.to.x, "y1": e.to.y,
                 "angle": e.angle,
@@ -167,10 +174,26 @@ fn element(v: &Value) -> Option<Element> {
         _ => None,
     };
     let mid = v.get("mid").map_or(Some(Vec::new()), |m| m.as_array()?.iter().map(point).collect())?;
+    let bound = |b: &Value| match b {
+        Value::Null => Some(None),
+        _ => match b.as_array()?.as_slice() {
+            [id, x, y] => Some(Some(Bind { id: id.as_u64()?, fx: x.as_f64()?, fy: y.as_f64()? })),
+            _ => None,
+        },
+    };
+    let bind = match v.get("bind") {
+        None => [None; 2],
+        Some(list) => match list.as_array()?.as_slice() {
+            [start, end] => [bound(start)?, bound(end)?],
+            _ => return None,
+        },
+    };
     let typed = v.get("text").map_or(Some(""), Value::as_str)?.to_string();
     let mut e = Element {
         mid,
-        id: 0,
+        // as in the file: only good for finding what is attached to what
+        id: v.get("id").map_or(Some(0), Value::as_u64)?,
+        bind,
         shape: shape_named(text("type")?)?,
         from: Point::new(number("x0")?, number("y0")?),
         to: Point::new(number("x1")?, number("y1")?),
@@ -187,7 +210,7 @@ fn element(v: &Value) -> Option<Element> {
     Some(e)
 }
 
-/// The elements of a file, without ids yet. All or nothing: one bad element refuses the file,
+/// The elements of a file, with the ids they had there, which the caller must replace. All or nothing: one bad element refuses the file,
 /// so nothing goes missing without a word.
 pub fn read(text: &str) -> Result<Vec<Element>, String> {
     let file: Value = serde_json::from_str(text).map_err(|e| format!("Not a drawing file: {e}"))?;
@@ -208,12 +231,12 @@ mod tests {
     #[test]
     fn a_file_reads_back_as_written() {
         let style = Style { fill: Fill::Hatch, look: Look::Rough, round: true, dash: Dash::Dotted, opacity: 30, curved: true, tail: Head::Dot, head: Head::Crow, ..Style::default() };
-        let e = Element { id: 0, shape: Shape::Diamond, from: Point::new(-3.5, 0.1), to: Point::new(100.0, 40.0), mid: vec![Point::new(7.5, -2.0)], angle: 0.7, style, seed: 9, text: String::new() };
+        let e = Element { id: 0, shape: Shape::Diamond, from: Point::new(-3.5, 0.1), to: Point::new(100.0, 40.0), mid: vec![Point::new(7.5, -2.0)], angle: 0.7, style, seed: 9, text: String::new(), bind: [None; 2] };
         let text = write(&[Arc::new(e.clone())]);
         assert_eq!(read(&text), Ok(vec![e]));
         assert!(read(&text.replace("diamond", "star")).is_err());
         assert!(read(&text.replace("100.0", "1e300")).is_err());
-        assert!(read(&text.replace("\"version\":4", "\"version\":5")).is_err());
+        assert!(read(&text.replace("\"version\":5", "\"version\":6")).is_err());
         assert!(read(&text.replace("dotted", "wavy")).is_err());
         let old = r#"{"app":"rsdraw","version":1,"elements":[{"type":"line","x0":0,"y0":0,"x1":1,"y1":1,"angle":0,"stroke":[0,0,0],"fillColor":[0,0,0],"fill":"none","width":2,"look":"clean","seed":1}]}"#;
         assert_eq!(read(old).map(|e| (e[0].style.dash, e[0].style.opacity)), Ok((Dash::Solid, 100)));
@@ -223,9 +246,18 @@ mod tests {
     }
 
     #[test]
+    fn attached_ends_come_back() {
+        let mut e = Element { id: 4, shape: Shape::Arrow, from: Point::ZERO, to: Point::new(10.0, 0.0), mid: Vec::new(), angle: 0.0, style: Style::default(), seed: 4, text: String::new(), bind: [None; 2] };
+        e.bind = [None, Some(Bind { id: 2, fx: -1.0, fy: 0.25 })];
+        let text = write(&[Arc::new(e.clone())]);
+        assert_eq!(read(&text), Ok(vec![e]));
+        assert!(read(&text.replace("-1.0", "-3.0")).is_err());
+    }
+
+    #[test]
     fn text_comes_back_with_its_font_and_size() {
         let style = Style { face: Face::Code, size: 52.0, ..Style::default() };
-        let mut e = Element { id: 0, shape: Shape::Text, from: Point::new(5.0, 6.0), to: Point::new(5.0, 6.0), mid: Vec::new(), angle: 0.0, style, seed: 3, text: "one\ntwo \"three\"".into() };
+        let mut e = Element { id: 0, shape: Shape::Text, from: Point::new(5.0, 6.0), to: Point::new(5.0, 6.0), mid: Vec::new(), angle: 0.0, style, seed: 3, text: "one\ntwo \"three\"".into(), bind: [None; 2] };
         e.fit();
         assert_eq!(read(&write(&[Arc::new(e.clone())])).unwrap(), [e]);
     }
