@@ -34,7 +34,10 @@ impl App {
     /// End the drag on the selection or with the eraser, if any, as one undo step.
     pub(crate) fn finish_gesture(&mut self) {
         if let Some(eraser) = self.erasing.take() {
-            self.history.record(eraser.finish(), &self.drawing.elements);
+            if let Some(before) = eraser.finish(&mut self.drawing) {
+                self.history.record(before, &self.drawing.elements);
+                self.revision += 1;
+            }
         }
         if let Some(before) = self.selection.release(&mut self.drawing) {
             self.history.record(before, &self.drawing.elements);
@@ -125,7 +128,8 @@ impl App {
             self.finish_typing();
         } else if self.draft.take().is_some() {
         } else if let Some(eraser) = self.erasing.take() {
-            if eraser.cancel(&mut self.drawing) {
+            // dropped without finishing: everything stays, only the fading goes
+            if !eraser.is_empty() {
                 self.revision += 1;
             }
         } else if self.selection.busy() {
@@ -234,7 +238,7 @@ impl App {
         // as above: a press counts even if the button is already up again
         if self.tool == Tool::Erase && !space && pressed && resp.contains_pointer() && self.erasing.is_none() {
             if let Some(p) = pressed_at.or(at) {
-                let (eraser, changed) = Eraser::start(&mut self.drawing, to_drawing(p), view.zoom);
+                let (eraser, changed) = Eraser::start(&self.drawing, to_drawing(p), view.zoom);
                 self.erasing = Some(eraser);
                 if changed {
                     self.revision += 1;
@@ -243,9 +247,11 @@ impl App {
         }
         if let Some(eraser) = &mut self.erasing {
             if let Some(p) = at {
-                if eraser.drag(&mut self.drawing, to_drawing(p), view.zoom) {
+                let restore = ui.input(|i| i.modifiers.alt);
+                if eraser.drag(&self.drawing, to_drawing(p), view.zoom, restore) {
                     self.revision += 1;
                 }
+                eraser.follow(to_drawing(p), ui.input(|i| i.time));
             }
             if !down {
                 self.finish_gesture();
@@ -280,7 +286,9 @@ impl App {
         } else if resp.hovered() {
             let cursor = match self.tool {
                 _ if hand => egui::CursorIcon::Grab,
-                Tool::Draw(_) | Tool::Erase => egui::CursorIcon::Crosshair,
+                Tool::Draw(_) => egui::CursorIcon::Crosshair,
+                // the ring is painted instead
+                Tool::Erase => egui::CursorIcon::None,
                 Tool::Text => egui::CursorIcon::Text,
                 _ => at.map_or(egui::CursorIcon::Default, |p| self.select_cursor(to_drawing(p))),
             };

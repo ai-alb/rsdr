@@ -29,7 +29,7 @@ const TOOLS: [(Tool, Icon, &str, &str); 10] = [
     (Tool::Draw(Shape::Line), Icon::Line, "6", "Line: drag to draw, Shift for 15 degree steps (L or 6)"),
     (Tool::Draw(Shape::Pen), Icon::Pen, "7", "Pen: drag to draw freehand (P or 7)"),
     (Tool::Text, Icon::Text, "8", "Text: click to type; Esc or Ctrl+Enter ends (T or 8)"),
-    (Tool::Erase, Icon::Eraser, "0", "Eraser: drag over shapes to remove them (E or 0)"),
+    (Tool::Erase, Icon::Eraser, "0", "Eraser: drag over shapes, release to remove them; hold Alt to keep (E or 0)"),
 ];
 
 /// What the interface remembers from one frame to the next.

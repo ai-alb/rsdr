@@ -201,6 +201,16 @@ impl eframe::App for App {
                 if self.bench.is_none() {
                     let guides = self.draft.as_ref().map_or_else(|| self.selection.guides(), Draft::guides);
                     overlay::paint(&ui.painter_at(rect), rect.min, self.view, &self.selection, &self.drawing, guides);
+                    let moving_view = resp.dragged_by(egui::PointerButton::Middle) || resp.dragged_by(egui::PointerButton::Secondary) || ui.input(|i| i.key_down(egui::Key::Space));
+                    if self.tool == Tool::Erase && !moving_view {
+                        let now = ui.input(|i| i.time);
+                        let pointer = resp.hover_pos().or_else(|| resp.interact_pointer_pos());
+                        overlay::eraser(&ui.painter_at(rect), rect.min, self.view, self.erasing.as_ref(), pointer, now, self.dark);
+                        // the trail goes on fading while the pointer rests
+                        if self.erasing.is_some() {
+                            ui.ctx().request_repaint();
+                        }
+                    }
                 }
                 if let Some(bench) = &mut self.bench {
                     let mut sample = self.canvas.times;

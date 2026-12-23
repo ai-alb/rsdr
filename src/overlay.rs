@@ -4,6 +4,7 @@ use eframe::egui::{self, Color32, Pos2, Shape, Stroke, StrokeKind};
 use vello_common::kurbo::Point;
 
 use crate::doc::Document;
+use crate::eraser::Eraser;
 use crate::geom;
 use crate::select::{Handle, Selection, PAD};
 use crate::snap::Guide;
@@ -16,6 +17,8 @@ const GUIDE: Color32 = Color32::from_rgb(255, 107, 107);
 /// Half the length of the marks on a guide, in screen points.
 const CROSS: f32 = 2.5;
 const BAR: f32 = 6.0;
+/// Radius of the eraser's pointer.
+const RING: f32 = 5.0;
 
 /// `origin`: top left corner of the canvas on screen.
 pub fn paint(painter: &egui::Painter, origin: Pos2, view: View, selection: &Selection, drawing: &Document, guides: &[Guide]) {
@@ -70,6 +73,21 @@ pub fn paint(painter: &egui::Painter, origin: Pos2, view: View, selection: &Sele
         painter.rect_stroke(r, 0.0, Stroke::new(1.0, SEL), StrokeKind::Middle);
     }
     guide_lines(painter, guides, screen);
+}
+
+/// The eraser: its fading trail, and a ring where the pointer is.
+pub fn eraser(painter: &egui::Painter, origin: Pos2, view: View, eraser: Option<&Eraser>, pointer: Option<Pos2>, now: f64, dark: bool) {
+    let (ink, paper) = if dark { (Color32::WHITE, Color32::BLACK) } else { (Color32::BLACK, Color32::WHITE) };
+    let screen = |p: Point| {
+        let q = view.affine() * p;
+        origin + egui::vec2(q.x as f32, q.y as f32)
+    };
+    for (from, to, width) in eraser.map(|e| e.trail(now)).unwrap_or_default() {
+        painter.line_segment([screen(from), screen(to)], Stroke::new(width as f32, ink.gamma_multiply(0.2)));
+    }
+    if let Some(at) = pointer {
+        painter.circle(at, RING, paper, Stroke::new(1.0, ink));
+    }
 }
 
 /// Lines through what is level, with crosses at the points; equal gaps with a bar at each edge.

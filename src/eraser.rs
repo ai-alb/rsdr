@@ -1,11 +1,12 @@
-//! The eraser: a drag removes every shape the pointer passes over, as one step.
-//! No `egui` here, so it can be tested on its own.
+//! The eraser: a drag marks every shape the pointer passes over, the release removes them as one
+//! step. Holding Alt takes marks off again. No `egui` here, so it can be tested on its own.
 
+use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
 use vello_common::kurbo::Point;
 
-use crate::doc::Document;
+use crate::doc::{Document, Element};
 use crate::geom;
 use crate::history::Snapshot;
 use crate::links;
@@ -15,35 +16,32 @@ const REACH: f64 = 8.0;
 const STEP: f64 = 6.0;
 /// Most samples of one movement, so a jump across a deeply zoomed drawing cannot stall.
 const MOST_SAMPLES: f64 = 2000.0;
+/// A marked shape keeps one part in this many of its opacity.
+const FADE: u8 = 5;
+/// The trail behind the pointer: how long a point lasts in seconds, how many points are drawn, and
+/// its width at the pointer in screen points.
+const TRAIL_TIME: f64 = 0.2;
+const TRAIL_POINTS: usize = 10;
+const TRAIL_WIDTH: f64 = 5.0;
 
 pub struct Eraser {
-    /// The elements as they were when the button went down.
-    before: Snapshot,
+    /// The marked shapes by number, each as it is shown while marked.
+    marked: BTreeMap<u64, Arc<Element>>,
     last: Point,
-}
-
-fn erase(drawing: &mut Document, at: Point, zoom: f64) -> bool {
-    let reach = REACH / zoom;
-    // looked at first, so a pass over nothing does not copy the list
-    if !drawing.elements.iter().any(|e| geom::hit(e, at, reach)) {
-        return false;
-    }
-    let elements = Arc::make_mut(&mut drawing.elements);
-    elements.retain(|e| !geom::hit(e, at, reach));
-    links::update(elements);
-    true
+    /// Where the pointer has just been (drawing coordinates) and when, oldest first.
+    trail: VecDeque<(Point, f64)>,
 }
 
 impl Eraser {
-    /// The button went down at `at`. Also returns whether something was removed.
-    pub fn start(drawing: &mut Document, at: Point, zoom: f64) -> (Self, bool) {
-        let eraser = Self { before: drawing.elements.clone(), last: at };
-        let changed = erase(drawing, at, zoom);
+    /// The button went down at `at`. Also returns whether something was marked.
+    pub fn start(drawing: &Document, at: Point, zoom: f64) -> (Self, bool) {
+        let mut eraser = Self { marked: BTreeMap::new(), last: at, trail: VecDeque::new() };
+        let changed = eraser.touch(drawing, at, zoom, false);
         (eraser, changed)
     }
 
-    /// The pointer moved to `to`. Returns whether something was removed.
-    pub fn drag(&mut self, drawing: &mut Document, to: Point, zoom: f64) -> bool {
+    /// The pointer moved to `to`. `restore` takes marks off. Returns whether the marks changed.
+    pub fn drag(&mut self, drawing: &Document, to: Point, zoom: f64, restore: bool) -> bool {
         if to == self.last {
             return false;
         }
@@ -51,29 +49,85 @@ impl Eraser {
         let samples = (way.hypot() * zoom / STEP).ceil().clamp(1.0, MOST_SAMPLES);
         let mut changed = false;
         for k in 1..=samples as u32 {
-            changed |= erase(drawing, self.last + way * (f64::from(k) / samples), zoom);
+            changed |= self.touch(drawing, self.last + way * (f64::from(k) / samples), zoom, restore);
         }
         self.last = to;
         changed
     }
 
-    /// The button came up: the list to go back to on undo.
-    pub fn finish(self) -> Snapshot {
-        self.before
+    fn touch(&mut self, drawing: &Document, at: Point, zoom: f64, restore: bool) -> bool {
+        let reach = REACH / zoom;
+        let mut changed = false;
+        for e in drawing.elements.iter() {
+            // the mark is looked at first: it is cheaper than the hit test
+            if self.marked.contains_key(&e.id) != restore || !geom::hit(e, at, reach) {
+                continue;
+            }
+            if restore {
+                self.marked.remove(&e.id);
+            } else {
+                let mut faded = Element::clone(e);
+                faded.style.opacity = (faded.style.opacity / FADE).max(1);
+                self.marked.insert(e.id, Arc::new(faded));
+            }
+            changed = true;
+        }
+        changed
     }
 
-    /// Put everything back. Returns whether anything had gone.
-    pub fn cancel(self, drawing: &mut Document) -> bool {
-        let changed = !Arc::ptr_eq(&drawing.elements, &self.before);
-        drawing.elements = self.before;
-        changed
+    /// How a shape is shown, if it is marked.
+    pub fn faded(&self, id: u64) -> Option<&Arc<Element>> {
+        self.marked.get(&id)
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.marked.is_empty()
+    }
+
+    /// Note where the pointer is at time `now`, in seconds.
+    pub fn follow(&mut self, at: Point, now: f64) {
+        if self.trail.back().is_none_or(|(last, _)| *last != at) {
+            self.trail.push_back((at, now));
+        }
+        while self.trail.len() > TRAIL_POINTS || self.trail.front().is_some_and(|(_, t)| now - t > TRAIL_TIME) {
+            self.trail.pop_front();
+        }
+    }
+
+    /// The pieces of the trail at time `now`, each with its width: thinner the older it is.
+    pub fn trail(&self, now: f64) -> Vec<(Point, Point, f64)> {
+        let count = self.trail.len();
+        self.trail
+            .iter()
+            .zip(self.trail.iter().skip(1))
+            .enumerate()
+            .filter_map(|(k, ((from, _), (to, t)))| {
+                let age = (1.0 - (now - t) / TRAIL_TIME).clamp(0.0, 1.0);
+                let place = (k + 2) as f64 / count as f64;
+                let width = TRAIL_WIDTH * age.min(place);
+                (width > 0.0).then_some((*from, *to, width))
+            })
+            .collect()
+    }
+
+    /// The button came up: remove what is marked. Returns the list to go back to on undo, if
+    /// anything went. Dropping the eraser without this keeps everything.
+    pub fn finish(self, drawing: &mut Document) -> Option<Snapshot> {
+        if self.marked.is_empty() {
+            return None;
+        }
+        let before = drawing.elements.clone();
+        let elements = Arc::make_mut(&mut drawing.elements);
+        elements.retain(|e| !self.marked.contains_key(&e.id));
+        links::update(elements);
+        Some(before)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::doc::{Element, Shape, Style};
+    use crate::doc::{Shape, Style};
 
     fn drawing() -> Document {
         let mut d = Document::default();
@@ -83,21 +137,42 @@ mod tests {
         d
     }
 
-    #[test]
-    fn a_fast_drag_takes_everything_on_its_way_and_can_be_put_back() {
-        let mut d = drawing();
-        let (mut eraser, changed) = Eraser::start(&mut d, Point::new(50.0, 0.0), 1.0);
-        assert!(!changed);
-        assert!(eraser.drag(&mut d, Point::new(150.0, 0.0), 1.0));
-        assert_eq!(d.elements.iter().map(|e| e.id).collect::<Vec<_>>(), [1, 3]);
-        assert!(!eraser.drag(&mut d, Point::new(160.0, 0.0), 1.0));
-        assert_eq!(eraser.finish().len(), 3);
+    fn ids(d: &Document) -> Vec<u64> {
+        d.elements.iter().map(|e| e.id).collect()
+    }
 
-        let (mut eraser, changed) = Eraser::start(&mut d, Point::new(0.0, 0.0), 1.0);
-        assert!(changed && d.elements.len() == 1);
-        eraser.drag(&mut d, Point::new(200.0, 0.0), 1.0);
-        assert!(d.elements.is_empty());
-        assert!(eraser.cancel(&mut d));
-        assert_eq!(d.elements.len(), 2);
+    #[test]
+    fn a_fast_drag_marks_its_way_and_the_release_removes_it() {
+        let mut d = drawing();
+        let (mut eraser, changed) = Eraser::start(&d, Point::new(50.0, 0.0), 1.0);
+        assert!(!changed);
+        assert!(eraser.drag(&d, Point::new(150.0, 0.0), 1.0, false));
+        assert_eq!(ids(&d), [1, 2, 3]);
+        assert_eq!(eraser.faded(2).map(|e| e.style.opacity), Some(20));
+        assert!(!eraser.drag(&d, Point::new(160.0, 0.0), 1.0, false));
+        assert_eq!(eraser.finish(&mut d).map(|before| before.len()), Some(3));
+        assert_eq!(ids(&d), [1, 3]);
+    }
+
+    #[test]
+    fn going_back_with_restore_takes_the_mark_off() {
+        let mut d = drawing();
+        let (mut eraser, changed) = Eraser::start(&d, Point::new(0.0, 0.0), 1.0);
+        assert!(changed);
+        eraser.drag(&d, Point::new(200.0, 0.0), 1.0, false);
+        assert!(eraser.drag(&d, Point::new(100.0, 0.0), 1.0, true));
+        eraser.finish(&mut d);
+        assert_eq!(ids(&d), [2, 3]);
+    }
+
+    #[test]
+    fn the_trail_is_short_and_fades_away() {
+        let d = drawing();
+        let (mut eraser, _) = Eraser::start(&d, Point::ZERO, 1.0);
+        for k in 0..30 {
+            eraser.follow(Point::new(f64::from(k), 0.0), 0.001 * f64::from(k));
+        }
+        assert_eq!(eraser.trail(0.03).len(), TRAIL_POINTS - 1);
+        assert!(eraser.trail(1.0).is_empty());
     }
 }

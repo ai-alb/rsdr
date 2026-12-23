@@ -146,6 +146,14 @@ impl App {
                 Arc::make_mut(&mut shown.elements)[i] = typing.blank.clone();
             }
         }
+        // what the eraser has marked shows faded
+        if let Some(eraser) = self.erasing.as_ref().filter(|e| !e.is_empty()) {
+            for e in Arc::make_mut(&mut shown.elements) {
+                if let Some(faded) = eraser.faded(e.id) {
+                    *e = faded.clone();
+                }
+            }
+        }
         shown
     }
 
