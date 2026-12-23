@@ -172,6 +172,31 @@ pub fn attach(elements: &mut [Arc<Element>], id: u64, ends: [bool; 2], zoom: f64
     }
 }
 
+/// How a line still being drawn will lie once let go: both ends attached to what they are on.
+pub fn preview(elements: &[Arc<Element>], line: &Element, zoom: f64) -> Element {
+    let mut all = elements.to_vec();
+    all.push(Arc::new(line.clone()));
+    attach(&mut all, line.id, [true, true], zoom);
+    all.pop().map_or_else(|| line.clone(), |e| Element::clone(&e))
+}
+
+/// The outline of a box shape, `grow` outside it, as the corners of a closed line.
+pub fn outline(shape: &Element, grow: f64) -> Vec<Point> {
+    const ROUND: u32 = 64;
+    let half = half_of(shape) + Vec2::new(grow, grow);
+    let at: Vec<Vec2> = match shape.shape {
+        Shape::Ellipse => (0..ROUND)
+            .map(|k| {
+                let a = Vec2::from_angle(f64::from(k) / f64::from(ROUND) * std::f64::consts::TAU);
+                Vec2::new(a.x * half.x, a.y * half.y)
+            })
+            .collect(),
+        Shape::Diamond => [(1.0, 0.0), (0.0, 1.0), (-1.0, 0.0), (0.0, -1.0)].iter().map(|&(x, y)| Vec2::new(x * half.x, y * half.y)).collect(),
+        _ => [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)].iter().map(|&(x, y)| Vec2::new(x * half.x, y * half.y)).collect(),
+    };
+    at.into_iter().map(|at| shape.turn() * (shape.rect().center() + at)).collect()
+}
+
 /// `new` was made from `old` by moving, turning or sizing the elements `moving`: an end that has
 /// moved away while its shape stays put lets go.
 pub fn loosen(old: &Element, new: &mut Element, moving: impl Fn(u64) -> bool) {

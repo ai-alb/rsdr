@@ -201,6 +201,11 @@ impl eframe::App for App {
                 if self.bench.is_none() {
                     let guides = self.draft.as_ref().map_or_else(|| self.selection.guides(), Draft::guides);
                     overlay::paint(&ui.painter_at(rect), rect.min, self.view, &self.selection, &self.drawing, guides);
+                    let attaching: Vec<u64> = match &self.shown_draft {
+                        Some(draft) => draft.bind.iter().flatten().map(|b| b.id).collect(),
+                        None => self.selection.attaching(&self.drawing),
+                    };
+                    overlay::targets(&ui.painter_at(rect), rect.min, self.view, &self.drawing, &attaching);
                     let moving_view = resp.dragged_by(egui::PointerButton::Middle) || resp.dragged_by(egui::PointerButton::Secondary) || ui.input(|i| i.key_down(egui::Key::Space));
                     if self.tool == Tool::Erase && !moving_view {
                         let now = ui.input(|i| i.time);

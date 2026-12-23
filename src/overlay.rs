@@ -6,6 +6,7 @@ use vello_common::kurbo::Point;
 use crate::doc::Document;
 use crate::eraser::Eraser;
 use crate::geom;
+use crate::links;
 use crate::select::{Handle, Selection, PAD};
 use crate::snap::Guide;
 use crate::view::View;
@@ -19,6 +20,8 @@ const CROSS: f32 = 2.5;
 const BAR: f32 = 6.0;
 /// Radius of the eraser's pointer.
 const RING: f32 = 5.0;
+/// How far outside a shape its attach outline runs, in screen points.
+const TARGET: f32 = 4.0;
 
 /// `origin`: top left corner of the canvas on screen.
 pub fn paint(painter: &egui::Painter, origin: Pos2, view: View, selection: &Selection, drawing: &Document, guides: &[Guide]) {
@@ -73,6 +76,19 @@ pub fn paint(painter: &egui::Painter, origin: Pos2, view: View, selection: &Sele
         painter.rect_stroke(r, 0.0, Stroke::new(1.0, SEL), StrokeKind::Middle);
     }
     guide_lines(painter, guides, screen);
+}
+
+/// Outline the shapes, by number, that a line end is attaching to.
+pub fn targets(painter: &egui::Painter, origin: Pos2, view: View, drawing: &Document, ids: &[u64]) {
+    let screen = |p: Point| {
+        let q = view.affine() * p;
+        origin + egui::vec2(q.x as f32, q.y as f32)
+    };
+    let pen = Stroke::new(2.0, SEL.gamma_multiply(0.7));
+    for e in drawing.elements.iter().filter(|e| ids.contains(&e.id)) {
+        let ring = links::outline(e, f64::from(TARGET) / view.zoom + e.style.width / 2.0).into_iter().map(screen).collect();
+        painter.add(Shape::closed_line(ring, pen));
+    }
 }
 
 /// The eraser: its fading trail, and a ring where the pointer is.

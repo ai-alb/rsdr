@@ -14,7 +14,7 @@ fn drawing(boxes: &[(Shape, [f64; 4], f64)]) -> Document {
 fn drag(s: &mut Selection, d: &mut Document, from: (f64, f64), to: (f64, f64), shift: bool) -> bool {
     s.press(d, from.into(), shift, 1.0);
     let changed = s.drag(d, to.into(), shift, 1.0);
-    s.release(d);
+    s.release();
     changed
 }
 
@@ -144,7 +144,7 @@ fn arrows_follow_their_shapes_and_let_go_when_dragged_away() {
     s.press(&d, Point::new(350.0, 300.0), false, 1.0);
     assert!(s.drag(&mut d, Point::new(350.0, 320.0), false, 1.0));
     assert!(!s.drag(&mut d, Point::new(350.0, 320.0), false, 1.0));
-    s.release(&mut d);
+    s.release();
     // the arrow moved on its own lets go of both
     s.only(3);
     assert!(s.nudge(&mut d, Vec2::new(0.0, 5.0)));
@@ -164,5 +164,31 @@ fn a_drag_snaps_to_other_shapes_only_when_asked() {
     assert!(s.drag(&mut d, Point::new(53.0, 400.0), false, 1.0));
     assert_eq!(d.elements[1].from, Point::new(3.0, 300.0));
     assert!(s.guides().is_empty());
-    s.release(&mut d);
+    s.release();
+}
+
+#[test]
+fn a_dragged_end_slides_round_a_shape_before_the_release() {
+    let base = Element { id: 1, shape: Shape::Rectangle, from: Point::new(200.0, 0.0), to: Point::new(300.0, 100.0), mid: Vec::new(), angle: 0.0, style: Style::default(), seed: 1, text: String::new(), bind: [None; 2] };
+    let line = Element { id: 2, shape: Shape::Arrow, from: Point::new(0.0, 50.0), to: Point::new(100.0, 50.0), ..base.clone() };
+    let mut d = Document::default();
+    d.add(base);
+    d.add(line);
+    let mut s = Selection::default();
+    s.only(2);
+    s.press(&d, Point::new(100.0, 50.0), false, 1.0);
+    s.drag(&mut d, Point::new(230.0, 30.0), false, 1.0);
+    let first = d.elements[1].to;
+    // attached while still held: on the outline, not at the pointer
+    assert_eq!(s.attaching(&d), [1]);
+    assert!(first.x < 200.0);
+    s.drag(&mut d, Point::new(230.0, 75.0), false, 1.0);
+    let second = d.elements[1].to;
+    assert!(second.x < 200.0 && second.y > first.y);
+    assert_eq!(links::preview(&d.elements[..1], &d.elements[1], 1.0).bind[1].map(|b| b.id), Some(1));
+    // Ctrl or Alt: free, at the pointer
+    s.free = true;
+    s.drag(&mut d, Point::new(230.0, 75.0), false, 1.0);
+    assert!(d.elements[1].bind[1].is_none() && d.elements[1].to == Point::new(230.0, 75.0));
+    s.release();
 }

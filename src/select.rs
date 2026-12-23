@@ -76,7 +76,6 @@ struct Gesture {
     original: Vec<Arc<Element>>,
     /// The whole drawing then, for undo and cancel.
     before: Snapshot,
-    zoom: f64,
     /// Gathered when the drag first snaps.
     targets: Option<Targets>,
 }
@@ -225,7 +224,7 @@ impl Selection {
             Action::Marquee { base: self.ids.clone() }
         };
         let original = self.elements(drawing).cloned().collect();
-        self.gesture = Some(Gesture { action, start: at, at, moved: false, original, before: drawing.elements.clone(), zoom, targets: None });
+        self.gesture = Some(Gesture { action, start: at, at, moved: false, original, before: drawing.elements.clone(), targets: None });
     }
 
     /// The box around the selected geometry, without line widths; upright for a single shape.
@@ -329,7 +328,13 @@ impl Selection {
                         self.guides = guides;
                     }
                 }
-                change(drawing, &g.original, |e| node_moved(e, node, by, shift))
+                // a dragged end attaches as it goes, so it slides round the shape under it
+                let attach = g.original.first().filter(|_| !self.free).map(|line| (line.id, [node == 0, node == line.mid.len() + 1]));
+                change_then(drawing, &g.original, |e| node_moved(e, node, by, shift), |elements| {
+                    if let Some((id, ends)) = attach.filter(|(_, ends)| ends.contains(&true)) {
+                        links::attach(elements, id, ends, zoom);
+                    }
+                })
             }
             Action::Marquee { base } => {
                 let area = Rect::from_points(start, at);
@@ -342,24 +347,25 @@ impl Selection {
         }
     }
 
-    /// The button came up. An end of a line dropped on a shape attaches to it. Returns the
-    /// drawing as it was before, for undo.
-    pub fn release(&mut self, drawing: &mut Document) -> Option<Snapshot> {
+    /// The button came up. Returns the drawing as it was before, for undo.
+    pub fn release(&mut self) -> Option<Snapshot> {
         let g = self.gesture.take()?;
         self.guides.clear();
-        if let (Action::Node(node), true, false, Some(line)) = (&g.action, g.moved, self.free, g.original.first()) {
-            let last = line.mid.len() + 1;
-            let ends = [*node == 0, *node == last];
-            if ends.contains(&true) {
-                links::attach(Arc::make_mut(&mut drawing.elements).as_mut_slice(), line.id, ends, g.zoom);
-            }
-        }
         if let Action::Move { click: Some(id) } = g.action {
             if !g.moved {
                 self.only(id);
             }
         }
         Some(g.before)
+    }
+
+    /// The shapes that the end being dragged is attached to.
+    pub fn attaching(&self, drawing: &Document) -> Vec<u64> {
+        let Some(g) = self.gesture.as_ref().filter(|g| g.moved) else { return Vec::new() };
+        let (Action::Node(node), Some(line)) = (&g.action, g.original.first()) else { return Vec::new() };
+        let Some(line) = drawing.elements.iter().find(|e| e.id == line.id) else { return Vec::new() };
+        let ends = [*node == 0, *node == line.mid.len() + 1];
+        line.bind.iter().zip(ends).filter_map(|(bind, end)| bind.filter(|_| end).map(|b| b.id)).collect()
     }
 
     /// Undo what the gesture in progress has done. Returns whether the drawing changed.
@@ -419,6 +425,11 @@ fn is_oval(e: &Element) -> bool {
 /// Replace each element of `original` in the drawing with `make` of it, so a drag never adds up
 /// rounding errors, and let attached ends follow. Returns whether anything changed.
 fn change(drawing: &mut Document, original: &[Arc<Element>], make: impl Fn(&Element) -> Element) -> bool {
+    change_then(drawing, original, make, |_| {})
+}
+
+/// `change`, with one more step on the result before it is compared with the drawing.
+fn change_then(drawing: &mut Document, original: &[Arc<Element>], make: impl Fn(&Element) -> Element, then: impl FnOnce(&mut [Arc<Element>])) -> bool {
     let original: HashMap<u64, &Arc<Element>> = original.iter().map(|e| (e.id, e)).collect();
     let mut elements: Vec<Arc<Element>> = drawing.elements.to_vec();
     for slot in &mut elements {
@@ -428,6 +439,7 @@ fn change(drawing: &mut Document, original: &[Arc<Element>], make: impl Fn(&Elem
         *slot = Arc::new(new);
     }
     links::update(&mut elements);
+    then(&mut elements);
     let same = elements.iter().zip(drawing.elements.iter()).all(|(a, b)| Arc::ptr_eq(a, b) || a == b);
     if !same {
         drawing.elements = Arc::new(elements);

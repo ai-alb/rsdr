@@ -39,9 +39,9 @@ impl App {
                 self.revision += 1;
             }
         }
-        if let Some(before) = self.selection.release(&mut self.drawing) {
+        if let Some(before) = self.selection.release() {
             self.history.record(before, &self.drawing.elements);
-            // the release may have moved an end onto a shape
+            // one more frame without the marquee, guides and target outline
             self.revision += 1;
         }
     }
@@ -213,8 +213,15 @@ impl App {
                 }
             }
         }
-        if self.draft.as_ref().map(Draft::element) != self.shown_draft.as_deref() {
-            self.shown_draft = self.draft.as_ref().map(|d| Arc::new(d.element().clone()));
+        // a line or arrow is shown attached while it is drawn, as it will be once let go
+        let attached = self
+            .draft
+            .as_ref()
+            .filter(|d| !free && d.element().shape.is_line() && d.is_meant(view.zoom))
+            .map(|d| links::preview(&self.drawing.elements, d.element(), view.zoom));
+        let now = attached.as_ref().or_else(|| self.draft.as_ref().map(Draft::element));
+        if now != self.shown_draft.as_deref() {
+            self.shown_draft = now.map(|e| Arc::new(e.clone()));
             self.revision += 1;
         }
 
