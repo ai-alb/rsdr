@@ -9,12 +9,11 @@ use vello_common::kurbo::{Affine, BezPath, Rect, Stroke};
 use vello::OverflowState;
 use vello_common::peniko::Color;
 
-use crate::bench::Sample;
 use crate::doc::{self, Document};
 use crate::sketch;
 use crate::theme::{self, Role};
 use crate::view::grid_lines;
-use crate::shapes::{elements, is_simple, visible, Content, Element, Item, Load, Paint, Rgb};
+use crate::shapes::{is_simple, visible, Element, Item, Paint, Rgb};
 
 struct Target {
     texture: wgpu::Texture,
@@ -26,42 +25,47 @@ struct Target {
     size: (u16, u16),
 }
 
+/// The last drawn frame, for the menu.
+#[derive(Clone, Copy, Default)]
+pub struct Times {
+    /// Shapes on screen.
+    pub shown: usize,
+    /// CPU time spent on the canvas, in milliseconds.
+    pub cpu: f32,
+}
+
 #[derive(Default)]
 pub struct Canvas {
     target: Option<Target>,
     /// Colours are mapped for a dark canvas.
     dark: bool,
-    last: Option<(Affine, Content, bool)>,
+    /// View, drawing revision and grid of the last drawn frame.
+    last: Option<(Affine, usize, bool)>,
     /// Compute `vello`: built on first use (compiles shaders).
     vello: Option<vello::Renderer>,
     frame: vello::Scene,
     /// The drawing's elements that `elements` were built from, to rebuild only what changed.
     sources: Vec<Arc<doc::Element>>,
-    /// What is drawn, built once per content.
+    /// What is drawn.
     elements: Vec<Element>,
-    loaded: Option<Content>,
+    /// The drawing revision that `elements` show.
+    loaded: Option<usize>,
     /// Each element encoded once, full and simple form.
     pieces: Vec<[Option<vello::Scene>; 2]>,
-    /// Times of the last drawn frame (`interval` is left at 0).
-    pub times: Sample,
-    /// View and content that compute `vello` cannot draw even with grown buffers.
-    stuck: Option<(Affine, Content)>,
+    pub times: Times,
+    /// View and drawing revision that compute `vello` cannot draw even with grown buffers.
+    stuck: Option<(Affine, usize)>,
     /// The last frame was drawn with `vello_gpu` for that reason.
     pub fallback: bool,
-    /// Size of compute `vello`'s bump buffers, as last reported.
-    buffer_bytes: u64,
 }
 
 impl Canvas {
-    /// Draw if anything changed. `drawing` and the shape being dragged out are shown when
-    /// `content` is the drawing.
+    /// Draw if anything changed: the drawing and the shape being dragged out. `revision` goes
+    /// up with every change to them.
     /// `grid`: pixels per screen point if the background grid is shown.
     /// `dark`: draw for a dark canvas.
-    /// `bench`: draw every frame and time the GPU (it stalls the frame). No `vello_gpu` fallback,
-    /// so the benchmark shows what compute `vello` alone does.
-    /// `clear`: wipe the canvas first, so a frame that is not drawn shows as blank.
     #[allow(clippy::too_many_arguments)]
-    pub fn draw(&mut self, rs: &RenderState, size: (u16, u16), view: Affine, content: Content, drawing: &Document, draft: Option<&Arc<doc::Element>>, grid: Option<f64>, dark: bool, bench: bool, clear: bool) -> Option<egui::TextureId> {
+    pub fn draw(&mut self, rs: &RenderState, size: (u16, u16), view: Affine, revision: usize, drawing: &Document, draft: Option<&Arc<doc::Element>>, grid: Option<f64>, dark: bool) -> Option<egui::TextureId> {
         if self.dark != dark {
             self.dark = dark;
             // encoded pieces hold the old colours
@@ -81,56 +85,29 @@ impl Canvas {
         // what the GPU says about earlier frames; never waits
         let report = self.vello.as_mut().and_then(|r| r.poll_overflow(&rs.device));
         let mut redraw = false;
-        let (mut grew, mut failed, mut stuck) = (0, 0, false);
         if let Some(report) = report {
-            self.buffer_bytes = report.bytes;
-            failed = report.failed;
             match report.state {
                 OverflowState::Fit => {}
-                OverflowState::Grew => {
-                    grew = 1;
-                    redraw = true;
-                }
+                OverflowState::Grew => redraw = true,
                 OverflowState::Stuck => {
-                    stuck = true;
                     if let Some((drawn_view, drawn, _)) = self.last {
                         self.stuck = Some((drawn_view, drawn));
-                        redraw = !bench;
+                        redraw = true;
                     }
                 }
             }
         }
-        if !bench && !redraw && self.last == Some((view, content, grid.is_some())) {
+        if !redraw && self.last == Some((view, revision, grid.is_some())) {
             return Some(id);
         }
-        self.fallback = !bench && self.stuck.is_some_and(|(at, what)| what == content && near(at, view, size));
-        if clear {
-            self.clear(rs);
-        }
-        if self.loaded != Some(content) {
-            let was_drawing = self.loaded.is_some_and(|c| c.load == Load::Drawing);
-            if content.load != Load::Drawing || !was_drawing {
-                self.elements = elements(content);
-                self.sources.clear();
-                self.pieces = std::iter::repeat_with(Default::default).take(self.elements.len()).collect();
-            }
-            if content.load == Load::Drawing {
-                self.follow(drawing, draft);
-            }
-            self.loaded = Some(content);
+        self.fallback = self.stuck.is_some_and(|(at, what)| what == revision && near(at, view, size));
+        if self.loaded != Some(revision) {
+            self.follow(drawing, draft);
+            self.loaded = Some(revision);
         }
         let lines = grid.and_then(|ppp| grid_lines(view, size.0.into(), size.1.into(), ppp).map(|path| (path, ppp)));
         self.times = if self.fallback { self.draw_gpu(rs, view, lines) } else { self.draw_vello(rs, view, lines) };
-        self.times.grew = grew;
-        self.times.failed = failed;
-        self.times.stuck = stuck;
-        self.times.buffer_bytes = self.buffer_bytes;
-        if bench {
-            let start = Instant::now();
-            finish(rs);
-            self.times.gpu = millis(start);
-        }
-        self.last = Some((view, content, grid.is_some()));
+        self.last = Some((view, revision, grid.is_some()));
         Some(id)
     }
 
@@ -173,16 +150,6 @@ impl Canvas {
         self.elements.iter().map(|e| e.bounds()).reduce(|all, r| all.union(r))
     }
 
-    /// Forget grown buffers, so the next benchmark case starts from the defaults.
-    pub fn reset_growth(&mut self) {
-        if let Some(renderer) = self.vello.as_mut() {
-            renderer.reset_growth();
-        }
-        self.stuck = None;
-        self.buffer_bytes = 0;
-        self.last = None;
-    }
-
     fn clear(&self, rs: &RenderState) {
         let Some(t) = self.target.as_ref() else { return };
         let (width, height) = (u32::from(t.size.0), u32::from(t.size.1));
@@ -196,14 +163,12 @@ impl Canvas {
         );
     }
 
-    fn draw_gpu(&mut self, rs: &RenderState, view: Affine, lines: Option<(BezPath, f64)>) -> Sample {
-        let Some(t) = self.target.as_mut() else { return Sample::default() };
+    fn draw_gpu(&mut self, rs: &RenderState, view: Affine, lines: Option<(BezPath, f64)>) -> Times {
+        let Some(t) = self.target.as_mut() else { return Times::default() };
         let start = Instant::now();
         let shown = visible(&self.elements, view, t.size.0.into(), t.size.1.into());
-        let culled = Instant::now();
         let simple = is_simple(view);
         build(&mut t.scene, self.dark, view, lines, shown.iter().map(|&i| (&self.elements[i], simple)));
-        let built = Instant::now();
         let mut encoder = rs.device.create_command_encoder(&Default::default());
         let done = t.renderer.render(
             &t.scene,
@@ -217,11 +182,11 @@ impl Canvas {
         if let Err(e) = done {
             panic!("render failed: {e:?}");
         }
-        Sample { cull: (culled - start).as_secs_f32() * 1000.0, scene: (built - culled).as_secs_f32() * 1000.0, render: millis(built), shown: shown.len(), ..Default::default() }
+        Times { shown: shown.len(), cpu: millis(start) }
     }
 
-    fn draw_vello(&mut self, rs: &RenderState, view: Affine, lines: Option<(BezPath, f64)>) -> Sample {
-        let Some(t) = self.target.as_ref() else { return Sample::default() };
+    fn draw_vello(&mut self, rs: &RenderState, view: Affine, lines: Option<(BezPath, f64)>) -> Times {
+        let Some(t) = self.target.as_ref() else { return Times::default() };
         let dark = self.dark;
         let renderer = self.vello.get_or_insert_with(|| {
             let options = vello::RendererOptions { antialiasing_support: vello::AaSupport::area_only(), ..Default::default() };
@@ -230,7 +195,6 @@ impl Canvas {
         let start = Instant::now();
         self.frame.reset();
         let shown = visible(&self.elements, view, t.size.0.into(), t.size.1.into());
-        let culled = Instant::now();
         let simple = is_simple(view);
         let area = view.inverse().transform_rect_bbox(Rect::new(0.0, 0.0, t.size.0.into(), t.size.1.into()));
         if let Some((path, width)) = &lines {
@@ -251,7 +215,6 @@ impl Canvas {
             });
             self.frame.append(piece, Some(at));
         }
-        let built = Instant::now();
         let params = vello::RenderParams {
             base_color: color(theme::background(dark)),
             width: t.size.0.into(),
@@ -262,39 +225,7 @@ impl Canvas {
         if let Err(e) = done {
             panic!("render failed: {e}");
         }
-        Sample { cull: (culled - start).as_secs_f32() * 1000.0, scene: (built - culled).as_secs_f32() * 1000.0, render: millis(built), shown: shown.len(), ..Default::default() }
-    }
-
-    /// The red channel of every canvas pixel. Compute `vello` has fixed GPU buffers and can
-    /// silently leave shapes out, so the benchmark compares what each renderer really drew.
-    pub fn pixels(&self, rs: &RenderState) -> Option<Vec<u8>> {
-        let t = self.target.as_ref()?;
-        let (width, height) = (u32::from(t.size.0), u32::from(t.size.1));
-        let row = (width * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
-        let buffer = rs.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("ink"),
-            size: u64::from(row) * u64::from(height),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        let mut encoder = rs.device.create_command_encoder(&Default::default());
-        encoder.copy_texture_to_buffer(
-            t.texture.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buffer,
-                layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(row), rows_per_image: None },
-            },
-            t.texture.size(),
-        );
-        rs.queue.submit([encoder.finish()]);
-        buffer.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-        finish(rs);
-        let data = buffer.slice(..).get_mapped_range().ok()?;
-        let pixels = data
-            .chunks_exact(row as usize)
-            .flat_map(|line| line[..width as usize * 4].chunks_exact(4).map(|p| p[0]))
-            .collect();
-        Some(pixels)
+        Times { shown: shown.len(), cpu: millis(start) }
     }
 }
 
@@ -307,13 +238,6 @@ fn near(a: Affine, b: Affine, size: (u16, u16)) -> bool {
 
 fn millis(since: Instant) -> f32 {
     since.elapsed().as_secs_f32() * 1000.0
-}
-
-/// Block until the GPU has done all submitted work.
-fn finish(rs: &RenderState) {
-    if let Err(e) = rs.device.poll(wgpu::PollType::wait_indefinitely()) {
-        panic!("GPU wait failed: {e}");
-    }
 }
 
 fn color(c: Rgb) -> Color {
@@ -350,7 +274,6 @@ fn new_target(rs: &RenderState, size: (u16, u16)) -> Target {
         usage: wgpu::TextureUsages::RENDER_ATTACHMENT
             | wgpu::TextureUsages::STORAGE_BINDING
             | wgpu::TextureUsages::TEXTURE_BINDING
-            | wgpu::TextureUsages::COPY_SRC
             | wgpu::TextureUsages::COPY_DST,
         view_formats: &[],
     });

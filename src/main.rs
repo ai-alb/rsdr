@@ -2,7 +2,6 @@
 
 mod app;
 mod arrange;
-mod bench;
 mod book;
 mod canvas;
 mod clip;

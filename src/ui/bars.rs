@@ -1,7 +1,6 @@
 //! The floating cards: where each sits, what it holds and when it shows.
 
 use eframe::egui::{self, vec2, Align2};
-use eframe::egui_wgpu::RenderState;
 
 use super::icons::Icon;
 use super::minimap_card::MiniMap;
@@ -82,20 +81,19 @@ impl App {
         self.chrome.sides = reveal::open(self.chrome.sides, pointer.map(|p| (p.x, p.y)), window, &self.chrome.cards, held);
     }
 
-    /// All cards. `running`: a benchmark is on, so only its own card shows.
-    /// Returns the zoom or fit a button asked for.
-    pub(crate) fn cards(&mut self, ctx: &egui::Context, rs: Option<&RenderState>, running: bool) -> Option<Command> {
+    /// All cards. Returns the zoom or fit a button asked for.
+    pub(crate) fn cards(&mut self, ctx: &egui::Context) -> Option<Command> {
         self.reveal(ctx);
         let mut command = None;
         let mut placed = Vec::new();
         let dark = self.dark;
         let window = ctx.content_rect();
         let sides = self.chrome.sides;
-        let shows = |side: u8| !running && sides & side != 0;
+        let shows = |side: u8| sides & side != 0;
 
         if shows(TOP | LEFT) {
             let at = card(ctx, "menu-button", Align2::LEFT_TOP, vec2(GAP, GAP), dark, 0.0, |ui| {
-                if widgets::bar_button(ui, Icon::Menu, self.chrome.menu, "", "Menu: files, view and benchmark").clicked() {
+                if widgets::bar_button(ui, Icon::Menu, self.chrome.menu, "", "Menu: files and view").clicked() {
                     self.chrome.menu = true;
                 }
             });
@@ -128,7 +126,7 @@ impl App {
             placed.push((TOP | RIGHT, at));
         }
         // the list was asked for, so it stays until its own close button
-        if !running && self.tabs.list_shown() {
+        if self.tabs.list_shown() {
             let height = (window.height() - UNDER * 2.0 - 80.0).max(120.0);
             let at = card(ctx, "drawings", Align2::RIGHT_TOP, vec2(-GAP, tabs_top + UNDER - GAP), dark, 8.0, |ui| {
                 ui.set_width(220.0);
@@ -138,11 +136,11 @@ impl App {
             placed.push((RIGHT, at));
         }
         let side_height = (window.height() - UNDER - GAP - 70.0).max(120.0);
-        if !running && self.chrome.menu {
+        if self.chrome.menu {
             let at = card(ctx, "menu", Align2::LEFT_TOP, vec2(GAP, UNDER), dark, 8.0, |ui| {
                 ui.set_width(MENU_WIDTH);
                 ui.set_max_height(side_height);
-                egui::ScrollArea::vertical().max_height(side_height).show(ui, |ui| self.menu(ui, rs, &mut command));
+                egui::ScrollArea::vertical().max_height(side_height).show(ui, |ui| self.menu(ui, &mut command));
             });
             placed.push((TOP | LEFT, at));
         } else if shows(LEFT) {
@@ -163,7 +161,7 @@ impl App {
             let at = card(ctx, "minimap", Align2::LEFT_BOTTOM, vec2(GAP, -(GAP + BAR + 12.0)), dark, 8.0, |ui| self.minimap_card(ui));
             placed.push((LEFT | BOTTOM, at));
         }
-        self.status_card(ctx, running);
+        self.status_card(ctx);
         self.chrome.cards = placed;
         command
     }
@@ -217,7 +215,7 @@ impl App {
         [zoom, history, view]
     }
 
-    fn menu(&mut self, ui: &mut egui::Ui, rs: Option<&RenderState>, command: &mut Option<Command>) {
+    fn menu(&mut self, ui: &mut egui::Ui, command: &mut Option<Command>) {
         ui.spacing_mut().item_spacing.y = 2.0;
         let mut top = None;
         for (ask, icon, name, tip) in [
@@ -263,13 +261,9 @@ impl App {
             self.snap = v;
         }
         widgets::divider(ui);
-        if widgets::item(ui, Icon::AllDrawings, "Run benchmark", "Redraw on a 4K canvas the cases compute vello used to leave blank, copy the report").clicked() {
-            self.chrome.menu = false;
-            self.start_benchmark(rs);
-        }
         ui.horizontal(|ui| {
             self.save_line(ui);
-            let times = format!("\u{b7} {} of {} \u{b7} {:.2} ms", self.canvas.times.shown, self.canvas.total(), self.canvas.times.cpu());
+            let times = format!("\u{b7} {} of {} \u{b7} {:.2} ms", self.canvas.times.shown, self.canvas.total(), self.canvas.times.cpu);
             ui.weak(times).on_hover_text(format!("Shapes drawn, canvas CPU time. Frame interval {:.1} ms", self.chrome.interval));
         });
         if self.canvas.fallback {
@@ -277,23 +271,15 @@ impl App {
         }
     }
 
-    /// Messages that must not hide: a failed save, the outcome of an action, a running benchmark.
-    fn status_card(&mut self, ctx: &egui::Context, running: bool) {
+    /// Messages that must not hide: a failed save, the outcome of an action.
+    fn status_card(&mut self, ctx: &egui::Context) {
         let failed = self.files.failure();
-        if !running && failed.is_none() && self.files.note.is_empty() && self.note.is_empty() && self.tabs.deleted.is_none() {
+        if failed.is_none() && self.files.note.is_empty() && self.tabs.deleted.is_none() {
             return;
         }
         // above the zoom card in a narrow window
         let lift = if ctx.content_rect().width() < 900.0 { UNDER } else { GAP };
         card(ctx, "status", Align2::CENTER_BOTTOM, vec2(0.0, -lift), self.dark, 8.0, |ui| {
-            if let Some(bench) = &self.bench {
-                let (current, total) = bench.progress();
-                ui.label(format!("Benchmark {current} of {total}: keep this window in front, do not touch it"));
-                if ui.button("Stop").on_hover_text("Cancel the benchmark").clicked() {
-                    self.stop_benchmark();
-                }
-                return;
-            }
             if let Some(failed) = failed {
                 ui.colored_label(widgets::RED, failed);
             }
@@ -308,17 +294,12 @@ impl App {
                     }
                 });
             }
-            for (note, id) in [(&mut self.files.note, "file-note"), (&mut self.note, "app-note")] {
-                if note.is_empty() {
-                    continue;
-                }
-                ui.push_id(id, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label(note.as_str());
-                        if widgets::close(ui, "Close this message").clicked() {
-                            note.clear();
-                        }
-                    });
+            if !self.files.note.is_empty() {
+                ui.horizontal(|ui| {
+                    ui.label(self.files.note.as_str());
+                    if widgets::close(ui, "Close this message").clicked() {
+                        self.files.note.clear();
+                    }
                 });
             }
         });
