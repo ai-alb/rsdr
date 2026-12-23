@@ -1,4 +1,4 @@
-//! Benchmark sweep on a 4K canvas: many shapes and one huge path, every renderer, then one text report.
+//! Benchmark sweep on a 4K canvas: many shapes and one huge path, then one text report.
 //! No `egui` here, so it can be tested on its own.
 
 use crate::shapes::{Content, Load};
@@ -27,31 +27,8 @@ const SLOW_MS: f32 = 200.0;
 /// Red channel values above this are clearly empty.
 const BLANK: u8 = 230;
 const CASES: usize = BLANKED.len() + 1;
-
-#[derive(Clone, Copy, PartialEq)]
-pub enum Kind {
-    /// `vello_gpu`: paths prepared on the CPU.
-    Gpu,
-    /// Compute `vello`: paths prepared on the GPU.
-    Vello,
-    /// Compute `vello`, each shape encoded once and only moved / zoomed after.
-    Reuse,
-    /// `Reuse` that reads the buffer counters back later, grows what overflowed and draws again.
-    Grow,
-}
-
-impl Kind {
-    pub const ALL: [Kind; 4] = [Kind::Gpu, Kind::Vello, Kind::Reuse, Kind::Grow];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Kind::Gpu => "vello_gpu",
-            Kind::Vello => "vello",
-            Kind::Reuse => "vello reuse",
-            Kind::Grow => "vello grow",
-        }
-    }
-}
+/// Name of the renderer in the report.
+const RENDERER: &str = "vello grow";
 
 /// One frame, all in milliseconds.
 #[derive(Clone, Copy, Default)]
@@ -68,7 +45,7 @@ pub struct Sample {
     pub gpu: f32,
     /// Time since the previous frame.
     pub interval: f32,
-    /// The rest is `Kind::Grow` only, and tells about earlier frames.
+    /// The rest tells about earlier frames.
     /// Overflow bits of the newest frame reported.
     pub failed: u32,
     /// 1 if an overflow was answered with bigger buffers.
@@ -118,8 +95,8 @@ impl Bench {
         }
     }
 
-    /// Renderer, content and zoom to draw now.
-    pub fn case(&self) -> (Kind, Content, f64) {
+    /// Content and zoom to draw now.
+    pub fn case(&self) -> (Content, f64) {
         case_at(self.case.min(CASES - 1))
     }
 
@@ -130,8 +107,8 @@ impl Bench {
 
     /// The rows finished so far, and the case about to run (the one to blame if the app ends).
     pub fn partial(&self) -> String {
-        let (kind, content, zoom) = self.case();
-        format!("{}running: {} {} {} {:.0}%\n", self.report, kind.name(), load_name(content.load), content.count, zoom * 100.0)
+        let (content, zoom) = self.case();
+        format!("{}running: {RENDERER} {} {} {:.0}%\n", self.report, load_name(content.load), content.count, zoom * 100.0)
     }
 
     /// Whether the case about to run starts from the buffers the last one left behind.
@@ -164,23 +141,20 @@ impl Bench {
         if self.samples.len() < wanted && !slow {
             return None;
         }
-        let (kind, content, zoom) = self.case();
+        let (content, zoom) = self.case();
         let median = |value: fn(&Sample) -> f32| {
             let mut all: Vec<f32> = self.samples.iter().map(value).collect();
             all.sort_by(f32::total_cmp);
             (all[(all.len() - 1) / 2] + all[all.len() / 2]) / 2.0
         };
         let worst = self.samples.iter().map(|s| s.interval).fold(0.0, f32::max);
-        let (grows, megabytes, failed) = if kind == Kind::Grow {
-            let last = self.samples.last().copied().unwrap_or_default();
-            let failed = if self.stuck { "stuck".into() } else { format!("{:#x}", last.failed) };
-            (self.grows.to_string(), format!("{:.0}", last.buffer_bytes as f64 / f64::from(1 << 20)), failed)
-        } else {
-            ("-".into(), "-".into(), "-".into())
-        };
+        let last = self.samples.last().copied().unwrap_or_default();
+        let failed = if self.stuck { "stuck".into() } else { format!("{:#x}", last.failed) };
+        let megabytes = format!("{:.0}", last.buffer_bytes as f64 / f64::from(1 << 20));
+        let grows = self.grows;
         let row = format!(
             "{:<11} {:<4} {:>7}  {:>3.0}%  | {:>6} | {:>6.2} {:>6.2} {:>7.2} {:>6.2} {:>6.2} | {:>8.1} {worst:>6.1} | {:>6} {grows:>5} {megabytes:>5} {failed:>6}\n",
-            kind.name(),
+            RENDERER,
             load_name(content.load),
             content.count,
             zoom * 100.0,
@@ -204,15 +178,16 @@ impl Bench {
     }
 }
 
-fn case_at(case: usize) -> (Kind, Content, f64) {
+fn case_at(case: usize) -> (Content, f64) {
     let (load, count, zoom) = BLANKED.get(case).copied().unwrap_or(SHRINK);
-    (Kind::Grow, Content { load, count, heavy: true }, zoom)
+    (Content { load, count, heavy: true }, zoom)
 }
 
 fn load_name(load: Load) -> &'static str {
     match load {
         Load::Grid => "grid",
         Load::Huge => "path",
+        Load::Drawing => "drawing",
     }
 }
 

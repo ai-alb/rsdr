@@ -1,4 +1,4 @@
-//! Test shapes for the benchmark: a grid of rectangles and ellipses, plain or heavy,
+//! What the renderers draw, and the test shapes for the benchmark: a grid of rectangles and ellipses, plain or heavy,
 //! or one huge path like a big imported SVG.
 //! Heavy = two wobbly outlines plus hachure fill, roughly the load of the hand-drawn look.
 //! Each element also has a simple form for when it is tiny on screen.
@@ -7,7 +7,6 @@
 use vello_common::kurbo::{Affine, BezPath, Ellipse, Point, Rect, Shape, Vec2};
 
 use crate::clip;
-use crate::doc::{self, Document};
 
 pub type Rgb = [u8; 3];
 
@@ -50,12 +49,17 @@ pub struct Element {
 }
 
 impl Element {
-    fn new(bounds: Rect, mut full: Vec<Item>, mut simple: Vec<Item>, big: bool) -> Self {
+    pub fn new(bounds: Rect, mut full: Vec<Item>, mut simple: Vec<Item>, big: bool) -> Self {
         let origin = bounds.origin().to_vec2();
         for item in full.iter_mut().chain(&mut simple) {
             item.path.apply_affine(Affine::translate(-origin));
         }
         Self { bounds, origin, full, simple, big }
+    }
+
+    /// Drawing coordinates, including wobble and line width.
+    pub fn bounds(&self) -> Rect {
+        self.bounds
     }
 
     /// The transform for this element's items under `view`, composed while still in `f64`.
@@ -98,6 +102,8 @@ pub enum Load {
     Grid,
     /// One element that culling cannot thin out; the count is curve segments.
     Huge,
+    /// The user's drawing; the count goes up with every change to it.
+    Drawing,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -110,8 +116,10 @@ pub struct Content {
 
 pub fn elements(content: Content) -> Vec<Element> {
     match content.load {
-        Load::Grid => from_document(&Document::test_grid(content.count), content.heavy),
+        Load::Grid => grid(content.count, content.heavy),
         Load::Huge => vec![huge(content.count)],
+        // built element by element as the drawing changes
+        Load::Drawing => Vec::new(),
     }
 }
 
@@ -140,15 +148,15 @@ fn huge(segments: usize) -> Element {
     Element::new(bounds, full, Vec::new(), true)
 }
 
-/// What the renderers draw for each element of the document.
-pub fn from_document(document: &Document, heavy: bool) -> Vec<Element> {
-    document
-        .elements
-        .iter()
-        .enumerate()
-        .map(|(i, element)| {
-            let r = element.rect;
-            let round = element.shape == doc::Shape::Ellipse;
+/// `count` rectangles and ellipses in turn, in a square grid.
+fn grid(count: usize, heavy: bool) -> Vec<Element> {
+    let columns = (count as f64).sqrt().ceil() as usize;
+    (0..count)
+        .map(|i| {
+            let x = (i % columns) as f64 * 90.0 + 20.0;
+            let y = (i / columns) as f64 * 70.0 + 20.0;
+            let r = Rect::new(x, y, x + 70.0, y + 50.0);
+            let round = i % 2 == 1;
             let path = if round { Ellipse::from_rect(r).to_path(TOLERANCE) } else { r.to_path(TOLERANCE) };
             let plain = vec![
                 Item { path: path.clone(), paint: Paint::Fill, color: FILL },
@@ -192,22 +200,27 @@ pub fn is_simple(view: Affine) -> bool {
 }
 
 /// Small fixed-seed generator (xorshift), so every run and every renderer gets the same shapes.
-struct Rng(u64);
+pub struct Rng(u64);
 
 impl Rng {
-    fn new(seed: u64) -> Self {
+    pub fn new(seed: u64) -> Self {
         Self((seed + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1)
     }
 
-    /// A value in -amount..amount.
-    fn jitter(&mut self, amount: f64) -> f64 {
+    /// A value in 0..=1.
+    pub fn unit(&mut self) -> f64 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;
-        ((self.0 % 2001) as f64 / 1000.0 - 1.0) * amount
+        (self.0 % 2001) as f64 / 2000.0
     }
 
-    fn near(&mut self, p: Point, amount: f64) -> Point {
+    /// A value in -amount..amount.
+    pub fn jitter(&mut self, amount: f64) -> f64 {
+        (self.unit() * 2.0 - 1.0) * amount
+    }
+
+    pub fn near(&mut self, p: Point, amount: f64) -> Point {
         let dx = self.jitter(amount);
         let dy = self.jitter(amount);
         p + Vec2::new(dx, dy)

@@ -1,5 +1,7 @@
-//! Renderer spike: `vello_gpu` or compute `vello` draws into a texture that egui shows.
+//! Compute `vello` (buffers grow as needed; `vello_gpu` when they cannot) draws into a texture
+//! that egui shows.
 
+use std::sync::Arc;
 use std::time::Instant;
 
 use eframe::{egui, egui_wgpu::RenderState, wgpu};
@@ -7,11 +9,12 @@ use vello_common::kurbo::{Affine, BezPath, Rect, Stroke};
 use vello::OverflowState;
 use vello_common::peniko::Color;
 
-use crate::bench::{Kind, Sample};
-use crate::doc::Document;
+use crate::bench::Sample;
+use crate::doc::{self, Document};
+use crate::sketch;
 use crate::theme::{self, Role};
 use crate::view::grid_lines;
-use crate::shapes::{elements, from_document, is_simple, visible, Content, Element, Item, Load, Paint, Rgb};
+use crate::shapes::{elements, is_simple, visible, Content, Element, Item, Load, Paint, Rgb};
 
 struct Target {
     texture: wgpu::Texture,
@@ -28,35 +31,37 @@ pub struct Canvas {
     target: Option<Target>,
     /// Colours are mapped for a dark canvas.
     dark: bool,
-    last: Option<(Kind, Affine, Content, bool)>,
+    last: Option<(Affine, Content, bool)>,
     /// Compute `vello`: built on first use (compiles shaders).
     vello: Option<vello::Renderer>,
     frame: vello::Scene,
-    /// The test drawing (empty for the benchmark's one huge path).
-    document: Document,
-    /// What is drawn for it, built once per content.
+    /// The drawing's elements that `elements` were built from, to rebuild only what changed.
+    sources: Vec<Arc<doc::Element>>,
+    /// What is drawn, built once per content.
     elements: Vec<Element>,
     loaded: Option<Content>,
-    /// For `Kind::Reuse`: each element encoded once, full and simple form.
+    /// Each element encoded once, full and simple form.
     pieces: Vec<[Option<vello::Scene>; 2]>,
     /// Times of the last drawn frame (`interval` is left at 0).
     pub times: Sample,
     /// View and content that compute `vello` cannot draw even with grown buffers.
     stuck: Option<(Affine, Content)>,
-    /// The last frame of `Kind::Grow` was drawn with `vello_gpu` for that reason.
+    /// The last frame was drawn with `vello_gpu` for that reason.
     pub fallback: bool,
     /// Size of compute `vello`'s bump buffers, as last reported.
     buffer_bytes: u64,
 }
 
 impl Canvas {
-    /// `wait`: also time how long the GPU takes to finish (benchmark only, it stalls the frame).
-    /// The benchmark also gets no `vello_gpu` fallback, so it shows what compute `vello` alone does.
-    /// `clear`: wipe the canvas before compute `vello`, so a frame it fails to draw shows as blank.
-    #[allow(clippy::too_many_arguments)]
+    /// Draw if anything changed. `drawing` and the shape being dragged out are shown when
+    /// `content` is the drawing.
     /// `grid`: pixels per screen point if the background grid is shown.
     /// `dark`: draw for a dark canvas.
-    pub fn draw(&mut self, rs: &RenderState, size: (u16, u16), kind: Kind, view: Affine, content: Content, grid: Option<f64>, dark: bool, always: bool, wait: bool, clear: bool) -> Option<egui::TextureId> {
+    /// `bench`: draw every frame and time the GPU (it stalls the frame). No `vello_gpu` fallback,
+    /// so the benchmark shows what compute `vello` alone does.
+    /// `clear`: wipe the canvas first, so a frame that is not drawn shows as blank.
+    #[allow(clippy::too_many_arguments)]
+    pub fn draw(&mut self, rs: &RenderState, size: (u16, u16), view: Affine, content: Content, drawing: &Document, draft: Option<&Arc<doc::Element>>, grid: Option<f64>, dark: bool, bench: bool, clear: bool) -> Option<egui::TextureId> {
         if self.dark != dark {
             self.dark = dark;
             // encoded pieces hold the old colours
@@ -73,7 +78,7 @@ impl Canvas {
             self.last = None;
         }
         let id = self.target.as_ref()?.id;
-        // what the GPU says about earlier `Kind::Grow` frames; never waits
+        // what the GPU says about earlier frames; never waits
         let report = self.vello.as_mut().and_then(|r| r.poll_overflow(&rs.device));
         let mut redraw = false;
         let (mut grew, mut failed, mut stuck) = (0, 0, false);
@@ -88,51 +93,69 @@ impl Canvas {
                 }
                 OverflowState::Stuck => {
                     stuck = true;
-                    if let Some((_, drawn_view, drawn, _)) = self.last {
+                    if let Some((drawn_view, drawn, _)) = self.last {
                         self.stuck = Some((drawn_view, drawn));
-                        redraw = !wait;
+                        redraw = !bench;
                     }
                 }
             }
         }
-        if !always && !redraw && self.last == Some((kind, view, content, grid.is_some())) {
+        if !bench && !redraw && self.last == Some((view, content, grid.is_some())) {
             return Some(id);
         }
-        self.fallback = kind == Kind::Grow && !wait && self.stuck.is_some_and(|(at, what)| what == content && near(at, view, size));
-        if clear && kind != Kind::Gpu {
+        self.fallback = !bench && self.stuck.is_some_and(|(at, what)| what == content && near(at, view, size));
+        if clear {
             self.clear(rs);
         }
         if self.loaded != Some(content) {
-            (self.document, self.elements) = match content.load {
-                Load::Grid => {
-                    let document = Document::test_grid(content.count);
-                    let elements = from_document(&document, content.heavy);
-                    (document, elements)
-                }
-                Load::Huge => (Document::default(), elements(content)),
-            };
-            self.pieces = std::iter::repeat_with(Default::default).take(self.elements.len()).collect();
+            let was_drawing = self.loaded.is_some_and(|c| c.load == Load::Drawing);
+            if content.load != Load::Drawing || !was_drawing {
+                self.elements = elements(content);
+                self.sources.clear();
+                self.pieces = std::iter::repeat_with(Default::default).take(self.elements.len()).collect();
+            }
+            if content.load == Load::Drawing {
+                self.follow(drawing, draft);
+            }
             self.loaded = Some(content);
         }
         let lines = grid.and_then(|ppp| grid_lines(view, size.0.into(), size.1.into(), ppp).map(|path| (path, ppp)));
-        self.times = match kind {
-            Kind::Gpu => self.draw_gpu(rs, view, lines),
-            Kind::Grow if self.fallback => self.draw_gpu(rs, view, lines),
-            Kind::Vello | Kind::Reuse | Kind::Grow => self.draw_vello(rs, kind, view, lines),
-        };
-        if kind == Kind::Grow {
-            self.times.grew = grew;
-            self.times.failed = failed;
-            self.times.stuck = stuck;
-            self.times.buffer_bytes = self.buffer_bytes;
-        }
-        if wait {
+        self.times = if self.fallback { self.draw_gpu(rs, view, lines) } else { self.draw_vello(rs, view, lines) };
+        self.times.grew = grew;
+        self.times.failed = failed;
+        self.times.stuck = stuck;
+        self.times.buffer_bytes = self.buffer_bytes;
+        if bench {
             let start = Instant::now();
             finish(rs);
             self.times.gpu = millis(start);
         }
-        self.last = Some((kind, view, content, grid.is_some()));
+        self.last = Some((view, content, grid.is_some()));
         Some(id)
+    }
+
+    /// Bring `elements` in line with the drawing. An element never changes in place, so one
+    /// that is still the same allocation keeps what was built for it.
+    fn follow(&mut self, drawing: &Document, draft: Option<&Arc<doc::Element>>) {
+        let mut n = 0;
+        for source in drawing.elements.iter().chain(draft) {
+            if !self.sources.get(n).is_some_and(|old| Arc::ptr_eq(old, source)) {
+                let element = sketch::element(source);
+                if n < self.sources.len() {
+                    self.sources[n] = source.clone();
+                    self.elements[n] = element;
+                    self.pieces[n] = Default::default();
+                } else {
+                    self.sources.push(source.clone());
+                    self.elements.push(element);
+                    self.pieces.push(Default::default());
+                }
+            }
+            n += 1;
+        }
+        self.sources.truncate(n);
+        self.elements.truncate(n);
+        self.pieces.truncate(n);
     }
 
     /// Whether an overflow answer is still on its way, so another frame is needed to read it.
@@ -147,7 +170,7 @@ impl Canvas {
 
     /// The box around the drawing, for zoom to fit.
     pub fn bounds(&self) -> Option<Rect> {
-        self.document.bounds()
+        self.elements.iter().map(|e| e.bounds()).reduce(|all, r| all.union(r))
     }
 
     /// Forget grown buffers, so the next benchmark case starts from the defaults.
@@ -197,7 +220,7 @@ impl Canvas {
         Sample { cull: (culled - start).as_secs_f32() * 1000.0, scene: (built - culled).as_secs_f32() * 1000.0, render: millis(built), shown: shown.len(), ..Default::default() }
     }
 
-    fn draw_vello(&mut self, rs: &RenderState, kind: Kind, view: Affine, lines: Option<(BezPath, f64)>) -> Sample {
+    fn draw_vello(&mut self, rs: &RenderState, view: Affine, lines: Option<(BezPath, f64)>) -> Sample {
         let Some(t) = self.target.as_ref() else { return Sample::default() };
         let dark = self.dark;
         let renderer = self.vello.get_or_insert_with(|| {
@@ -216,23 +239,17 @@ impl Canvas {
         for &i in &shown {
             let at = self.elements[i].transform(view);
             // a huge element reaching past the view is cut down and encoded anew for this view
-            if kind == Kind::Grow {
-                if let Some(cut) = self.elements[i].clipped(area) {
-                    encode(&mut self.frame, at, &cut, dark);
-                    continue;
-                }
+            if let Some(cut) = self.elements[i].clipped(area) {
+                encode(&mut self.frame, at, &cut, dark);
+                continue;
             }
             let items = self.elements[i].items(simple);
-            if kind != Kind::Vello {
-                let piece = self.pieces[i][usize::from(simple)].get_or_insert_with(|| {
-                    let mut scene = vello::Scene::new();
-                    encode(&mut scene, Affine::IDENTITY, items, dark);
-                    scene
-                });
-                self.frame.append(piece, Some(at));
-            } else {
-                encode(&mut self.frame, at, items, dark);
-            }
+            let piece = self.pieces[i][usize::from(simple)].get_or_insert_with(|| {
+                let mut scene = vello::Scene::new();
+                encode(&mut scene, Affine::IDENTITY, items, dark);
+                scene
+            });
+            self.frame.append(piece, Some(at));
         }
         let built = Instant::now();
         let params = vello::RenderParams {
@@ -241,11 +258,7 @@ impl Canvas {
             height: t.size.1.into(),
             antialiasing_method: vello::AaConfig::Area,
         };
-        let done = if kind == Kind::Grow {
-            renderer.render_tracked(&rs.device, &rs.queue, &self.frame, &t.view, &params)
-        } else {
-            renderer.render_to_texture(&rs.device, &rs.queue, &self.frame, &t.view, &params)
-        };
+        let done = renderer.render_tracked(&rs.device, &rs.queue, &self.frame, &t.view, &params);
         if let Err(e) = done {
             panic!("render failed: {e}");
         }

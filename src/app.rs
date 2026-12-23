@@ -1,11 +1,14 @@
+use std::sync::Arc;
 use std::time::Instant;
 
 use eframe::{egui, egui_wgpu::RenderState};
 use vello_common::kurbo::{Affine, Point, Size, Vec2};
 
-use crate::bench::{Bench, Kind, CANVAS};
+use crate::bench::{Bench, CANVAS};
 use crate::canvas::Canvas;
+use crate::doc::{self, Document, Fill, Look, Shape, Style};
 use crate::shapes::{Content, Load};
+use crate::tools::{Draft, Tool};
 use crate::view::View;
 
 /// Step of one press of a zoom button or key.
@@ -25,10 +28,16 @@ pub struct App {
     view: View,
     grid: bool,
     dark: bool,
-    count: usize,
-    heavy: bool,
-    kind: Kind,
-    continuous: bool,
+    drawing: Document,
+    /// Goes up with every change to what is drawn.
+    revision: usize,
+    tool: Tool,
+    /// Used for new shapes.
+    style: Style,
+    draft: Option<Draft>,
+    /// The draft as it is shown; replaced only when the draft changes.
+    shown_draft: Option<Arc<doc::Element>>,
+    next_seed: u64,
     bench: Option<Bench>,
     /// Outcome of the last benchmark, shown in the status bar.
     note: String,
@@ -45,10 +54,13 @@ impl App {
             view: View::default(),
             grid: false,
             dark: true,
-            count: 1_000,
-            heavy: true,
-            kind: Kind::Grow,
-            continuous: false,
+            drawing: Document::default(),
+            revision: 0,
+            tool: Tool::Hand,
+            style: Style::default(),
+            draft: None,
+            shown_draft: None,
+            next_seed: 1,
             bench: None,
             note: String::new(),
             last_frame: Instant::now(),
@@ -65,40 +77,40 @@ impl eframe::App for App {
         egui::Panel::top("bar").show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.add_enabled_ui(!running, |ui| {
-                    ui.label("Shapes");
-                    for (n, name) in [(1_000, "1k"), (5_000, "5k"), (10_000, "10k"), (20_000, "20k"), (50_000, "50k")] {
-                        if ui.selectable_label(self.count == n, name).on_hover_text("Number of test shapes").clicked() {
-                            self.count = n;
+                    ui.label("Tool");
+                    for (tool, name, tip) in [
+                        (Tool::Hand, "Hand", "Drag to move the view (H)"),
+                        (Tool::Draw(Shape::Rectangle), "Rectangle", "Drag to draw, Shift for a square (R or 2)"),
+                        (Tool::Draw(Shape::Diamond), "Diamond", "Drag to draw, Shift for equal sides (D or 3)"),
+                        (Tool::Draw(Shape::Ellipse), "Ellipse", "Drag to draw, Shift for a circle (O or 4)"),
+                        (Tool::Draw(Shape::Arrow), "Arrow", "Drag to draw, Shift for 15 degree steps (A or 5)"),
+                        (Tool::Draw(Shape::Line), "Line", "Drag to draw, Shift for 15 degree steps (L or 6)"),
+                    ] {
+                        if ui.selectable_label(self.tool == tool, name).on_hover_text(tip).clicked() {
+                            self.tool = tool;
                         }
                     }
                     ui.separator();
-                    ui.label("Style");
-                    if ui.selectable_label(!self.heavy, "Plain").on_hover_text("Solid fill, single outline").clicked() {
-                        self.heavy = false;
-                    }
-                    if ui.selectable_label(self.heavy, "Heavy").on_hover_text("Hachure fill, double outline").clicked() {
-                        self.heavy = true;
-                    }
-                    ui.separator();
-                    ui.label("Renderer");
-                    for kind in Kind::ALL {
-                        let tip = match kind {
-                            Kind::Gpu => "Paths prepared on the CPU",
-                            Kind::Vello => "Paths prepared on the GPU",
-                            Kind::Reuse => "Prepared on the GPU, shapes encoded once",
-                            Kind::Grow => "Same, grows GPU buffers when a frame does not fit",
-                        };
-                        if ui.selectable_label(self.kind == kind, kind.name()).on_hover_text(tip).clicked() {
-                            self.kind = kind;
+                    ui.label("Look");
+                    for (look, name, tip) in [
+                        (Look::Clean, "Clean", "New shapes have straight, exact outlines"),
+                        (Look::Sketch, "Sketch", "New shapes look hand-drawn"),
+                        (Look::Rough, "Rough", "New shapes look loosely hand-drawn"),
+                    ] {
+                        if ui.selectable_label(self.style.look == look, name).on_hover_text(tip).clicked() {
+                            self.style.look = look;
                         }
                     }
                     ui.separator();
-                    ui.label("Redraw");
-                    if ui.selectable_label(!self.continuous, "On change").on_hover_text("Draw only when the view changes").clicked() {
-                        self.continuous = false;
-                    }
-                    if ui.selectable_label(self.continuous, "Always").on_hover_text("Draw every frame to measure speed").clicked() {
-                        self.continuous = true;
+                    ui.label("Fill");
+                    for (fill, name, tip) in [
+                        (Fill::None, "None", "New shapes are not filled"),
+                        (Fill::Hatch, "Hatch", "New shapes are filled with slanted lines"),
+                        (Fill::Solid, "Solid", "New shapes are filled with one colour"),
+                    ] {
+                        if ui.selectable_label(self.style.fill == fill, name).on_hover_text(tip).clicked() {
+                            self.style.fill = fill;
+                        }
                     }
                 });
                 ui.separator();
@@ -184,11 +196,7 @@ impl eframe::App for App {
                 if let Some(command) = command {
                     self.apply(command, size);
                 }
-                let d = resp.drag_delta();
-                self.view.pan(Vec2::new(d.x.into(), d.y.into()));
-                if resp.dragged() {
-                    ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
-                }
+                self.pointer(ui, &resp, rect.min);
                 if let Some(p) = resp.hover_pos() {
                     let (zoom, scroll) = ui.input(|i| (f64::from(i.zoom_delta()), i.smooth_scroll_delta));
                     let at = p - rect.min;
@@ -199,24 +207,24 @@ impl eframe::App for App {
             if let Some(rs) = frame.wgpu_render_state() {
                 let w = (rect.width() as f64 * ppp).round().clamp(1.0, 8192.0) as u16;
                 let h = (rect.height() as f64 * ppp).round().clamp(1.0, 8192.0) as u16;
-                // a running benchmark sets its own canvas, content and zoom and draws every frame
-                let (size, kind, content, view, always) = match &self.bench {
+                // a running benchmark sets its own canvas, content and zoom
+                let (size, content, view) = match &self.bench {
                     Some(b) => {
-                        let (kind, content, zoom) = b.case();
-                        (CANVAS, kind, content, Affine::scale(zoom), true)
+                        let (content, zoom) = b.case();
+                        (CANVAS, content, Affine::scale(zoom))
                     }
                     None => {
-                        let content = Content { load: Load::Grid, count: self.count, heavy: self.heavy };
-                        ((w, h), self.kind, content, Affine::scale(ppp) * self.view.affine(), self.continuous)
+                        let content = Content { load: Load::Drawing, count: self.revision, heavy: false };
+                        ((w, h), content, Affine::scale(ppp) * self.view.affine())
                     }
                 };
-                // clearing costs an upload, so a benchmark does it only on the frame it checks.
-                // `Grow` keeps the old picture while its buffers grow.
-                let clear = self.bench.as_ref().map_or(kind != Kind::Grow, |b| b.wants_pixels());
+                // clearing costs an upload, so a benchmark does it only on the frame it checks
+                let clear = self.bench.as_ref().is_some_and(|b| b.wants_pixels());
                 let grid = (self.bench.is_none() && self.grid).then_some(ppp);
                 // the benchmark stays light, so its numbers compare with earlier reports
                 let dark = self.bench.is_none() && self.dark;
-                let drawn = self.canvas.draw(rs, size, kind, view, content, grid, dark, always, self.bench.is_some(), clear);
+                let draft = self.shown_draft.as_ref();
+                let drawn = self.canvas.draw(rs, size, view, content, &self.drawing, draft, grid, dark, self.bench.is_some(), clear);
                 if let Some(id) = drawn {
                     let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
                     ui.painter().image(id, rect, uv, egui::Color32::WHITE);
@@ -252,20 +260,89 @@ impl eframe::App for App {
             }
         });
         // an overflow answer is read by drawing one more frame
-        if self.continuous || self.bench.is_some() || self.canvas.pending() {
+        if self.bench.is_some() || self.canvas.pending() {
             ui.ctx().request_repaint();
         }
     }
 }
 
 impl App {
-    /// View keys. Returns the zoom or fit asked for.
+    /// Mouse on the canvas, whose top left corner is at `origin`: draw with the left button,
+    /// or move the view (Hand, Space, middle or right button).
+    fn pointer(&mut self, ui: &egui::Ui, resp: &egui::Response, origin: egui::Pos2) {
+        let view = self.view;
+        let to_drawing = |p: egui::Pos2| {
+            let at = p - origin;
+            view.affine().inverse() * Point::new(at.x.into(), at.y.into())
+        };
+        let (space, shift, escape, down, pressed_at, at) = ui.input(|i| {
+            let p = &i.pointer;
+            (i.key_down(egui::Key::Space), i.modifiers.shift, i.key_pressed(egui::Key::Escape), p.primary_down(), p.press_origin(), p.latest_pos())
+        });
+        if let Tool::Draw(shape) = self.tool {
+            if !space && resp.drag_started_by(egui::PointerButton::Primary) {
+                // the drag starts where the button went down, not where the movement was noticed
+                if let Some(p) = pressed_at.or(at) {
+                    self.draft = Some(Draft::new(shape, self.style, self.next_seed, to_drawing(p)));
+                    self.next_seed += 1;
+                }
+            }
+        }
+        if escape {
+            self.draft = None;
+        }
+        if let Some(draft) = &mut self.draft {
+            if let Some(p) = at {
+                draft.drag(to_drawing(p), shift);
+            }
+            // also ends the shape if the release itself was never seen (window lost the mouse)
+            if !down {
+                if draft.is_meant(view.zoom) {
+                    self.drawing.add(draft.element().clone());
+                    self.revision += 1;
+                }
+                self.draft = None;
+            }
+        }
+        if self.draft.as_ref().map(Draft::element) != self.shown_draft.as_deref() {
+            self.shown_draft = self.draft.as_ref().map(|d| Arc::new(d.element().clone()));
+            self.revision += 1;
+        }
+
+        let drawing_tool = self.tool != Tool::Hand && !space;
+        let panning = resp.dragged_by(egui::PointerButton::Middle)
+            || resp.dragged_by(egui::PointerButton::Secondary)
+            || (!drawing_tool && self.draft.is_none() && resp.dragged_by(egui::PointerButton::Primary));
+        if panning {
+            let d = resp.drag_delta();
+            self.view.pan(Vec2::new(d.x.into(), d.y.into()));
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        } else if resp.hovered() {
+            ui.ctx().set_cursor_icon(if drawing_tool { egui::CursorIcon::Crosshair } else { egui::CursorIcon::Grab });
+        }
+    }
+
+    /// View and tool keys. Returns the zoom or fit asked for.
     fn keys(&mut self, ctx: &egui::Context) -> Option<Command> {
         ctx.input(|i| {
             let ctrl = i.modifiers.command;
             let shift = i.modifiers.shift;
             if !ctrl && i.key_pressed(egui::Key::G) {
                 self.grid = !self.grid;
+            }
+            if !ctrl && !shift {
+                for (key, number, tool) in [
+                    (egui::Key::H, None, Tool::Hand),
+                    (egui::Key::R, Some(egui::Key::Num2), Tool::Draw(Shape::Rectangle)),
+                    (egui::Key::D, Some(egui::Key::Num3), Tool::Draw(Shape::Diamond)),
+                    (egui::Key::O, Some(egui::Key::Num4), Tool::Draw(Shape::Ellipse)),
+                    (egui::Key::A, Some(egui::Key::Num5), Tool::Draw(Shape::Arrow)),
+                    (egui::Key::L, Some(egui::Key::Num6), Tool::Draw(Shape::Line)),
+                ] {
+                    if i.key_pressed(key) || number.is_some_and(|n| i.key_pressed(n)) {
+                        self.tool = tool;
+                    }
+                }
             }
             if i.key_pressed(egui::Key::Minus) {
                 Some(Command::ZoomOut)

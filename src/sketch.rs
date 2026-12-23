@@ -1,0 +1,245 @@
+//! What is drawn for each element of the drawing: outline, fill, hachure, arrowhead, and the
+//! hand-drawn wobble. No `egui` here, so it can be tested on its own.
+
+use vello_common::kurbo::{BezPath, Ellipse, Point, Rect, Shape as _, Vec2};
+
+use crate::doc::{Element, Fill, Shape};
+use crate::shapes::{self, Item, Paint, Rng};
+
+/// How far a flattened curve may stray, in drawing units.
+const TOLERANCE: f64 = 0.001;
+/// Angle between an arrowhead side and the shaft, in radians.
+const HEAD_ANGLE: f64 = 0.45;
+
+pub fn element(e: &Element) -> shapes::Element {
+    let style = e.style;
+    let amount = style.look.amount();
+    // separate generators, so a changing number of hachure lines does not reshuffle the outline
+    let mut rng = Rng::new(e.seed);
+    let mut fill_rng = Rng::new(e.seed ^ 0x5EED);
+    let mut items = Vec::new();
+    let mut outline = BezPath::new();
+    if e.shape.is_line() {
+        line(&mut outline, e.from, e.to, amount, 2, &mut rng);
+        if e.shape == Shape::Arrow {
+            head(&mut outline, e.from, e.to, style.width, amount, &mut rng);
+        }
+    } else {
+        let r = e.rect();
+        let corners = polygon(e.shape, r);
+        if style.fill != Fill::None {
+            items.push(fill(e, r, &corners, &mut fill_rng));
+        }
+        match corners {
+            Some(c) if amount == 0.0 => polyline(&mut outline, &c),
+            Some(c) => {
+                for k in 0..4 {
+                    line(&mut outline, c[k], c[(k + 1) % 4], amount, 2, &mut rng);
+                }
+            }
+            None => ellipse(&mut outline, r, amount, &mut rng),
+        }
+    }
+    items.push(Item { path: outline, paint: Paint::Stroke(style.width), color: style.stroke });
+    // a shape too small for any hachure line has an empty path, whose box would be at the origin
+    items.retain(|i| !i.path.elements().is_empty());
+    let margin = style.width + 2.0;
+    let bounds = items.iter().map(|i| i.path.bounding_box()).reduce(|a, b| a.union(b)).unwrap_or_else(|| e.rect());
+    shapes::Element::new(bounds.inflate(margin, margin), items, Vec::new(), false)
+}
+
+/// The corners of a straight-sided shape. `None`: an ellipse.
+fn polygon(shape: Shape, r: Rect) -> Option<[Point; 4]> {
+    let c = r.center();
+    match shape {
+        Shape::Rectangle => Some([Point::new(r.x0, r.y0), Point::new(r.x1, r.y0), Point::new(r.x1, r.y1), Point::new(r.x0, r.y1)]),
+        Shape::Diamond => Some([Point::new(c.x, r.y0), Point::new(r.x1, c.y), Point::new(c.x, r.y1), Point::new(r.x0, c.y)]),
+        _ => None,
+    }
+}
+
+fn polyline(path: &mut BezPath, corners: &[Point; 4]) {
+    path.move_to(corners[0]);
+    for &p in &corners[1..] {
+        path.line_to(p);
+    }
+    path.close_path();
+}
+
+fn round(r: Rect) -> Ellipse {
+    Ellipse::new(r.center(), (r.width().max(0.02) / 2.0, r.height().max(0.02) / 2.0), 0.0)
+}
+
+fn fill(e: &Element, r: Rect, corners: &Option<[Point; 4]>, rng: &mut Rng) -> Item {
+    let style = e.style;
+    if style.fill == Fill::Solid {
+        let mut path = BezPath::new();
+        match corners {
+            Some(c) => polyline(&mut path, c),
+            None => path = round(r).to_path(TOLERANCE),
+        }
+        return Item { path, paint: Paint::Fill, color: style.fill_color };
+    }
+    // 45 degree lines, each cut to the shape
+    let (w, h) = (r.width(), r.height());
+    let gap = (style.width * 3.0 + 4.0).max(7.0).max((w + 2.0 * h) / 3000.0);
+    let wobble = style.look.amount() / 2.0;
+    let mut path = BezPath::new();
+    let mut d = -h;
+    while d < w + h {
+        let x = r.x0 + d + rng.jitter(wobble);
+        let (a, b) = (Point::new(x, r.y1), Point::new(x + h, r.y0));
+        let span = match corners {
+            Some(c) => cut_to_polygon(a, b, c),
+            None => cut_to_ellipse(a, b, r),
+        };
+        if let Some((t0, t1)) = span {
+            path.move_to(a.lerp(b, t0));
+            path.line_to(a.lerp(b, t1));
+        }
+        d += gap;
+    }
+    Item { path, paint: Paint::Stroke((style.width * 0.9).max(1.4)), color: style.fill_color }
+}
+
+/// The part of `a`..`b` (as 0..1) inside a convex polygon whose corners go clockwise on screen.
+fn cut_to_polygon(a: Point, b: Point, corners: &[Point; 4]) -> Option<(f64, f64)> {
+    let (mut t0, mut t1) = (0.0_f64, 1.0_f64);
+    let d = b - a;
+    for k in 0..4 {
+        let edge = corners[(k + 1) % 4] - corners[k];
+        // positive on the inner side
+        let at = edge.cross(a - corners[k]);
+        let change = edge.cross(d);
+        if change == 0.0 {
+            if at < 0.0 {
+                return None;
+            }
+        } else if change > 0.0 {
+            t0 = t0.max(-at / change);
+        } else {
+            t1 = t1.min(-at / change);
+        }
+    }
+    (t0 < t1).then_some((t0, t1))
+}
+
+fn cut_to_ellipse(a: Point, b: Point, r: Rect) -> Option<(f64, f64)> {
+    let (c, rx, ry) = (r.center(), r.width().max(0.02) / 2.0, r.height().max(0.02) / 2.0);
+    // in the space where the ellipse is the unit circle
+    let p = Vec2::new((a.x - c.x) / rx, (a.y - c.y) / ry);
+    let d = Vec2::new((b.x - a.x) / rx, (b.y - a.y) / ry);
+    let (qa, qb, qc) = (d.dot(d), 2.0 * p.dot(d), p.dot(p) - 1.0);
+    let disc = qb * qb - 4.0 * qa * qc;
+    if qa <= 0.0 || disc <= 0.0 {
+        return None;
+    }
+    let (t0, t1) = (((-qb - disc.sqrt()) / (2.0 * qa)).max(0.0), ((-qb + disc.sqrt()) / (2.0 * qa)).min(1.0));
+    (t0 < t1).then_some((t0, t1))
+}
+
+/// A straight line, or `passes` slightly bowed strokes over it when hand-drawn.
+fn line(path: &mut BezPath, a: Point, b: Point, amount: f64, passes: usize, rng: &mut Rng) {
+    if amount == 0.0 {
+        path.move_to(a);
+        path.line_to(b);
+        return;
+    }
+    let d = b - a;
+    let len = d.hypot();
+    let m = (amount * 1.3).min((len / 14.0).max(0.3));
+    let normal = if len > 0.0 { Vec2::new(-d.y, d.x) / len } else { Vec2::ZERO };
+    for _ in 0..passes {
+        let bow = normal * rng.jitter(m * 1.4);
+        let start = rng.near(a, m);
+        let c1 = rng.near(a + d * 0.33 + bow, m * 0.6);
+        let c2 = rng.near(a + d * 0.66 + bow, m * 0.6);
+        path.move_to(start);
+        path.curve_to(c1, c2, rng.near(b, m));
+    }
+}
+
+fn ellipse(path: &mut BezPath, r: Rect, amount: f64, rng: &mut Rng) {
+    if amount == 0.0 {
+        path.extend(round(r).path_elements(TOLERANCE));
+        return;
+    }
+    let (c, rx, ry) = (r.center(), r.width().max(0.02) / 2.0, r.height().max(0.02) / 2.0);
+    let m = (amount * 1.2).min((rx.min(ry) / 8.0).max(0.3));
+    let n = (((rx + ry) / 7.0).round() + 12.0).clamp(14.0, 44.0) as usize;
+    for _ in 0..2 {
+        let from = rng.unit() * std::f64::consts::TAU;
+        // a little more than one turn, so the ends overlap like a pen stroke
+        let sweep = std::f64::consts::TAU + 0.12 + rng.unit() * 0.2;
+        let points: Vec<Point> = (0..=n)
+            .map(|i| {
+                let (sin, cos) = (from + sweep * i as f64 / n as f64).sin_cos();
+                rng.near(c + Vec2::new(cos * rx, sin * ry), m)
+            })
+            .collect();
+        smooth(path, &points);
+    }
+}
+
+/// A smooth curve through the middles of the segments between `points` (at least three).
+fn smooth(path: &mut BezPath, points: &[Point]) {
+    path.move_to(points[0]);
+    for pair in points[1..].windows(2) {
+        path.quad_to(pair[0], pair[0].midpoint(pair[1]));
+    }
+    path.line_to(points[points.len() - 1]);
+}
+
+fn head(path: &mut BezPath, from: Point, to: Point, width: f64, amount: f64, rng: &mut Rng) {
+    let d = to - from;
+    let len = (width * 4.0 + 8.0).max(12.0).min(d.hypot() * 0.5);
+    let angle = d.atan2();
+    for side in [-HEAD_ANGLE, HEAD_ANGLE] {
+        let (sin, cos) = (angle + side).sin_cos();
+        line(path, to, to - Vec2::new(cos, sin) * len, amount, 1, rng);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::doc::{Look, Style};
+
+    fn made(shape: Shape, fill: Fill, look: Look) -> shapes::Element {
+        let style = Style { fill, look, ..Style::default() };
+        element(&Element { shape, from: Point::new(500.0, 400.0), to: Point::new(700.0, 520.0), style, seed: 7 })
+    }
+
+    #[test]
+    fn every_shape_stays_near_its_box() {
+        let near = Rect::new(500.0, 400.0, 700.0, 520.0).inflate(30.0, 30.0);
+        for shape in [Shape::Rectangle, Shape::Diamond, Shape::Ellipse, Shape::Line, Shape::Arrow] {
+            for fill in [Fill::None, Fill::Hatch, Fill::Solid] {
+                for look in [Look::Clean, Look::Sketch, Look::Rough] {
+                    let b = made(shape, fill, look).bounds();
+                    assert!(near.union(b) == near, "{shape:?} {fill:?} {look:?} {b:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn hachure_lies_inside_the_shape() {
+        for shape in [Shape::Rectangle, Shape::Diamond, Shape::Ellipse] {
+            let e = made(shape, Fill::Hatch, Look::Clean);
+            let items = e.items(false);
+            assert_eq!(items.len(), 2);
+            assert!(items[0].path.elements().len() > 10, "{shape:?}");
+        }
+        let diamond = polygon(Shape::Diamond, Rect::new(0.0, 0.0, 100.0, 100.0)).unwrap();
+        let (a, b) = (Point::new(0.0, 100.0), Point::new(100.0, 0.0));
+        assert_eq!(cut_to_polygon(a, b, &diamond), Some((0.25, 0.75)));
+    }
+
+    #[test]
+    fn the_same_element_wobbles_the_same_way() {
+        let a = made(Shape::Ellipse, Fill::Hatch, Look::Sketch);
+        let b = made(Shape::Ellipse, Fill::Hatch, Look::Sketch);
+        assert_eq!(a.items(false)[1].path.elements(), b.items(false)[1].path.elements());
+    }
+}

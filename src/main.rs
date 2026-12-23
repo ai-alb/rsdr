@@ -6,7 +6,9 @@ mod canvas;
 mod clip;
 mod doc;
 mod shapes;
+mod sketch;
 mod theme;
+mod tools;
 mod view;
 
 use eframe::egui;

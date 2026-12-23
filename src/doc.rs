@@ -4,20 +4,84 @@
 
 use std::sync::Arc;
 
-use vello_common::kurbo::Rect;
+use vello_common::kurbo::{Point, Rect};
 
-/// Shapes a document can hold so far.
+use crate::shapes::Rgb;
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Shape {
     Rectangle,
+    Diamond,
     Ellipse,
+    Line,
+    Arrow,
 }
 
-#[derive(Debug)]
+impl Shape {
+    /// Lines and arrows run from one point to another; the other shapes fill a box.
+    pub fn is_line(self) -> bool {
+        matches!(self, Shape::Line | Shape::Arrow)
+    }
+}
+
+/// How the inside of a box shape is painted.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Fill {
+    None,
+    Hatch,
+    Solid,
+}
+
+/// How hand-drawn the outlines look.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Look {
+    Clean,
+    Sketch,
+    Rough,
+}
+
+impl Look {
+    /// Strength of the wobble.
+    pub fn amount(self) -> f64 {
+        match self {
+            Look::Clean => 0.0,
+            Look::Sketch => 1.0,
+            Look::Rough => 2.4,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Style {
+    pub stroke: Rgb,
+    pub fill_color: Rgb,
+    pub fill: Fill,
+    /// Outline width in drawing units.
+    pub width: f64,
+    pub look: Look,
+}
+
+impl Default for Style {
+    fn default() -> Self {
+        Self { stroke: [30, 30, 30], fill_color: [165, 216, 255], fill: Fill::None, width: 4.0, look: Look::Clean }
+    }
+}
+
+#[derive(Clone, PartialEq, Debug)]
 pub struct Element {
     pub shape: Shape,
-    /// Box in drawing coordinates.
-    pub rect: Rect,
+    /// Drawing coordinates. A box shape has these as opposite corners.
+    pub from: Point,
+    pub to: Point,
+    pub style: Style,
+    /// Fixes the wobble, so a shape looks the same every time it is drawn.
+    pub seed: u64,
+}
+
+impl Element {
+    pub fn rect(&self) -> Rect {
+        Rect::from_points(self.from, self.to)
+    }
 }
 
 #[derive(Clone, Default)]
@@ -27,22 +91,7 @@ pub struct Document {
 }
 
 impl Document {
-    /// The box around every element. `None`: the document is empty.
-    pub fn bounds(&self) -> Option<Rect> {
-        self.elements.iter().map(|e| e.rect).reduce(|all, r| all.union(r))
-    }
-
-    /// Test drawing: `count` rectangles and ellipses in turn, in a square grid.
-    pub fn test_grid(count: usize) -> Self {
-        let columns = (count as f64).sqrt().ceil() as usize;
-        let elements = (0..count)
-            .map(|i| {
-                let x = (i % columns) as f64 * 90.0 + 20.0;
-                let y = (i / columns) as f64 * 70.0 + 20.0;
-                let shape = if i % 2 == 1 { Shape::Ellipse } else { Shape::Rectangle };
-                Arc::new(Element { shape, rect: Rect::new(x, y, x + 70.0, y + 50.0) })
-            })
-            .collect();
-        Self { elements: Arc::new(elements) }
+    pub fn add(&mut self, element: Element) {
+        Arc::make_mut(&mut self.elements).push(Arc::new(element));
     }
 }
