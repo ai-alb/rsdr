@@ -11,7 +11,7 @@ use crate::doc::{Bind, Dash, Element, Face, Fill, Head, Look, Shape, Style, MOST
 const APP: &str = "rsdraw";
 /// Version 1 had no corners, dashes or opacity; version 2 no arrowhead kinds;
 /// version 3 no text; version 4 no ids or attached ends.
-const VERSION: u64 = 5;
+const VERSION: u64 = 6;
 /// The longest text of one element, in bytes.
 pub const MOST_TEXT: usize = 100_000;
 /// Coordinates further out than this are a damaged file.
@@ -118,7 +118,7 @@ pub fn write(elements: &[Arc<Element>]) -> String {
         .map(|e| {
             json!({
                 "id": e.id,
-                "bind": e.bind.map(|b| b.map(|b| json!([b.id, b.fx, b.fy]))),
+                "bind": e.bind.map(|b| b.map(|b| if b.inside { json!([b.id, b.fx, b.fy, 1]) } else { json!([b.id, b.fx, b.fy]) })),
                 "type": shape_name(e.shape),
                 "x0": e.from.x, "y0": e.from.y, "x1": e.to.x, "y1": e.to.y,
                 "angle": e.angle,
@@ -177,7 +177,8 @@ fn element(v: &Value) -> Option<Element> {
     let bound = |b: &Value| match b {
         Value::Null => Some(None),
         _ => match b.as_array()?.as_slice() {
-            [id, x, y] => Some(Some(Bind { id: id.as_u64()?, fx: x.as_f64()?, fy: y.as_f64()? })),
+            [id, x, y] => Some(Some(Bind { id: id.as_u64()?, fx: x.as_f64()?, fy: y.as_f64()?, inside: false })),
+            [id, x, y, inside] => Some(Some(Bind { id: id.as_u64()?, fx: x.as_f64()?, fy: y.as_f64()?, inside: inside.as_u64()? == 1 })),
             _ => None,
         },
     };
@@ -236,7 +237,7 @@ mod tests {
         assert_eq!(read(&text), Ok(vec![e]));
         assert!(read(&text.replace("diamond", "star")).is_err());
         assert!(read(&text.replace("100.0", "1e300")).is_err());
-        assert!(read(&text.replace("\"version\":5", "\"version\":6")).is_err());
+        assert!(read(&text.replace("\"version\":6", "\"version\":7")).is_err());
         assert!(read(&text.replace("dotted", "wavy")).is_err());
         let old = r#"{"app":"rsdraw","version":1,"elements":[{"type":"line","x0":0,"y0":0,"x1":1,"y1":1,"angle":0,"stroke":[0,0,0],"fillColor":[0,0,0],"fill":"none","width":2,"look":"clean","seed":1}]}"#;
         assert_eq!(read(old).map(|e| (e[0].style.dash, e[0].style.opacity)), Ok((Dash::Solid, 100)));
@@ -248,7 +249,7 @@ mod tests {
     #[test]
     fn attached_ends_come_back() {
         let mut e = Element { id: 4, shape: Shape::Arrow, from: Point::ZERO, to: Point::new(10.0, 0.0), mid: Vec::new(), angle: 0.0, style: Style::default(), seed: 4, text: String::new(), bind: [None; 2] };
-        e.bind = [None, Some(Bind { id: 2, fx: -1.0, fy: 0.25 })];
+        e.bind = [None, Some(Bind { id: 2, fx: -1.0, fy: 0.25, inside: true })];
         let text = write(&[Arc::new(e.clone())]);
         assert_eq!(read(&text), Ok(vec![e]));
         assert!(read(&text.replace("-1.0", "-3.0")).is_err());

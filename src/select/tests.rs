@@ -177,14 +177,18 @@ fn a_dragged_end_slides_round_a_shape_before_the_release() {
     let mut s = Selection::default();
     s.only(2);
     s.press(&d, Point::new(100.0, 50.0), false, 1.0);
-    s.drag(&mut d, Point::new(230.0, 30.0), false, 1.0);
+    s.drag(&mut d, Point::new(190.0, 30.0), false, 1.0);
     let first = d.elements[1].to;
     // attached while still held: on the outline, not at the pointer
     assert_eq!(s.attaching(&d), [1]);
     assert!(first.x < 200.0);
-    s.drag(&mut d, Point::new(230.0, 75.0), false, 1.0);
+    s.drag(&mut d, Point::new(190.0, 75.0), false, 1.0);
     let second = d.elements[1].to;
     assert!(second.x < 200.0 && second.y > first.y);
+    // inside the shape the end stays at the pointer
+    s.drag(&mut d, Point::new(230.0, 75.0), false, 1.0);
+    assert!(d.elements[1].to == Point::new(230.0, 75.0) && d.elements[1].bind[1].is_some_and(|b| b.inside));
+    s.drag(&mut d, Point::new(190.0, 75.0), false, 1.0);
     assert_eq!(links::preview(&d.elements[..1], &d.elements[1], 1.0).bind[1].map(|b| b.id), Some(1));
     // Ctrl or Alt: free, at the pointer
     s.free = true;

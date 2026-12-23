@@ -18,7 +18,7 @@ pub const FILE: &str = "rsdraw.db";
 /// Layout of the tables; a database with a higher number is left alone. 1 had no corners, dashes
 /// or opacity; 2 no arrowhead kinds;
 /// 3 no text; 4 no attached ends.
-const LAYOUT: i64 = 5;
+const LAYOUT: i64 = 6;
 
 /// What is remembered besides the drawings.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -85,12 +85,13 @@ fn bends(text: &str) -> Option<Vec<Point>> {
 }
 
 /// The attached ends of a line as stored: `id,fx,fy;id,fx,fy`, an empty part for a free end.
+/// A fourth field `i` marks an end that lies inside its shape.
 /// Empty if both are free.
 fn bind_text(bind: &[Option<Bind>; 2]) -> String {
     if bind.iter().all(Option::is_none) {
         return String::new();
     }
-    bind.map(|b| b.map_or_else(String::new, |b| format!("{},{},{}", b.id, b.fx, b.fy))).join(";")
+    bind.map(|b| b.map_or_else(String::new, |b| format!("{},{},{}{}", b.id, b.fx, b.fy, if b.inside { ",i" } else { "" }))).join(";")
 }
 
 /// `None`: damaged.
@@ -103,7 +104,12 @@ fn binds(text: &str) -> Option<[Option<Bind>; 2]> {
             return Some(None);
         }
         let mut fields = part.split(',');
-        let bind = Bind { id: fields.next()?.parse().ok()?, fx: fields.next()?.parse().ok()?, fy: fields.next()?.parse().ok()? };
+        let mut bind = Bind { id: fields.next()?.parse().ok()?, fx: fields.next()?.parse().ok()?, fy: fields.next()?.parse().ok()?, inside: false };
+        bind.inside = match fields.next() {
+            None => false,
+            Some("i") => true,
+            Some(_) => return None,
+        };
         fields.next().is_none().then_some(Some(bind))
     };
     let (start, end) = text.split_once(';')?;
@@ -172,7 +178,7 @@ impl Store {
         if (1..=4).contains(&layout) {
             db.execute_batch("ALTER TABLE element ADD COLUMN bind TEXT NOT NULL DEFAULT '';").map_err(said)?;
         }
-        db.execute_batch("PRAGMA user_version = 5; COMMIT").map_err(said)?;
+        db.execute_batch("PRAGMA user_version = 6; COMMIT").map_err(said)?;
         let mut store = Self { db, written: HashMap::new() };
         let sheets = store.sheets()?;
         store.written = sheets.iter().map(|s| (s.id, s.elements.clone())).collect();
@@ -366,7 +372,7 @@ mod tests {
         let new_shapes = Style { stroke: [9, 8, 7], fill: Fill::Hatch, look: Look::Rough, width: 2.0, ..style };
         let s = Settings { grid: true, dark: false, style: new_shapes, keep_tool: true, autohide: false, minimap: true, snap: false };
         let mut e = e;
-        e.bind = [Some(Bind { id: 9, fx: 0.5, fy: -1.0 }), None];
+        e.bind = [Some(Bind { id: 9, fx: 0.5, fy: -1.0, inside: true }), None];
         book.sheets[0].elements = Arc::new(vec![Arc::new(e.clone()), Arc::new(e.clone())]);
         store.save(&book, &s).unwrap();
         book.sheets[0].elements = Arc::new(vec![Arc::new(e.clone())]);

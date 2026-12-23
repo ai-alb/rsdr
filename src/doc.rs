@@ -196,6 +196,8 @@ pub struct Bind {
     /// width and half the height, before the shape's turn.
     pub fx: f64,
     pub fy: f64,
+    /// The end lies on that spot itself; otherwise it stops at the outline, aiming at the spot.
+    pub inside: bool,
 }
 
 /// Most points of a line or stroke between its ends.
