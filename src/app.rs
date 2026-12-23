@@ -75,6 +75,7 @@ pub struct App {
 
 impl App {
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        crate::ui::widgets::set_style(&cc.egui_ctx);
         cc.egui_ctx.set_theme(egui::Theme::Dark);
         // Ctrl with plus, minus and 0 belong to the drawing, not to the size of the interface
         cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);

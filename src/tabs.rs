@@ -111,19 +111,20 @@ impl App {
     /// The row of open drawings.
     pub(crate) fn tab_strip(&mut self, ui: &mut egui::Ui) {
         let mut act = None;
-        if widgets::button(ui, Icon::AllDrawings, self.tabs.list, "", "All drawings: open, rename or delete one").clicked() {
+        if widgets::bar_button(ui, Icon::AllDrawings, self.tabs.list, "", "All drawings: open, rename or delete one").clicked() {
             self.tabs.list = true;
         }
-        if widgets::button(ui, Icon::Plus, false, "", "Start a new drawing").clicked() {
+        if widgets::bar_button(ui, Icon::Plus, false, "", "Start a new drawing").clicked() {
             act = Some(Act::Add);
         }
-        ui.separator();
+        widgets::upright(ui, 24.0);
         let many = self.book.open_tabs() > 1;
         egui::ScrollArea::horizontal().show(ui, |ui| {
             ui.horizontal(|ui| {
                 for sheet in self.book.sheets.iter().filter(|s| s.open) {
                     let current = sheet.id == self.book.current;
-                    if ui.selectable_label(current, &*sheet.name).on_hover_text("Show this drawing").clicked() {
+                    let size = egui::vec2(0.0, widgets::BAR);
+                    if widgets::chip(ui, &sheet.name, 13.0, size, current, false, "Show this drawing").clicked() {
                         act = Some(Act::Show(sheet.id));
                     }
                     // the last tab stays open, so it has no cross

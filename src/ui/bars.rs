@@ -6,17 +6,18 @@ use eframe::egui_wgpu::RenderState;
 use super::icons::Icon;
 use super::minimap_card::MiniMap;
 use super::reveal::{self, Area, BOTTOM, LEFT, RIGHT, TOP};
-use super::widgets::{self, heading, BUTTON};
+use super::widgets::{self, BAR, MENU_WIDTH, PANEL_WIDTH};
 use crate::app::{App, Command};
 use crate::doc::Shape;
 use crate::files::Ask;
-use crate::panel::PANEL_WIDTH;
 use crate::tools::Tool;
 
 /// Space between a card and the side of the window.
-const GAP: f32 = 12.0;
+const GAP: f32 = 16.0;
 /// Top of the cards under the top row.
-const UNDER: f32 = 58.0;
+const UNDER: f32 = 68.0;
+/// Between the groups of the bottom row.
+const APART: f32 = 10.0;
 
 const TOOLS: [(Tool, Icon, &str, &str); 10] = [
     (Tool::Hand, Icon::Hand, "H", "Hand: drag to move the view (H)"),
@@ -48,12 +49,12 @@ pub(crate) struct Chrome {
 }
 
 /// One card at a fixed place. Returns where it ended up.
-fn card(ctx: &egui::Context, id: &str, anchor: Align2, offset: egui::Vec2, dark: bool, add: impl FnOnce(&mut egui::Ui)) -> Area {
+fn card(ctx: &egui::Context, id: &str, anchor: Align2, offset: egui::Vec2, dark: bool, margin: f32, add: impl FnOnce(&mut egui::Ui)) -> Area {
     let shown = egui::Area::new(egui::Id::unique(id)).order(egui::Order::Middle).anchor(anchor, offset).show(ctx, |ui| {
         // an area is as wide as it was last frame: text must not wrap to that
         ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
         ui.spacing_mut().item_spacing = vec2(4.0, 4.0);
-        widgets::frame(dark).show(ui, add);
+        widgets::frame(dark, margin).show(ui, add);
     });
     let r = shown.response.rect;
     [r.min.x, r.min.y, r.max.x, r.max.y]
@@ -93,20 +94,20 @@ impl App {
         let shows = |side: u8| !running && sides & side != 0;
 
         if shows(TOP | LEFT) {
-            let at = card(ctx, "menu-button", Align2::LEFT_TOP, vec2(GAP, GAP), dark, |ui| {
-                if widgets::button(ui, Icon::Menu, self.chrome.menu, "", "Menu: files, view and benchmark").clicked() {
+            let at = card(ctx, "menu-button", Align2::LEFT_TOP, vec2(GAP, GAP), dark, 0.0, |ui| {
+                if widgets::bar_button(ui, Icon::Menu, self.chrome.menu, "", "Menu: files, view and benchmark").clicked() {
                     self.chrome.menu = true;
                 }
             });
             placed.push((TOP | LEFT, at));
         }
         // half the width of the tools card, to keep the tabs clear of it
-        let half_tools = (TOOLS.len() as f32 * (BUTTON + 4.0) + 8.0) / 2.0;
+        let half_tools = (TOOLS.len() as f32 * (BAR + 4.0) + 4.0) / 2.0;
         if shows(TOP) {
-            let at = card(ctx, "tools", Align2::CENTER_TOP, vec2(0.0, GAP), dark, |ui| {
+            let at = card(ctx, "tools", Align2::CENTER_TOP, vec2(0.0, GAP), dark, 4.0, |ui| {
                 ui.horizontal(|ui| {
                     for (tool, icon, key, tip) in TOOLS {
-                        if widgets::button(ui, icon, self.tool == tool, key, tip).clicked() {
+                        if widgets::bar_button(ui, icon, self.tool == tool, key, tip).clicked() {
                             self.set_tool(tool);
                         }
                     }
@@ -118,7 +119,7 @@ impl App {
         let beside = window.width() / 2.0 - half_tools - GAP * 2.0;
         let (tabs_top, tabs_width) = if beside >= 220.0 { (GAP, beside) } else { (UNDER, window.width() * 0.6) };
         if shows(TOP | RIGHT) {
-            let at = card(ctx, "tabs", Align2::RIGHT_TOP, vec2(-GAP, tabs_top), dark, |ui| {
+            let at = card(ctx, "tabs", Align2::RIGHT_TOP, vec2(-GAP, tabs_top), dark, 4.0, |ui| {
                 ui.set_max_width(tabs_width);
                 ui.horizontal(|ui| self.tab_strip(ui));
             });
@@ -127,7 +128,7 @@ impl App {
         // the list was asked for, so it stays until its own close button
         if !running && self.tabs.list_shown() {
             let height = (window.height() - UNDER * 2.0 - 80.0).max(120.0);
-            let at = card(ctx, "drawings", Align2::RIGHT_TOP, vec2(-GAP, tabs_top + UNDER - GAP), dark, |ui| {
+            let at = card(ctx, "drawings", Align2::RIGHT_TOP, vec2(-GAP, tabs_top + UNDER - GAP), dark, 8.0, |ui| {
                 ui.set_width(220.0);
                 ui.set_max_height(height);
                 self.drawings_list(ui, height);
@@ -136,14 +137,16 @@ impl App {
         }
         let side_height = (window.height() - UNDER - GAP - 70.0).max(120.0);
         if !running && self.chrome.menu {
-            let at = card(ctx, "menu", Align2::LEFT_TOP, vec2(GAP, UNDER), dark, |ui| {
-                ui.set_width(PANEL_WIDTH);
+            let at = card(ctx, "menu", Align2::LEFT_TOP, vec2(GAP, UNDER), dark, 8.0, |ui| {
+                ui.set_width(MENU_WIDTH);
                 ui.set_max_height(side_height);
                 egui::ScrollArea::vertical().max_height(side_height).show(ui, |ui| self.menu(ui, rs, &mut command));
             });
             placed.push((TOP | LEFT, at));
         } else if shows(LEFT) {
-            let at = card(ctx, "style", Align2::LEFT_TOP, vec2(GAP, UNDER), dark, |ui| {
+            // leave room for the minimap under it
+            let side_height = if self.minimap { (side_height - 170.0).max(120.0) } else { side_height };
+            let at = card(ctx, "style", Align2::LEFT_TOP, vec2(GAP, UNDER), dark, 12.0, |ui| {
                 ui.set_width(PANEL_WIDTH);
                 ui.set_max_height(side_height);
                 egui::ScrollArea::vertical().max_height(side_height).show(ui, |ui| self.style_panel(ui));
@@ -151,110 +154,124 @@ impl App {
             placed.push((LEFT, at));
         }
         if shows(LEFT | BOTTOM) {
-            let at = card(ctx, "zoom", Align2::LEFT_BOTTOM, vec2(GAP, -GAP), dark, |ui| {
-                ui.horizontal(|ui| self.zoom_row(ui, &mut command));
-            });
-            placed.push((LEFT | BOTTOM, at));
+            placed.extend(self.bottom_row(ctx, &mut command).map(|at| (LEFT | BOTTOM, at)));
         }
-        if self.minimap && shows(RIGHT | BOTTOM) {
-            let at = card(ctx, "minimap", Align2::RIGHT_BOTTOM, vec2(-GAP, -GAP), dark, |ui| self.minimap_card(ui));
-            placed.push((RIGHT | BOTTOM, at));
+        // over the zoom row, on the same side of the window
+        if self.minimap && shows(LEFT | BOTTOM) {
+            let at = card(ctx, "minimap", Align2::LEFT_BOTTOM, vec2(GAP, -(GAP + BAR + 12.0)), dark, 8.0, |ui| self.minimap_card(ui));
+            placed.push((LEFT | BOTTOM, at));
         }
         self.status_card(ctx, running);
         self.chrome.cards = placed;
         command
     }
 
-    fn zoom_row(&mut self, ui: &mut egui::Ui, command: &mut Option<Command>) {
-        if widgets::button(ui, Icon::Minus, false, "", "Zoom out (-)").clicked() {
-            *command = Some(Command::ZoomOut);
-        }
-        let percent = egui::Button::new(format!("{:.0} %", self.view.zoom * 100.0)).frame(false).min_size(vec2(56.0, BUTTON));
-        if ui.add(percent).on_hover_text("Actual size (Z or Ctrl+0)").clicked() {
-            *command = Some(Command::Actual);
-        }
-        if widgets::button(ui, Icon::Plus, false, "", "Zoom in (+)").clicked() {
-            *command = Some(Command::ZoomIn);
-        }
-        let fit = egui::Button::new("Fit").frame(false).min_size(vec2(BUTTON, BUTTON));
-        if ui.add(fit).on_hover_text("Zoom to fit the drawing (Shift+1)").clicked() {
-            *command = Some(Command::Fit);
-        }
-        if widgets::button(ui, Icon::Map, self.minimap, "", "Show minimap").clicked() {
-            self.minimap = true;
-        }
-        ui.separator();
-        ui.add_enabled_ui(self.history.can_undo(), |ui| {
-            if widgets::button(ui, Icon::Undo, false, "", "Undo: take back the last change (Ctrl+Z)").clicked() {
-                self.undo();
-            }
-        });
-        ui.add_enabled_ui(self.history.can_redo(), |ui| {
-            if widgets::button(ui, Icon::Redo, false, "", "Redo: do it again (Ctrl+Y or Ctrl+Shift+Z)").clicked() {
-                self.redo();
-            }
-        });
-    }
-
-    fn menu(&mut self, ui: &mut egui::Ui, rs: Option<&RenderState>, command: &mut Option<Command>) {
-        ui.horizontal(|ui| {
-            ui.strong("Menu");
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if widgets::close(ui, "Close the menu").clicked() {
-                    self.chrome.menu = false;
+    /// Zoom, then undo and redo, then fit and minimap: three cards side by side.
+    fn bottom_row(&mut self, ctx: &egui::Context, command: &mut Option<Command>) -> [Area; 3] {
+        let dark = self.dark;
+        let zoom = card(ctx, "zoom", Align2::LEFT_BOTTOM, vec2(GAP, -GAP), dark, 0.0, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                if widgets::bar_button(ui, Icon::Minus, false, "", "Zoom out (-)").clicked() {
+                    *command = Some(Command::ZoomOut);
+                }
+                let percent = egui::Button::new(format!("{:.0} %", self.view.zoom * 100.0)).frame(false).min_size(vec2(78.0, BAR));
+                if ui.add(percent).on_hover_text("Actual size (Z or Ctrl+0)").clicked() {
+                    *command = Some(Command::Actual);
+                }
+                if widgets::bar_button(ui, Icon::Plus, false, "", "Zoom in (+)").clicked() {
+                    *command = Some(Command::ZoomIn);
                 }
             });
         });
-        heading(ui, "Drawing");
-        for (ask, name, tip) in [
-            (Ask::Import, "Import\u{2026}", "Add the shapes of a .rsdraw file (Ctrl+O)"),
-            (Ask::Export, "Export\u{2026}", "Save a copy as a .rsdraw file (Ctrl+S)"),
-            (Ask::Folder, "Folder\u{2026}", "Choose where the drawings are kept"),
+        let left = zoom[2] - ctx.content_rect().left() + APART;
+        let history = card(ctx, "history", Align2::LEFT_BOTTOM, vec2(left, -GAP), dark, 0.0, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                ui.add_enabled_ui(self.history.can_undo(), |ui| {
+                    if widgets::bar_button(ui, Icon::Undo, false, "", "Undo: take back the last change (Ctrl+Z)").clicked() {
+                        self.undo();
+                    }
+                });
+                ui.add_enabled_ui(self.history.can_redo(), |ui| {
+                    if widgets::bar_button(ui, Icon::Redo, false, "", "Redo: do it again (Ctrl+Y or Ctrl+Shift+Z)").clicked() {
+                        self.redo();
+                    }
+                });
+            });
+        });
+        let left = history[2] - ctx.content_rect().left() + APART;
+        let view = card(ctx, "view", Align2::LEFT_BOTTOM, vec2(left, -GAP), dark, 0.0, |ui| {
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                if widgets::bar_button(ui, Icon::Fit, false, "", "Zoom to fit the drawing (Shift+1)").clicked() {
+                    *command = Some(Command::Fit);
+                }
+                if widgets::bar_button(ui, Icon::Map, self.minimap, "", "Show minimap").clicked() {
+                    self.minimap = true;
+                }
+            });
+        });
+        [zoom, history, view]
+    }
+
+    fn menu(&mut self, ui: &mut egui::Ui, rs: Option<&RenderState>, command: &mut Option<Command>) {
+        ui.spacing_mut().item_spacing.y = 2.0;
+        let mut top = None;
+        for (ask, icon, name, tip) in [
+            (Ask::Import, Icon::Import, "Import\u{2026}", "Add the shapes of a .rsdraw file (Ctrl+O)"),
+            (Ask::Export, Icon::Export, "Export\u{2026}", "Save a copy as a .rsdraw file (Ctrl+S)"),
+            (Ask::Folder, Icon::Folder, "Drawings folder\u{2026}", "Choose where the drawings are kept"),
         ] {
-            if ui.button(name).on_hover_text(tip).clicked() {
+            let line = widgets::item(ui, icon, name, tip);
+            top.get_or_insert(line.rect);
+            if line.clicked() {
                 self.files.ask = Some(ask);
                 self.chrome.menu = false;
             }
         }
-        self.save_line(ui);
-        heading(ui, "View");
-        if ui.button("Fit the drawing").on_hover_text("Zoom to fit the drawing (Shift+1)").clicked() {
+        if widgets::item(ui, Icon::Fit, "Fit the drawing", "Zoom to fit the drawing (Shift+1)").clicked() {
             *command = Some(Command::Fit);
         }
-        if let Some(v) = pair(ui, "Grid", self.grid, ["Show", "Hide"], "(G)") {
+        if let Some(line) = top {
+            let at = egui::Rect::from_center_size(line.right_center() - vec2(14.0, 0.0), vec2(20.0, 20.0));
+            if widgets::cross_at(ui, at, "Close the menu").clicked() {
+                self.chrome.menu = false;
+            }
+        }
+        widgets::divider(ui);
+        if let Some(light) = widgets::pair(ui, "Theme", !self.dark, ["Light", "Dark"], ["Light interface and canvas", "Dark interface and canvas"]) {
+            self.set_dark(ui.ctx(), !light);
+        }
+        if let Some(v) = widgets::pair(ui, "Grid", self.grid, ["Show", "Hide"], ["Show the grid (G)", "Hide the grid (G)"]) {
             self.grid = v;
         }
-        if let Some(v) = pair(ui, "Theme", self.dark, ["Dark", "Light"], "") {
-            self.set_dark(ui.ctx(), v);
-        }
-        if let Some(v) = pair(ui, "Cards", self.autohide, ["Auto-hide", "Always show"], "(Tab)") {
+        if let Some(v) = widgets::pair(ui, "Cards", self.autohide, ["Auto-hide", "Always"], ["Show cards only near the pointer (Tab)", "Keep all cards on screen (Tab)"]) {
             self.autohide = v;
         }
-        if let Some(v) = pair(ui, "Minimap", self.minimap, ["Show", "Hide"], "") {
+        if let Some(v) = widgets::pair(ui, "Minimap", self.minimap, ["Show", "Hide"], ["Show the minimap", "Hide the minimap"]) {
             self.minimap = v;
         }
-        if let Some(v) = pair(ui, "Snap to shapes", self.snap, ["On", "Off"], "(Ctrl flips)") {
+        let then = ["Go back to Select with the new shape selected (Q)", "Stay with the drawing tool (Q)"];
+        if let Some(v) = widgets::pair(ui, "Then use", !self.keep_tool, ["Select", "Same"], then) {
+            self.keep_tool = !v;
+        }
+        let snap = ["Snap to other shapes while dragging (Ctrl flips)", "No snapping (Ctrl flips)"];
+        if let Some(v) = widgets::pair(ui, "Snapping", self.snap, ["On", "Off"], snap) {
             self.snap = v;
         }
-        heading(ui, "After drawing");
-        ui.horizontal(|ui| {
-            if ui.selectable_label(!self.keep_tool, "Select").on_hover_text("Go back to Select with the new shape selected (Q)").clicked() {
-                self.keep_tool = false;
-            }
-            if ui.selectable_label(self.keep_tool, "Keep tool").on_hover_text("Stay with the drawing tool (Q)").clicked() {
-                self.keep_tool = true;
-            }
-        });
-        heading(ui, "Performance");
-        ui.label(format!("Drawn {} of {}", self.canvas.times.shown, self.canvas.total()));
-        ui.label(format!("Canvas CPU {:.2} ms", self.canvas.times.cpu()));
-        ui.label(format!("Frame interval {:.1} ms", self.chrome.interval));
-        if self.canvas.fallback {
-            ui.label("Big drawing: drawn with vello_gpu");
-        }
-        if ui.button("Run benchmark").on_hover_text("Redraw on a 4K canvas the cases compute vello used to leave blank, copy the report").clicked() {
+        widgets::divider(ui);
+        if widgets::item(ui, Icon::AllDrawings, "Run benchmark", "Redraw on a 4K canvas the cases compute vello used to leave blank, copy the report").clicked() {
             self.chrome.menu = false;
             self.start_benchmark(rs);
+        }
+        ui.horizontal(|ui| {
+            self.save_line(ui);
+            let times = format!("\u{b7} {} of {} \u{b7} {:.2} ms", self.canvas.times.shown, self.canvas.total(), self.canvas.times.cpu());
+            ui.weak(times).on_hover_text(format!("Shapes drawn, canvas CPU time. Frame interval {:.1} ms", self.chrome.interval));
+        });
+        if self.canvas.fallback {
+            ui.weak("Big drawing: drawn with vello_gpu");
         }
     }
 
@@ -266,7 +283,7 @@ impl App {
         }
         // above the zoom card in a narrow window
         let lift = if ctx.content_rect().width() < 900.0 { UNDER } else { GAP };
-        card(ctx, "status", Align2::CENTER_BOTTOM, vec2(0.0, -lift), self.dark, |ui| {
+        card(ctx, "status", Align2::CENTER_BOTTOM, vec2(0.0, -lift), self.dark, 8.0, |ui| {
             if let Some(bench) = &self.bench {
                 let (current, total) = bench.progress();
                 ui.label(format!("Benchmark {current} of {total}: keep this window in front, do not touch it"));
@@ -293,18 +310,4 @@ impl App {
             }
         });
     }
-}
-
-/// Two buttons for a setting that is on or off; the chosen one is highlighted.
-fn pair(ui: &mut egui::Ui, title: &str, now: bool, names: [&str; 2], key: &str) -> Option<bool> {
-    let mut picked = None;
-    heading(ui, &format!("{title} {key}"));
-    ui.horizontal(|ui| {
-        for (value, name) in [(true, names[0]), (false, names[1])] {
-            if ui.selectable_label(now == value, name).clicked() {
-                picked = Some(value);
-            }
-        }
-    });
-    picked
 }

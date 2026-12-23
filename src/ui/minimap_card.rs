@@ -23,14 +23,6 @@ pub(crate) struct MiniMap {
 impl App {
     pub(crate) fn minimap_card(&mut self, ui: &mut egui::Ui) {
         ui.set_width(SIZE.x);
-        ui.horizontal(|ui| {
-            ui.strong("Minimap");
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if widgets::close(ui, "Hide the minimap").clicked() {
-                    self.minimap = false;
-                }
-            });
-        });
         let cache = &mut self.chrome.map;
         if cache.made != Some(self.revision) {
             cache.boxes = self.drawing.elements.iter().map(|e| geom::bounds(e)).collect();
@@ -57,7 +49,7 @@ impl App {
             painter.rect_filled(shape, 0.0, grey.gamma_multiply(0.6));
         }
         let outline = egui::Rect::from_min_max(on(Point::new(seen.x0, seen.y0)), on(Point::new(seen.x1, seen.y1)));
-        let ink = widgets::accent(ui.visuals().dark_mode).1;
+        let ink = widgets::colors(ui.visuals().dark_mode).accent;
         painter.rect_stroke(outline, 2.0, Stroke::new(1.5, ink), StrokeKind::Inside);
 
         let pressed = resp.clicked() || resp.is_pointer_button_down_on();
@@ -69,5 +61,10 @@ impl App {
         // the map stays as it was at the press, or it would slide away under the pointer
         cache.held = resp.is_pointer_button_down_on().then_some(map);
         resp.on_hover_text("Click or drag to move the view");
+        // over the top right corner of the map
+        let corner = egui::Rect::from_min_size(rect.right_top() + vec2(-22.0, 2.0), vec2(20.0, 20.0));
+        if widgets::cross_at(ui, corner, "Hide the minimap").clicked() {
+            self.minimap = false;
+        }
     }
 }

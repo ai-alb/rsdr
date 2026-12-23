@@ -10,10 +10,7 @@ use crate::shapes::Rgb;
 use crate::theme::{self, Role};
 use crate::tools::Tool;
 use crate::ui::icons::Icon;
-use crate::ui::widgets::{self, heading};
-
-pub const PANEL_WIDTH: f32 = 232.0;
-const SWATCH: f32 = 20.0;
+use crate::ui::widgets::{self, heading, BUTTON};
 
 const STROKES: [Rgb; 12] = [
     [30, 30, 30], [248, 249, 250], [134, 142, 150], [224, 49, 49], [247, 103, 7], [250, 176, 5],
@@ -26,6 +23,10 @@ const BACKGROUNDS: [Rgb; 18] = [
 ];
 /// Near white: on a dark canvas it is drawn near black, like the first stroke colour is drawn light.
 const PAPER: Rgb = [248, 249, 250];
+/// The colours one click away; the rest are behind the square of the current colour.
+const PICKER_WIDTH: f32 = 210.0;
+const QUICK_STROKES: [Rgb; 5] = [[30, 30, 30], [224, 49, 49], [47, 158, 68], [28, 126, 214], [250, 176, 5]];
+const QUICK_BACKGROUNDS: [Rgb; 4] = [[255, 201, 201], [140, 233, 154], [165, 216, 255], [255, 236, 153]];
 
 const HEADS: [(Head, &str, &str); 13] = [
     (Head::None, "None", "No head"),
@@ -49,7 +50,7 @@ fn words<T: PartialEq + Copy>(ui: &mut egui::Ui, title: &str, now: T, list: &[(T
     heading(ui, title);
     ui.horizontal_wrapped(|ui| {
         for &(value, name, tip) in list {
-            if ui.selectable_label(now == value, name).on_hover_text(tip).clicked() {
+            if widgets::chip(ui, name, 12.0, egui::vec2(BUTTON, BUTTON), now == value, true, tip).clicked() {
                 picked = Some(value);
             }
         }
@@ -57,30 +58,61 @@ fn words<T: PartialEq + Copy>(ui: &mut egui::Ui, title: &str, now: T, list: &[(T
     picked
 }
 
-/// Colour squares, shown as they will look on the canvas, and a picker for any other colour.
-/// Returns the colour chosen and whether it came from the picker.
-fn colours(ui: &mut egui::Ui, title: &str, now: Rgb, list: &[Rgb], role: Role, dark: bool) -> Option<(Rgb, bool)> {
+/// A colour square, in the colour it will have on the canvas.
+fn square(ui: &mut egui::Ui, colour: Rgb, chosen: bool, role: Role, dark: bool) -> egui::Response {
+    let [r, g, b] = theme::shown(colour, role, dark);
+    let tip = format!("#{:02x}{:02x}{:02x}", colour[0], colour[1], colour[2]);
+    widgets::swatch(ui, Some(egui::Color32::from_rgb(r, g, b)), chosen, &tip)
+}
+
+/// What a row of colour squares was asked to do.
+enum Pick {
+    /// No background.
+    Clear,
+    /// A colour, and whether it came from the picker, which changes it by dragging.
+    Colour(Rgb, bool),
+}
+
+/// The quick colours, then the current colour, which opens every colour and a picker.
+/// `clear`: the row starts with "no colour", and holds true when that is chosen.
+fn colours(ui: &mut egui::Ui, title: &str, now: Rgb, quick: &[Rgb], all: &[Rgb], clear: Option<bool>, role: Role, dark: bool) -> Option<Pick> {
     let mut picked = None;
+    let none = clear == Some(true);
     heading(ui, title);
-    ui.horizontal_wrapped(|ui| {
-        ui.spacing_mut().item_spacing = egui::vec2(3.0, 3.0);
-        for &colour in list.iter().filter(|&&c| !(dark && role == Role::Stroke && c == PAPER)) {
-            let [r, g, b] = theme::shown(colour, role, dark);
-            let (rect, resp) = ui.allocate_exact_size(egui::Vec2::splat(SWATCH), egui::Sense::click());
-            ui.painter().rect_filled(rect.shrink(2.0), 3.0, egui::Color32::from_rgb(r, g, b));
-            if colour == now || resp.hovered() {
-                let width = if colour == now { 2.0 } else { 1.0 };
-                let line = egui::Stroke::new(width, ui.visuals().strong_text_color());
-                ui.painter().rect_stroke(rect, 4.0, line, egui::StrokeKind::Inside);
-            }
-            if resp.on_hover_text(format!("#{:02x}{:02x}{:02x}", colour[0], colour[1], colour[2])).clicked() {
-                picked = Some((colour, false));
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 5.0;
+        if let Some(chosen) = clear {
+            if widgets::swatch(ui, None, chosen, "No background").clicked() {
+                picked = Some(Pick::Clear);
             }
         }
-        let mut other = now;
-        if ui.color_edit_button_srgb(&mut other).on_hover_text("Any other colour").changed() {
-            picked = Some((other, true));
+        for &colour in quick {
+            if square(ui, colour, !none && colour == now, role, dark).clicked() {
+                picked = Some(Pick::Colour(colour, false));
+            }
         }
+        widgets::upright(ui, 20.0);
+        let current = if none {
+            widgets::swatch(ui, None, false, "Every colour")
+        } else {
+            square(ui, now, false, role, dark)
+        };
+        widgets::popup(ui, &current, |ui| {
+            ui.set_max_width(PICKER_WIDTH);
+            ui.horizontal_wrapped(|ui| {
+                ui.spacing_mut().item_spacing = egui::vec2(6.0, 6.0);
+                for &colour in all.iter().filter(|&&c| !(dark && role == Role::Stroke && c == PAPER)) {
+                    if square(ui, colour, !none && colour == now, role, dark).clicked() {
+                        picked = Some(Pick::Colour(colour, false));
+                    }
+                }
+            });
+            // drawn in place: a second box opened from this one would close it
+            let mut other = egui::Color32::from_rgb(now[0], now[1], now[2]);
+            if egui::color_picker::color_picker_color32(ui, &mut other, egui::color_picker::Alpha::Opaque) {
+                picked = Some(Pick::Colour([other.r(), other.g(), other.b()], true));
+            }
+        });
     });
     picked
 }
@@ -147,21 +179,19 @@ impl App {
         let now = ui.input(|i| i.time);
         let dark = self.dark;
         let fits = |prop: Prop| kinds.iter().any(|&k| prop.applies(k));
-        if let Some((colour, drag)) = colours(ui, "Stroke", style.stroke, &STROKES, Role::Stroke, dark) {
+        if let Some(Pick::Colour(colour, drag)) = colours(ui, "Stroke", style.stroke, &QUICK_STROKES, &STROKES, None, Role::Stroke, dark) {
             self.set_prop(Prop::Stroke(colour), drag.then_some(now));
         }
         if fits(Prop::Fill(Fill::None)) {
-            if let Some((colour, drag)) = colours(ui, "Background", style.fill_color, &BACKGROUNDS, Role::Fill, dark) {
-                self.set_prop(Prop::Background(colour), drag.then_some(now));
+            let clear = Some(style.fill == Fill::None);
+            match colours(ui, "Background", style.fill_color, &QUICK_BACKGROUNDS, &BACKGROUNDS, clear, Role::Fill, dark) {
+                Some(Pick::Clear) => self.set_prop(Prop::Fill(Fill::None), None),
+                Some(Pick::Colour(colour, drag)) => self.set_prop(Prop::Background(colour), drag.then_some(now)),
+                None => {}
             }
             let fills = [(Fill::None, Icon::FillNone, "Not filled"), (Fill::Hatch, Icon::FillHatch, "Filled with slanted lines"), (Fill::Solid, Icon::FillSolid, "Filled with one colour")];
-            if let Some(v) = widgets::choices(ui, "Fill style", style.fill, &fills) {
+            if let Some(v) = widgets::choices(ui, "Fill", style.fill, &fills) {
                 self.set_prop(Prop::Fill(v), None);
-            }
-        }
-        if fits(Prop::Round(false)) {
-            if let Some(v) = widgets::choices(ui, "Corners", style.round, &[(false, Icon::Sharp, "Square corners"), (true, Icon::Round, "Rounded corners")]) {
-                self.set_prop(Prop::Round(v), None);
             }
         }
         let widths = [(1.0, Icon::Thin, "Thin, 1 unit wide"), (2.0, Icon::Medium, "Medium, 2 units wide"), (4.0, Icon::Bold, "Bold, 4 units wide")];
@@ -174,6 +204,17 @@ impl App {
         if fits(Prop::Dash(Dash::Solid)) {
             if let Some(v) = widgets::choices(ui, "Stroke style", style.dash, &dashes) {
                 self.set_prop(Prop::Dash(v), None);
+            }
+        }
+        let looks = [(Look::Clean, Icon::Clean, "Clean: straight, exact outline"), (Look::Sketch, Icon::Sketch, "Sketch: hand-drawn"), (Look::Rough, Icon::Rough, "Rough: loosely hand-drawn")];
+        if fits(Prop::Look(Look::Clean)) {
+            if let Some(v) = widgets::choices(ui, "Sloppiness", style.look, &looks) {
+                self.set_prop(Prop::Look(v), None);
+            }
+        }
+        if fits(Prop::Round(false)) {
+            if let Some(v) = widgets::choices(ui, "Edges", style.round, &[(false, Icon::Sharp, "Square corners"), (true, Icon::Round, "Rounded corners")]) {
+                self.set_prop(Prop::Round(v), None);
             }
         }
         // boxes take a font for their label, so these show only once there are letters to set
@@ -193,12 +234,6 @@ impl App {
                 self.set_prop(Prop::Size(size), Some(now));
             }
         }
-        let looks = [(Look::Clean, Icon::Clean, "Clean: straight, exact outline"), (Look::Sketch, Icon::Sketch, "Sketch: hand-drawn"), (Look::Rough, Icon::Rough, "Rough: loosely hand-drawn")];
-        if fits(Prop::Look(Look::Clean)) {
-            if let Some(v) = widgets::choices(ui, "Sloppiness", style.look, &looks) {
-                self.set_prop(Prop::Look(v), None);
-            }
-        }
         if fits(Prop::Curve(false)) {
             if let Some(v) = widgets::choices(ui, "Line shape", style.curved, &[(false, Icon::Straight, "Straight pieces"), (true, Icon::Curved, "A smooth curve through the points")]) {
                 self.set_prop(Prop::Curve(v), None);
@@ -213,63 +248,67 @@ impl App {
                 self.set_prop(Prop::Head(v), None);
             }
         }
-        heading(ui, "Opacity");
         let mut opacity = style.opacity;
-        if ui.add(egui::Slider::new(&mut opacity, 10..=100).step_by(10.0).suffix(" %")).on_hover_text("How solid the shape is").changed() {
+        if widgets::opacity(ui, &mut opacity) {
             self.set_prop(Prop::Opacity(opacity), Some(now));
         }
     }
 
     fn selection_sections(&mut self, ui: &mut egui::Ui) {
-        ui.separator();
-        ui.label(format!("{} selected", self.selection.len()));
-        heading(ui, "Rotate");
-        ui.horizontal(|ui| {
-            for (degrees, name, tip) in [
-                (-15.0_f64, "-15\u{b0}", "Turn 15 degrees anticlockwise"),
-                (15.0, "+15\u{b0}", "Turn 15 degrees clockwise"),
-                (90.0, "90\u{b0}", "Turn a quarter clockwise"),
-            ] {
-                if ui.button(name).on_hover_text(tip).clicked() {
-                    self.edit(|s, d| s.rotate(d, degrees.to_radians()));
-                }
-            }
-        });
-        ui.horizontal_wrapped(|ui| {
-            let oval = self.selection.has_oval(&self.drawing);
-            if ui.add_enabled(oval, egui::Button::new("Make circle")).on_hover_text("Make selected ellipses round").clicked() {
-                self.edit(|s, d| s.make_circle(d));
-            }
-            let bent = self.selection.has_bends(&self.drawing);
-            if ui.add_enabled(bent, egui::Button::new("Straighten")).on_hover_text("Remove every bend (S)").clicked() {
-                self.edit(|s, d| s.straighten(d));
-            }
-        });
         heading(ui, "Layers");
         ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
             for (order, icon, tip) in [
                 (Order::Back, Icon::ToBack, "To back: draw below everything"),
                 (Order::Backward, Icon::Backward, "Down one place ([)"),
                 (Order::Forward, Icon::Forward, "Up one place (])"),
                 (Order::Front, Icon::ToFront, "To front: draw above everything"),
             ] {
-                if widgets::button(ui, icon, false, "", tip).clicked() {
+                if widgets::button(ui, icon, false, tip).clicked() {
                     self.reorder(order);
                 }
             }
         });
-        heading(ui, "Actions");
+        heading(ui, "Rotate");
         ui.horizontal(|ui| {
-            for (across, icon, tip) in [(true, Icon::FlipH, "Mirror left to right (Shift+H)"), (false, Icon::FlipV, "Mirror top to bottom (Shift+V)")] {
-                if widgets::button(ui, icon, false, "", tip).clicked() {
-                    self.flip(across);
+            ui.spacing_mut().item_spacing.x = 8.0;
+            for (degrees, name, tip) in [
+                (-15.0_f64, "-15\u{b0}", "Turn 15 degrees anticlockwise"),
+                (15.0, "+15\u{b0}", "Turn 15 degrees clockwise"),
+                (90.0, "90\u{b0}", "Turn a quarter clockwise"),
+            ] {
+                if widgets::chip(ui, name, 12.0, egui::vec2(36.0, BUTTON), false, true, tip).clicked() {
+                    self.edit(|s, d| s.rotate(d, degrees.to_radians()));
                 }
             }
-            if widgets::button(ui, Icon::Duplicate, false, "", "Copy the selected shapes (Ctrl+D)").clicked() {
+        });
+        // these two show only when there is something for them to do
+        let oval = self.selection.has_oval(&self.drawing);
+        let bent = self.selection.has_bends(&self.drawing);
+        if oval || bent {
+            ui.horizontal_wrapped(|ui| {
+                let size = egui::vec2(0.0, BUTTON);
+                if oval && widgets::chip(ui, "Make circle", 12.0, size, false, true, "Make selected ellipses round").clicked() {
+                    self.edit(|s, d| s.make_circle(d));
+                }
+                if bent && widgets::chip(ui, "Straighten", 12.0, size, false, true, "Remove every bend (S)").clicked() {
+                    self.edit(|s, d| s.straighten(d));
+                }
+            });
+        }
+        heading(ui, "Actions");
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            if widgets::button(ui, Icon::Duplicate, false, "Copy the selected shapes (Ctrl+D)").clicked() {
                 self.duplicate();
             }
-            if widgets::button(ui, Icon::Delete, false, "", "Delete the selected shapes (Del or Backspace)").clicked() {
+            if widgets::button(ui, Icon::Delete, false, "Delete the selected shapes (Del or Backspace)").clicked() {
                 self.edit(|s, d| s.delete(d));
+            }
+            for (across, icon, tip) in [(true, Icon::FlipH, "Mirror left to right (Shift+H)"), (false, Icon::FlipV, "Mirror top to bottom (Shift+V)")] {
+                if widgets::button(ui, icon, false, tip).clicked() {
+                    self.flip(across);
+                }
             }
         });
     }
