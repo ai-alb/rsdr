@@ -87,6 +87,14 @@ pub fn read_file(path: &Path) -> Result<String, String> {
     std::fs::read_to_string(path).map_err(|e| e.to_string())
 }
 
+/// The text of a library that came as bytes, such as one dragged out of a browser.
+pub fn text_of(bytes: &[u8]) -> Result<String, String> {
+    if bytes.len() as u64 > LARGEST_IMPORT {
+        return Err("The file is too large".into());
+    }
+    String::from_utf8(bytes.to_vec()).map_err(|e| e.to_string())
+}
+
 /// Add the items of an Excalidraw library (`.excalidrawlib`) to `items`. Version 2 lists
 /// `libraryItems`, each with its `elements`; version 1 lists `library`, each item a list of shapes.
 pub fn add_excalidraw(items: &mut Vec<Item>, text: &str) -> Result<Brought, String> {

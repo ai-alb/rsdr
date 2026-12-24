@@ -105,10 +105,15 @@ impl App {
     pub(crate) fn import_library(&mut self, window: &eframe::Frame) {
         let dialog = rfd::FileDialog::new().add_filter("Excalidraw library", &["excalidrawlib"]).set_parent(window);
         let Some(path) = dialog.pick_file() else { return };
+        self.files.note = self.add_library_file(|| library::read_file(&path));
+    }
+
+    /// Add the items of the Excalidraw library that `read` gives, and say what came of it.
+    pub(crate) fn add_library_file(&mut self, read: impl FnOnce() -> Result<String, String> + std::panic::UnwindSafe) -> String {
         let folder = self.files.folder().to_path_buf();
         // an untrusted file: a panic while it is read must not take the app down
         let done = std::panic::catch_unwind(|| -> Result<library::Brought, String> {
-            let text = library::read_file(&path)?;
+            let text = read()?;
             let mut items = library::load(&folder)?;
             let brought = library::add_excalidraw(&mut items, &text)?;
             if brought.added > 0 {
@@ -117,7 +122,7 @@ impl App {
             Ok(brought)
         })
         .unwrap_or_else(|_| Err("the file could not be read".into()));
-        self.files.note = match done {
+        let note = match done {
             Ok(b) => {
                 let mut note = format!("Library: {} added", b.added);
                 if b.known > 0 {
@@ -133,6 +138,7 @@ impl App {
         if self.chrome.library.is_some() {
             self.open_library();
         }
+        note
     }
 
     /// Once a frame, over everything else.

@@ -15,6 +15,7 @@ use crate::dnd::{Dropped, Landed};
 use crate::doc::{Element, Shape, Style};
 use crate::excalidraw;
 use crate::format;
+use crate::library;
 use crate::links;
 use crate::picture::encode::{self, Jxl};
 use crate::picture::{self, origin, Picture};
@@ -114,6 +115,11 @@ fn read_drawing(path: &Path) -> Result<String, String> {
 /// Our drawing files, and Excalidraw's.
 fn is_drawing(path: &Path) -> bool {
     path.extension().is_some_and(|e| e.eq_ignore_ascii_case("rsdraw") || e.eq_ignore_ascii_case("excalidraw"))
+}
+
+/// An Excalidraw library: its items go to our library, not onto the drawing.
+fn is_library(path: &Path) -> bool {
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("excalidrawlib"))
 }
 
 /// The shapes of a drawing of either kind. An Excalidraw one lands with its middle in the
@@ -268,14 +274,14 @@ impl App {
     /// Read dropped or chosen files and add what they hold.
     pub(crate) fn bring_in(&mut self, ctx: &egui::Context, paths: Vec<PathBuf>) {
         let sources = paths.into_iter().map(Source::Path).collect();
-        self.arrive(ctx, self.place(), move |place| read(sources, place));
+        self.take_in(ctx, self.place(), sources);
     }
 
     /// As `bring_in`, around `at` in drawing units.
     pub(crate) fn bring_in_at(&mut self, ctx: &egui::Context, paths: Vec<PathBuf>, at: Point) {
         let sources = paths.into_iter().map(Source::Path).collect();
         let place = Place { middle: at, ..self.place() };
-        self.arrive(ctx, place, move |place| read(sources, place));
+        self.take_in(ctx, place, sources);
     }
 
     /// Once a frame: put in what was dropped on the window, where it was dropped.
@@ -304,8 +310,33 @@ impl App {
                     continue;
                 }
             };
-            self.arrive(ctx, place, move |place| read(sources, place));
+            self.take_in(ctx, place, sources);
         }
+    }
+
+    /// Libraries are added to the library here and now; the rest is read on its own thread.
+    fn take_in(&mut self, ctx: &egui::Context, place: Place, sources: Vec<Source>) {
+        let mut said = Vec::new();
+        let mut rest = Vec::new();
+        for source in sources {
+            match source {
+                Source::Path(path) if is_library(&path) => said.push(self.add_library_file(|| library::read_file(&path))),
+                Source::Bytes(name, bytes) if is_library(Path::new(&name)) => said.push(self.add_library_file(|| library::text_of(&bytes))),
+                other => rest.push(other),
+            }
+        }
+        let said = said.join("; ");
+        if rest.is_empty() {
+            if !said.is_empty() {
+                self.files.note = said;
+            }
+            return;
+        }
+        // what the libraries gave is said again with the rest, so that it is not lost
+        self.arrive(ctx, place, move |place| {
+            let (elements, note) = read(rest, place);
+            (elements, if said.is_empty() { note } else { format!("{said}; {note}") })
+        });
     }
 
     /// Add the picture that Ctrl+V found on the clipboard.
