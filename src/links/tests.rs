@@ -19,7 +19,7 @@ fn ends_stop_outside_the_outline_and_follow() {
     for shape in [Shape::Rectangle, Shape::Ellipse, Shape::Diamond] {
         let mut d = list(shape);
         let mut line = Element::clone(&d[2]);
-        line.bind = [1, 2].map(|id| Some(Bind { id, fx: 0.0, fy: 0.0, inside: false }));
+        line.bind = [1, 2].map(|id| Some(Bind { id, fx: 0.0, fy: 0.0, inside: false, fixed: false }));
         d[2] = Arc::new(line);
         assert!(update(&mut d));
         // 5 of space and 2 of line width
@@ -58,7 +58,7 @@ fn an_end_outside_aims_at_a_diagonal() {
 fn both_ends_slide_round_as_a_box_circles_a_text() {
     let text = made(2, Shape::Text, (0.0, 0.0), (60.0, 20.0));
     let mut line = made(3, Shape::Arrow, (0.0, 0.0), (1.0, 1.0));
-    line.bind = [Some(Bind { id: 1, fx: 1.0, fy: 0.0, inside: false }), Some(Bind { id: 2, fx: 0.0, fy: 0.0, inside: false })];
+    line.bind = [Some(Bind { id: 1, fx: 1.0, fy: 0.0, inside: false, fixed: false }), Some(Bind { id: 2, fx: 0.0, fy: 0.0, inside: false, fixed: false })];
     // the box on the right of, left of, below and above the text
     for (x, y) in [(200.0, -30.0), (-200.0, -30.0), (-10.0, 150.0), (-10.0, -250.0)] {
         let shape = made(1, Shape::Rectangle, (x, y), (x + 80.0, y + 80.0));
@@ -104,7 +104,7 @@ fn ends_dropped_on_an_edge_or_a_text_slide() {
 fn a_line_drawn_out_of_a_shape_starts_at_its_outline() {
     let mut d = list(Shape::Rectangle);
     d[2] = Arc::new(made(3, Shape::Arrow, (50.0, 50.0), (200.0, 50.0)));
-    attach(&mut d, 3, [true, true], 1.0);
+    attach(&mut d, 3, [true, true], 1.0, false);
     assert!(!d[2].bind[0].is_some_and(|b| b.inside));
     assert!(near(d[2].from, (107.0, 50.0)) && near(d[2].to, (200.0, 50.0)), "{:?}", d[2]);
 }
@@ -112,20 +112,20 @@ fn a_line_drawn_out_of_a_shape_starts_at_its_outline() {
 #[test]
 fn gone_shapes_let_go_and_one_shape_is_not_both_ends() {
     let mut d = list(Shape::Rectangle);
-    attach(&mut d, 3, [true, true], 1.0);
+    attach(&mut d, 3, [true, true], 1.0, false);
     d.remove(0);
     assert!(update(&mut d));
     assert!(d[1].bind[0].is_none() && d[1].bind[1].is_some());
     let mut d = list(Shape::Rectangle);
     d[2] = Arc::new(made(3, Shape::Arrow, (20.0, 20.0), (80.0, 80.0)));
-    attach(&mut d, 3, [true, true], 1.0);
+    attach(&mut d, 3, [true, true], 1.0, false);
     assert_eq!(d[2].bind, [None; 2]);
 }
 
 #[test]
 fn copies_stay_linked_among_themselves() {
     let mut d = list(Shape::Rectangle);
-    attach(&mut d, 3, [true, true], 1.0);
+    attach(&mut d, 3, [true, true], 1.0, false);
     let mut copies: Vec<Element> = [&d[1], &d[2]].map(|e| Element::clone(e)).into();
     let mut next = 10;
     renumber(&mut copies, &mut next);
@@ -157,7 +157,7 @@ fn a_free_elbow_arrow_turns_at_right_angles() {
 fn an_elbow_arrow_joins_facing_sides_without_crossing() {
     let mut d: Vec<Arc<Element>> = [made(1, Shape::Rectangle, (0.0, 0.0), (100.0, 100.0)), made(2, Shape::Rectangle, (300.0, 200.0), (400.0, 300.0))].map(Arc::new).into();
     d.push(Arc::new(elbow(3, (50.0, 50.0), (350.0, 250.0))));
-    attach(&mut d, 3, [true, true], 1.0);
+    attach(&mut d, 3, [true, true], 1.0, false);
     let points = d[2].points();
     assert!(square(&points), "{points:?}");
     assert!(near(points[0], (107.0, 50.0)) && near(points[points.len() - 1], (293.0, 250.0)), "{points:?}");
@@ -188,7 +188,7 @@ fn elbow_routes_stay_square_wherever_the_shapes_are() {
         let mut d: Vec<Arc<Element>> = [a, b, elbow(3, (start.x, start.y), (finish.x, finish.y))].map(Arc::new).into();
         // any side, not only the one facing the other shape
         let mut line = Element::clone(&d[2]);
-        let mut spot = |id| Some(Bind { id, fx: next(2.0) - 1.0, fy: next(2.0) - 1.0, inside: false });
+        let mut spot = |id| Some(Bind { id, fx: next(2.0) - 1.0, fy: next(2.0) - 1.0, inside: false, fixed: false });
         line.bind = [spot(1), spot(2)];
         d[2] = Arc::new(line);
         update(&mut d);
@@ -223,7 +223,7 @@ fn pinned_elbow_arrows_stay_square_and_settle() {
         let (a, b) = (boxed(1), boxed(2));
         let (start, finish) = (a.rect().center(), b.rect().center());
         let mut d: Vec<Arc<Element>> = [a, b, elbow(3, (start.x, start.y), (finish.x, finish.y))].map(Arc::new).into();
-        attach(&mut d, 3, [true, true], 1.0);
+        attach(&mut d, 3, [true, true], 1.0, false);
         let points = d[2].points();
         let i = round % (points.len() - 1);
         let (p, q) = (points[i], points[i + 1]);

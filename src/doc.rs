@@ -218,6 +218,8 @@ pub struct Bind {
     pub fy: f64,
     /// The end lies on that spot itself; otherwise it stops at the outline, aiming at the spot.
     pub inside: bool,
+    /// Put there with Alt: the end stays on the spot, however near the outline it is.
+    pub fixed: bool,
 }
 
 /// Most points of a line or stroke between its ends.

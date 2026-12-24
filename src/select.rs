@@ -91,6 +91,8 @@ pub struct Selection {
     gesture: Option<Gesture>,
     /// A dragged end is not to attach to a shape (Ctrl or Alt).
     pub free: bool,
+    /// A dragged end stays on the very spot it is dropped.
+    pub fixed: bool,
     /// Drags snap to other shapes.
     pub snapping: bool,
     /// What the drag under way lines up with.
@@ -373,9 +375,10 @@ impl Selection {
                 }
                 // a dragged end attaches as it goes, so it slides round the shape under it
                 let attach = g.original.first().filter(|_| !self.free).map(|line| (line.id, [node == 0, node == line.mid.len() + 1]));
+                let fixed = self.fixed;
                 change_then(drawing, &g.original, |e| node_moved(e, node, by, shift), |elements| {
                     if let Some((id, ends)) = attach.filter(|(_, ends)| ends.contains(&true)) {
-                        links::attach(elements, id, ends, zoom);
+                        links::attach(elements, id, ends, zoom, fixed);
                     }
                 })
             }

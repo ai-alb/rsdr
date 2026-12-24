@@ -189,7 +189,7 @@ fn a_dragged_end_slides_round_a_shape_before_the_release() {
     s.drag(&mut d, Point::new(230.0, 75.0), false, 1.0);
     assert!(d.elements[1].to == Point::new(230.0, 75.0) && d.elements[1].bind[1].is_some_and(|b| b.inside));
     s.drag(&mut d, Point::new(190.0, 75.0), false, 1.0);
-    assert_eq!(links::preview(&d.elements[..1], &d.elements[1], 1.0, false).bind[1].map(|b| b.id), Some(1));
+    assert_eq!(links::preview(&d.elements[..1], &d.elements[1], 1.0, false, false).bind[1].map(|b| b.id), Some(1));
     // Ctrl or Alt: free, at the pointer
     s.free = true;
     s.drag(&mut d, Point::new(230.0, 75.0), false, 1.0);

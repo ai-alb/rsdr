@@ -131,7 +131,7 @@ fn on_diagonal(shape: &Element, from: Vec2, at: Vec2) -> Option<Vec2> {
 fn orbit(shape: &Element, at: Point, from: Point) -> Option<Bind> {
     let spot = on_diagonal(shape, local(shape, from), local(shape, at))?;
     let (fx, fy) = share(shape, spot);
-    Some(Bind { id: shape.id, fx, fy, inside: false })
+    Some(Bind { id: shape.id, fx, fy, inside: false, fixed: false })
 }
 
 /// The attachment of an end dropped on `shape` at `at`, on a line that comes from `from`.
@@ -140,18 +140,18 @@ pub fn bind_at(shape: &Element, at: Point, from: Point, zoom: f64) -> Bind {
     let id = shape.id;
     if inside(shape, at) {
         let (fx, fy) = share(shape, local(shape, at));
-        return Bind { id, fx, fy, inside: true };
+        return Bind { id, fx, fy, inside: true, fixed: false };
     }
     for (fx, fy) in SIDES {
         let side = shape.turn() * (centre + Vec2::new(fx * half.x, fy * half.y));
         if side.distance(at) <= reach(zoom) + shape.style.width / 2.0 {
-            return Bind { id, fx, fy, inside: false };
+            return Bind { id, fx, fy, inside: false, fixed: false };
         }
     }
     // a line that passes by every diagonal aims at the pointer
     orbit(shape, at, from).unwrap_or_else(|| {
         let (fx, fy) = share(shape, local(shape, at));
-        Bind { id, fx, fy, inside: false }
+        Bind { id, fx, fy, inside: false, fixed: false }
     })
 }
 
@@ -163,6 +163,9 @@ pub(crate) fn focus(shape: &Element, bind: Bind) -> Point {
 
 /// Whether an end dropped inside stays on its spot.
 fn pinned(shape: &Element, bind: Bind) -> bool {
+    if bind.fixed {
+        return true;
+    }
     let half = half_of(shape);
     let room = half - Vec2::new(DEEP, DEEP);
     let at = Vec2::new(bind.fx * half.x, bind.fy * half.y);
@@ -276,7 +279,7 @@ pub fn update(elements: &mut [Arc<Element>]) -> bool {
 
 /// Attach the chosen ends of line `id` to whatever shapes they lie on. Both ends on one shape
 /// stay free: such a line would have nowhere to go.
-pub fn attach(elements: &mut [Arc<Element>], id: u64, ends: [bool; 2], zoom: f64) {
+pub fn attach(elements: &mut [Arc<Element>], id: u64, ends: [bool; 2], zoom: f64, fixed: bool) {
     let Some(i) = elements.iter().position(|e| e.id == id && e.shape.is_line()) else { return };
     let mut new = Element::clone(&elements[i]);
     let points = new.points();
@@ -295,7 +298,15 @@ pub fn attach(elements: &mut [Arc<Element>], id: u64, ends: [bool; 2], zoom: f64
     for k in 0..2 {
         if ends[k] {
             let make = if is_elbow(&new) { elbow_bind } else { bind_at };
-            bind[k] = found[k].map(|s| make(s, at[k], from(k), zoom));
+            bind[k] = found[k].map(|s| {
+                let mut b = make(s, at[k], from(k), zoom);
+                // an elbow arrow keeps its spot anyway
+                if fixed && !is_elbow(&new) {
+                    let (fx, fy) = share(s, local(s, at[k]));
+                    b = Bind { fx, fy, inside: true, fixed: true, ..b };
+                }
+                b
+            });
         }
     }
     match [bind[0], bind[1]] {
@@ -307,7 +318,7 @@ pub fn attach(elements: &mut [Arc<Element>], id: u64, ends: [bool; 2], zoom: f64
             }
         }
         // a new line that began inside a shape and has left it: the start moves to the outline
-        [Some(start), other] if ends == [true, true] && start.inside => {
+        [Some(start), other] if ends == [true, true] && start.inside && !start.fixed => {
             if let Some(shape) = found[0] {
                 let toward = other.and_then(|b| found[1].map(|s| focus(s, b))).unwrap_or(points[1]);
                 if !inside(shape, at[1]) {
@@ -325,14 +336,14 @@ pub fn attach(elements: &mut [Arc<Element>], id: u64, ends: [bool; 2], zoom: f64
 }
 
 /// How a line still being drawn will lie once let go: both ends attached to what they are on.
-/// `free`: nothing is attached, but an elbow arrow is still routed.
-pub fn preview(elements: &[Arc<Element>], line: &Element, zoom: f64, free: bool) -> Element {
+/// `free`: nothing is attached, but an elbow arrow is still routed. `fixed`: ends stay where they are.
+pub fn preview(elements: &[Arc<Element>], line: &Element, zoom: f64, free: bool, fixed: bool) -> Element {
     let mut all = elements.to_vec();
     all.push(Arc::new(line.clone()));
     if free {
         update(&mut all);
     } else {
-        attach(&mut all, line.id, [true, true], zoom);
+        attach(&mut all, line.id, [true, true], zoom, fixed);
     }
     all.pop().map_or_else(|| line.clone(), |e| Element::clone(&e))
 }

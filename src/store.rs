@@ -19,7 +19,7 @@ pub const FILE: &str = "rsdraw.db";
 /// Layout of the tables; a database with a higher number is left alone. 1 had no corners, dashes
 /// or opacity; 2 no arrowhead kinds;
 /// 3 no text; 4 no attached ends; 8 no pictures.
-const LAYOUT: i64 = 11;
+const LAYOUT: i64 = 12;
 
 /// What is remembered besides the drawings.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -105,13 +105,13 @@ fn pins(text: &str) -> Option<Vec<[Point; 2]>> {
 }
 
 /// The attached ends of a line as stored: `id,fx,fy;id,fx,fy`, an empty part for a free end.
-/// A fourth field `i` marks an end that lies inside its shape.
+/// A fourth field `i` marks an end that lies inside its shape, `f` one fixed on its spot.
 /// Empty if both are free.
 fn bind_text(bind: &[Option<Bind>; 2]) -> String {
     if bind.iter().all(Option::is_none) {
         return String::new();
     }
-    bind.map(|b| b.map_or_else(String::new, |b| format!("{},{},{}{}", b.id, b.fx, b.fy, if b.inside { ",i" } else { "" }))).join(";")
+    bind.map(|b| b.map_or_else(String::new, |b| format!("{},{},{}{}", b.id, b.fx, b.fy, if b.fixed { ",f" } else if b.inside { ",i" } else { "" }))).join(";")
 }
 
 /// `None`: damaged.
@@ -124,10 +124,11 @@ fn binds(text: &str) -> Option<[Option<Bind>; 2]> {
             return Some(None);
         }
         let mut fields = part.split(',');
-        let mut bind = Bind { id: fields.next()?.parse().ok()?, fx: fields.next()?.parse().ok()?, fy: fields.next()?.parse().ok()?, inside: false };
-        bind.inside = match fields.next() {
-            None => false,
-            Some("i") => true,
+        let mut bind = Bind { id: fields.next()?.parse().ok()?, fx: fields.next()?.parse().ok()?, fy: fields.next()?.parse().ok()?, inside: false, fixed: false };
+        (bind.inside, bind.fixed) = match fields.next() {
+            None => (false, false),
+            Some("i") => (true, false),
+            Some("f") => (true, true),
             Some(_) => return None,
         };
         fields.next().is_none().then_some(Some(bind))
@@ -235,7 +236,7 @@ impl Store {
         if (1..=10).contains(&layout) {
             db.execute_batch("ALTER TABLE element ADD COLUMN pressure INTEGER NOT NULL DEFAULT 0;").map_err(said)?;
         }
-        db.execute_batch("PRAGMA user_version = 11; COMMIT").map_err(said)?;
+        db.execute_batch("PRAGMA user_version = 12; COMMIT").map_err(said)?;
         give_back_free_space(&db);
         let mut store = Self { db, written: HashMap::new(), stored: HashSet::new() };
         let pictures = store.pictures()?;

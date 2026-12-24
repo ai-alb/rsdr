@@ -1,4 +1,5 @@
 //! The line under the toolbar: what keys and drags do right now. Only things that work.
+//! A key is written `{Key}` and drawn in a box.
 
 use eframe::egui::{self, vec2, Align2};
 
@@ -14,34 +15,34 @@ const NARROW: f32 = 900.0;
 impl App {
     fn hint_text(&self) -> Option<&'static str> {
         if self.typing.is_some() {
-            return Some("Esc or Ctrl+Enter to finish");
+            return Some("{Esc} or {Ctrl+Enter} to finish");
         }
         match self.tool {
             Tool::Hand => Some("Drag to move the view"),
             Tool::Text => Some("Click to type; with Select, double-click does the same"),
-            Tool::Erase => Some("Hold Alt to unmark"),
+            Tool::Erase => Some("Hold {Alt} to unmark"),
             Tool::Draw(Shape::Pen) => Some("Drag to draw, release to finish"),
-            Tool::Draw(Shape::Arrow) => Some("Drag to draw, A again for the next arrow type; hold Ctrl or Alt to keep the ends unattached"),
-            Tool::Draw(Shape::Line) => Some("Drag to draw; hold Shift for 15\u{b0} steps"),
-            Tool::Draw(_) => Some("Drag to draw; hold Shift for equal sides"),
+            Tool::Draw(Shape::Arrow) => Some("Drag to draw, {A} again for the next arrow type; {Alt} fixes an end on its spot, {Ctrl} leaves it unattached"),
+            Tool::Draw(Shape::Line) => Some("Drag to draw; hold {Shift} for 15\u{b0} steps"),
+            Tool::Draw(_) => Some("Drag to draw; hold {Shift} for equal sides"),
             Tool::Select => {
                 if self.selection.keyed() {
-                    return Some("Move to rotate, Shift for 15\u{b0} steps; release W to finish, Esc to cancel");
+                    return Some("Move to rotate, {Shift} for 15\u{b0} steps; release {W} to finish, {Esc} to cancel");
                 }
                 let mut chosen = self.selection.elements(&self.drawing);
                 match (chosen.next(), chosen.next()) {
-                    (Some(e), None) if e.shape == Shape::Text => Some("Enter or double-click to edit the text; hold W and move to rotate"),
-                    (Some(e), None) if e.shape.is_box() => Some("Enter to add text; hold W and move to rotate"),
-                    (Some(e), None) if e.picture.is_some() => Some("Shift+O for full size; hold W and move to rotate"),
+                    (Some(e), None) if e.shape == Shape::Text => Some("{Enter} or double-click to edit the text; hold {W} and move to rotate"),
+                    (Some(e), None) if e.shape.is_box() => Some("{Enter} to add text; hold {W} and move to rotate"),
+                    (Some(e), None) if e.picture.is_some() => Some("{Shift+O} for full size; hold {W} and move to rotate"),
                     (Some(e), None) if e.shape.is_line() => Some(if e.style.line == LineShape::Elbow {
                         "Drag a piece to move it, double-click to release it"
                     } else if e.mid.is_empty() {
-                        "Drag a dot to move or add a point, with Shift for 15\u{b0} steps"
+                        "Drag a dot to move or add a point, with {Shift} for 15\u{b0} steps"
                     } else {
-                        "Drag a dot to move or add a point, double-click a point to remove it, S to straighten"
+                        "Drag a dot to move or add a point, double-click a point to remove it, {S} to straighten"
                     }),
-                    (None, _) => Some("Space+drag to move the view"),
-                    _ => Some("Hold W and move to rotate"),
+                    (None, _) => Some("{Space}+drag to move the view"),
+                    _ => Some("Hold {W} and move to rotate"),
                 }
             }
         }
@@ -55,7 +56,18 @@ impl App {
         // it never takes the pointer from the canvas
         egui::Area::new(egui::Id::unique("hint")).order(egui::Order::Background).interactable(false).anchor(Align2::CENTER_TOP, vec2(0.0, DOWN)).show(ctx, |ui| {
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-            ui.weak(text);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                // {Key} is drawn in a box
+                for (i, part) in text.split(['{', '}']).enumerate() {
+                    if i % 2 == 0 {
+                        ui.weak(part);
+                    } else {
+                        let line = ui.visuals().widgets.noninteractive.bg_stroke;
+                        egui::Frame::new().stroke(line).corner_radius(4.0).inner_margin(egui::Margin::symmetric(4, 1)).show(ui, |ui| ui.weak(part));
+                    }
+                }
+            });
         });
     }
 }

@@ -167,9 +167,10 @@ impl App {
             let at = p - origin;
             view.affine().inverse() * Point::new(at.x.into(), at.y.into())
         };
-        // Ctrl or Alt: an end drawn or dragged does not attach to a shape
-        let free = ui.input(|i| i.modifiers.command || i.modifiers.alt);
+        // Ctrl: an end drawn or dragged does not attach to a shape. Alt: it is fixed on its spot
+        let (free, fixed) = ui.input(|i| (i.modifiers.command, i.modifiers.alt));
         self.selection.free = free;
+        self.selection.fixed = fixed;
         // Ctrl turns snapping the other way for as long as it is held
         let snapping = self.snap != ui.input(|i| i.modifiers.command);
         self.selection.snapping = snapping;
@@ -225,7 +226,7 @@ impl App {
                             // an elbow arrow still needs its route
                             links::update(elements);
                         } else {
-                            links::attach(elements, id, [true, true], view.zoom);
+                            links::attach(elements, id, [true, true], view.zoom, fixed);
                         }
                     }
                     self.history.record(before, &self.drawing.elements);
@@ -243,7 +244,7 @@ impl App {
             .draft
             .as_ref()
             .filter(|d| d.element().shape.is_line() && d.is_meant(view.zoom))
-            .map(|d| links::preview(&self.drawing.elements, d.element(), view.zoom, free));
+            .map(|d| links::preview(&self.drawing.elements, d.element(), view.zoom, free, fixed));
         let now = attached.as_ref().or_else(|| self.draft.as_ref().map(Draft::element));
         if now != self.shown_draft.as_deref() {
             self.shown_draft = now.map(|e| Arc::new(e.clone()));
