@@ -155,8 +155,8 @@ pub enum Prop {
     Dash(Dash),
     Look(Look),
     Opacity(u8),
-    Tail(Head),
-    Head(Head),
+    /// The heads at the start and at the end.
+    Heads(Head, Head),
     Line(LineShape),
     Face(Face),
     Size(f64),
@@ -172,7 +172,7 @@ impl Prop {
             // a freehand stroke is hand-drawn already
             Prop::Look(_) => shape != Shape::Pen && shape != Shape::Text,
             Prop::Round(_) => matches!(shape, Shape::Rectangle | Shape::Diamond),
-            Prop::Tail(_) | Prop::Head(_) => shape == Shape::Arrow,
+            Prop::Heads(..) => shape == Shape::Arrow,
             Prop::Line(_) => shape.is_line(),
             Prop::Pressure(_) => shape == Shape::Pen,
             // a box shape has these for its label
@@ -199,8 +199,7 @@ impl Prop {
             Prop::Dash(dash) => style.dash = dash,
             Prop::Look(look) => style.look = look,
             Prop::Opacity(opacity) => style.opacity = opacity,
-            Prop::Tail(tail) => style.tail = tail,
-            Prop::Head(head) => style.head = head,
+            Prop::Heads(tail, head) => (style.tail, style.head) = (tail, head),
             Prop::Line(line) => style.line = line,
             Prop::Face(face) => style.face = face,
             Prop::Size(size) => style.size = size.clamp(TEXT_SIZES.0, TEXT_SIZES.1),

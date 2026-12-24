@@ -29,13 +29,17 @@ const PICKER_WIDTH: f32 = 210.0;
 const QUICK_STROKES: [Rgb; 5] = [[30, 30, 30], [224, 49, 49], [47, 158, 68], [28, 126, 214], [250, 176, 5]];
 const QUICK_BACKGROUNDS: [Rgb; 4] = [[255, 201, 201], [140, 233, 154], [165, 216, 255], [255, 236, 153]];
 
-const HEADS: [(Head, HeadShape, &str); 13] = [
-    (Head::None, HeadShape::None, "No head"),
+/// The heads shown in the card.
+const HEADS: [(Head, HeadShape, &str); 3] = [
     (Head::Open, HeadShape::Open, "Open arrow"),
+    (Head::HollowTriangle, HeadShape::HollowTriangle, "Hollow triangle"),
+    (Head::Triangle, HeadShape::Triangle, "Filled triangle"),
+];
+/// The heads behind "More".
+const MORE_HEADS: [(Head, HeadShape, &str); 10] = [
+    (Head::None, HeadShape::None, "No head"),
     (Head::Double, HeadShape::Double, "Two open arrows"),
     (Head::Half, HeadShape::Half, "One side of an open arrow"),
-    (Head::Triangle, HeadShape::Triangle, "Filled triangle"),
-    (Head::HollowTriangle, HeadShape::HollowTriangle, "Hollow triangle"),
     (Head::Diamond, HeadShape::Diamond, "Filled diamond"),
     (Head::HollowDiamond, HeadShape::HollowDiamond, "Hollow diamond"),
     (Head::Dot, HeadShape::Dot, "Filled dot"),
@@ -45,9 +49,45 @@ const HEADS: [(Head, HeadShape, &str); 13] = [
     (Head::Cross, HeadShape::Cross, "Cross"),
 ];
 
-/// The heads for one end. `left`: the start of the line, so the symbols point left.
-fn heads(ui: &mut egui::Ui, title: &str, now: Head, left: bool) -> Option<Head> {
-    widgets::choices(ui, title, now, &HEADS.map(|(head, shape, tip)| (head, Icon::Head(shape, left), tip)))
+/// One head for the arrow, and the ends it is put on. Returns the new start and end heads.
+fn heads(ui: &mut egui::Ui, tail: Head, head: Head) -> Option<(Head, Head)> {
+    let ends = (tail != Head::None, head != Head::None);
+    let kind = if ends.1 { head } else { tail };
+    // the symbols point left when the only head is at the start
+    let left = ends == (true, false);
+    let mut chosen = None;
+    heading(ui, "Arrowhead");
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        for (value, shape, tip) in HEADS {
+            if widgets::button(ui, Icon::Head(shape, left), kind == value, tip).clicked() {
+                chosen = Some(value);
+            }
+        }
+        let extra = kind != Head::None && MORE_HEADS.iter().any(|h| h.0 == kind);
+        let more = widgets::chip(ui, "More", 12.0, egui::vec2(BUTTON, BUTTON), extra, true, "Other arrowheads, and none");
+        widgets::popup(ui, &more, |ui| {
+            ui.set_max_width(PICKER_WIDTH);
+            ui.horizontal_wrapped(|ui| {
+                for (value, shape, tip) in MORE_HEADS {
+                    if widgets::button(ui, Icon::Head(shape, left), kind == value, tip).clicked() {
+                        chosen = Some(value);
+                    }
+                }
+            });
+        });
+    });
+    let places = [((true, false), "Start", "A head at the start only"), ((false, true), "End", "A head at the end only"), ((true, true), "Both", "A head at both ends")];
+    let place = words(ui, "Head at", ends, &places);
+    if let Some(kind) = chosen {
+        // an arrow with no head gets one at its end
+        let (start, end) = if ends == (false, false) { (false, true) } else { ends };
+        return Some((if start { kind } else { Head::None }, if end { kind } else { Head::None }));
+    }
+    place.map(|(start, end)| {
+        let kind = if kind == Head::None { Head::Open } else { kind };
+        (if start { kind } else { Head::None }, if end { kind } else { Head::None })
+    })
 }
 
 /// Like `widgets::choices`, with words for the settings that have no icon.
@@ -271,13 +311,9 @@ impl App {
                 self.set_prop(Prop::Line(v), None);
             }
         }
-        if fits(Prop::Head(Head::None)) {
-            // the two lists have the same names, so each needs ids of its own
-            if let Some(v) = ui.push_id("tail", |ui| heads(ui, "Start", style.tail, true)).inner {
-                self.set_prop(Prop::Tail(v), None);
-            }
-            if let Some(v) = ui.push_id("head", |ui| heads(ui, "End", style.head, false)).inner {
-                self.set_prop(Prop::Head(v), None);
+        if fits(Prop::Heads(Head::None, Head::None)) {
+            if let Some((tail, head)) = heads(ui, style.tail, style.head) {
+                self.set_prop(Prop::Heads(tail, head), None);
             }
         }
         let mut opacity = style.opacity;
