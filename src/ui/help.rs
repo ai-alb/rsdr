@@ -35,7 +35,7 @@ enum Section {
 use Act::*;
 
 const LEFT: &[Section] = &[
-    Section::Acts("Tools", &[Hand, Select, Rectangle, Diamond, Ellipse, Arrow, Line, Pen, Text, Eraser, KeepTool]),
+    Section::Acts("Tools", &[Hand, Select, Rectangle, Diamond, Ellipse, Arrow, Line, Pen, Text, Note, Eraser, Bucket, KeepTool]),
     Section::Acts("View", &[ZoomIn, ZoomOut, Actual, Fit, ShowChosen, FillChosen, Grid, Cards, Find]),
     Section::Fixed("Always the same", &[
         ("Cancel, finish", &["Esc"]), ("Move the view", &["Space", "drag"]), ("Cut", &["Ctrl", "X"]), ("Copy", &["Ctrl", "C"]),

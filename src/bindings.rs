@@ -27,6 +27,8 @@ acts! {
     Pen, "pen", "Pen", "P 7";
     Text, "text", "Text", "T 8";
     Eraser, "eraser", "Eraser", "E 0";
+    Note, "note", "Sticky note", "N";
+    Bucket, "bucket", "Bucket fill", "B";
     KeepTool, "keep_tool", "Keep the tool", "Q";
     ZoomIn, "zoom_in", "Zoom in", "Plus Ctrl+Plus";
     ZoomOut, "zoom_out", "Zoom out", "Minus Ctrl+Minus";

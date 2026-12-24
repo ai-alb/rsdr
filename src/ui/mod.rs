@@ -5,6 +5,7 @@ mod export;
 mod font_list;
 mod glyphs;
 pub(crate) mod help;
+mod tool_icons;
 mod menu_card;
 mod sheet;
 mod hint;

@@ -113,6 +113,8 @@ impl App {
             Act::Pen => self.choose_tool(Tool::Draw(Shape::Pen)),
             Act::Text => self.choose_tool(Tool::Text),
             Act::Eraser => self.choose_tool(Tool::Erase),
+            Act::Note => self.choose_tool(Tool::Note),
+            Act::Bucket => self.choose_tool(Tool::Bucket),
             Act::KeepTool => self.keep_tool = !self.keep_tool,
             Act::ZoomIn => return Some(Command::ZoomIn),
             Act::ZoomOut => return Some(Command::ZoomOut),

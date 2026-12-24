@@ -3,6 +3,8 @@
 
 use eframe::egui::{self, pos2, Color32, Pos2, Rect, Shape, Stroke};
 
+use super::tool_icons;
+
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Icon {
     Hand,
@@ -15,6 +17,8 @@ pub enum Icon {
     Pen,
     Text,
     Eraser,
+    Note,
+    Bucket,
     Menu,
     Map,
     Plus,
@@ -90,6 +94,8 @@ type Line = &'static [(f32, f32)];
 /// The open and closed lines of an icon. A closed line repeats its first point.
 fn lines(icon: Icon) -> &'static [Line] {
     match icon {
+        // path data: `tool_icons.rs`
+        Icon::Note | Icon::Bucket => &[],
         Icon::Hand => &[&[(6.0, 11.0), (6.0, 5.0)], &[(8.7, 10.0), (8.7, 3.5)], &[(11.4, 10.0), (11.4, 4.0)], &[(14.1, 11.0), (14.1, 6.0)], &[(14.1, 9.0), (14.1, 13.0), (12.5, 16.5), (10.0, 18.0), (7.5, 17.0), (3.0, 11.0), (4.0, 10.0), (6.0, 11.5)]],
         Icon::Select => &[&[(5.0, 3.0), (16.0, 11.0), (11.0, 11.6), (14.0, 17.0), (11.6, 18.2), (8.8, 12.7), (5.0, 16.0), (5.0, 3.0)]],
         Icon::Rectangle => &[&[(3.0, 5.0), (17.0, 5.0), (17.0, 15.0), (3.0, 15.0), (3.0, 5.0)]],
@@ -180,6 +186,11 @@ fn at(rect: Rect, (x, y): (f32, f32)) -> Pos2 {
 }
 
 pub fn paint(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
+    match icon {
+        Icon::Note => return tool_icons::paint(painter, rect, tool_icons::NOTE, color),
+        Icon::Bucket => return tool_icons::paint(painter, rect, tool_icons::BUCKET, color),
+        _ => {}
+    }
     let width = match icon {
         Icon::Thin => 1.0,
         Icon::Medium => 2.5,

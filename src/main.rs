@@ -42,6 +42,7 @@ mod svg;
 mod tabs;
 mod text;
 mod theme;
+mod tool_extra;
 mod tools;
 mod ui;
 mod view;

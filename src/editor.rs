@@ -77,7 +77,7 @@ pub(crate) fn add_fonts(ctx: &egui::Context, picked: Option<&'static str>) {
 
 impl App {
     /// Start typing into the text element `id`.
-    fn start_typing(&mut self, id: u64, before: Snapshot) {
+    pub(crate) fn start_typing(&mut self, id: u64, before: Snapshot) {
         let Some(element) = self.drawing.elements.iter().find(|e| e.id == id) else { return };
         let mut blank = (**element).clone();
         blank.text = String::new();
@@ -158,7 +158,7 @@ impl App {
         // arrows follow a text whose size changed, and let go of one that is gone
         crate::links::update(elements);
         self.selection.grow(&self.drawing);
-        if self.tool == Tool::Text && !self.keep_tool {
+        if matches!(self.tool, Tool::Text | Tool::Note) && !self.keep_tool {
             self.tool = Tool::Select;
         }
         if *typing.before != *self.drawing.elements {

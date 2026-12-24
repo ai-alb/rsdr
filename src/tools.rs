@@ -24,6 +24,10 @@ pub enum Tool {
     Erase,
     /// Click to type.
     Text,
+    /// Click to put down a sticky note.
+    Note,
+    /// Click a shape to fill it.
+    Bucket,
     Draw(Shape),
 }
 

@@ -202,6 +202,9 @@ impl App {
         match self.tool {
             Tool::Draw(shape) => (self.style, vec![shape]),
             Tool::Text => (self.style, vec![Shape::Text]),
+            // the background to pour, or the lettering of a new note
+            Tool::Bucket => (self.style, vec![Shape::Rectangle]),
+            Tool::Note => (self.style, vec![Shape::Text]),
             _ => (self.style, Vec::new()),
         }
     }

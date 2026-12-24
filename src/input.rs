@@ -411,6 +411,16 @@ impl App {
             }
         }
 
+        if matches!(self.tool, Tool::Note | Tool::Bucket) && !space && resp.clicked() {
+            if let Some(p) = at {
+                if self.tool == Tool::Note {
+                    self.put_note(to_drawing(p));
+                } else {
+                    self.pour(to_drawing(p));
+                }
+            }
+        }
+
         if selecting && !space && resp.double_clicked_by(egui::PointerButton::Primary) {
             if let Some(p) = at.filter(|&p| !self.over_mark(p, origin)) {
                 let (at, zoom) = (to_drawing(p), view.zoom);
@@ -459,7 +469,7 @@ impl App {
             let cursor = match self.tool {
                 _ if self.selection.keyed() => egui::CursorIcon::Grabbing,
                 _ if hand => egui::CursorIcon::Grab,
-                Tool::Draw(_) => egui::CursorIcon::Crosshair,
+                Tool::Draw(_) | Tool::Note | Tool::Bucket => egui::CursorIcon::Crosshair,
                 // the ring is painted instead
                 Tool::Erase => egui::CursorIcon::None,
                 Tool::Text => egui::CursorIcon::Text,
