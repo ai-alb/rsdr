@@ -13,19 +13,23 @@ use crate::picture::Picture;
 use crate::shapes::{Item, Paint, Rgb};
 use crate::sketch;
 use crate::text;
+use crate::theme::{self, Role};
 
 /// White space around the drawing, in drawing units.
 pub(crate) const MARGIN: f64 = 16.0;
 
 /// `word`: text stays text. `clear`: no white behind the drawing.
-pub fn write(elements: &[std::sync::Arc<Element>], word: bool, clear: bool) -> Result<String, String> {
-    let made: Vec<_> = elements.iter().map(|e| sketch::element(e)).collect();
+pub fn write(elements: &[std::sync::Arc<Element>], word: bool, clear: bool, dark: bool) -> Result<String, String> {
+    let mut made: Vec<_> = elements.iter().map(|e| sketch::element(e)).collect();
+    if dark {
+        made.iter_mut().for_each(crate::shapes::Element::darken);
+    }
     let around = made.iter().map(|e| e.bounds()).reduce(|a, b| a.union(b));
     let around = around.ok_or("there is nothing to export")?.inflate(MARGIN, MARGIN);
     let (w, h) = (number(around.width()), number(around.height()));
     let mut out = format!("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\">\n");
     if !clear {
-        let _ = writeln!(out, "<rect width=\"{w}\" height=\"{h}\" fill=\"#ffffff\"/>");
+        let _ = writeln!(out, "<rect width=\"{w}\" height=\"{h}\" fill=\"{}\"/>", hex(theme::background(dark)));
     }
     for (number_of, (source, element)) in elements.iter().zip(&made).enumerate() {
         // from the paths' own coordinates to the page, whose corner is that of `around`
@@ -39,13 +43,17 @@ pub fn write(elements: &[std::sync::Arc<Element>], word: bool, clear: bool) -> R
         if word && !source.text.is_empty() && (source.shape == Shape::Text || source.shape.is_box() || source.shape.is_line()) {
             // drawn without its text, which follows as text; the same seed gives the same wobble
             if source.shape != Shape::Text {
-                let bare = sketch::without_letters(source);
+                let mut bare = sketch::without_letters(source);
+                if dark {
+                    bare.darken();
+                }
                 let place = bare.transform(Affine::translate(-around.origin().to_vec2()));
                 for item in bare.items() {
                     path(&mut out, item, place);
                 }
             }
-            words(&mut out, source, Affine::translate(-around.origin().to_vec2()) * source.turn());
+            let ink = theme::shown(source.style.stroke, Role::Stroke, dark);
+            words(&mut out, source, Affine::translate(-around.origin().to_vec2()) * source.turn(), ink);
         } else {
             for item in element.items() {
                 path(&mut out, item, place);
@@ -100,7 +108,7 @@ fn path(out: &mut String, item: &Item, place: Affine) {
 }
 
 /// The element's text, one `<text>` for each line. `place`: from its upright form to the page.
-fn words(out: &mut String, e: &Element, place: Affine) {
+fn words(out: &mut String, e: &Element, place: Affine, ink: Rgb) {
     let (face, size) = (e.style.face, e.style.size);
     // a label wraps inside its shape; a text takes the box of its letters
     let label = e.shape != Shape::Text;
@@ -114,7 +122,7 @@ fn words(out: &mut String, e: &Element, place: Affine) {
         _ => "",
     };
     let [a, b, c, d, x, y] = place.as_coeffs();
-    let _ = writeln!(out, "<g transform=\"matrix({a:.9} {b:.9} {c:.9} {d:.9} {} {})\" font-family=\"{}\" font-size=\"{}\" fill=\"{}\"{}>", number(x), number(y), text::name(face), number(size), hex(e.style.stroke), anchor);
+    let _ = writeln!(out, "<g transform=\"matrix({a:.9} {b:.9} {c:.9} {d:.9} {} {})\" font-family=\"{}\" font-size=\"{}\" fill=\"{}\"{}>", number(x), number(y), text::name(face), number(size), hex(ink), anchor);
     for (line, baseline) in lines {
         let _ = writeln!(out, "<text x=\"{}\" y=\"{}\" xml:space=\"preserve\">{}</text>", number(at.x), number(at.y + baseline), escaped(&line));
     }

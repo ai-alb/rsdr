@@ -36,15 +36,17 @@ pub(crate) enum Ask {
 pub(crate) struct Choice {
     /// Only the selected shapes.
     pub selected: bool,
-    /// No white behind the drawing.
+    /// No background behind the drawing.
     pub clear: bool,
+    /// Colours and background as on the dark canvas.
+    pub dark: bool,
     /// PNG pixels for each drawing unit: 1, 2 or 3.
     pub scale: u8,
 }
 
 impl Default for Choice {
     fn default() -> Self {
-        Self { selected: false, clear: false, scale: 2 }
+        Self { selected: false, clear: false, dark: false, scale: 2 }
     }
 }
 
@@ -286,9 +288,9 @@ impl App {
         std::thread::spawn(move || {
             // the file's bytes, and what to add to the message about them
             let made = match kind {
-                Ask::Svg | Ask::Word => crate::svg::write(&elements, matches!(kind, Ask::Word), choice.clear).map(|text| (text.into_bytes(), String::new())),
+                Ask::Svg | Ask::Word => crate::svg::write(&elements, matches!(kind, Ask::Word), choice.clear, choice.dark).map(|text| (text.into_bytes(), String::new())),
                 // a broken picture must end as a message, not as silence
-                Ask::Png => std::panic::catch_unwind(|| crate::png::write(&elements, choice.clear, f64::from(choice.scale)))
+                Ask::Png => std::panic::catch_unwind(|| crate::png::write(&elements, choice.clear, choice.dark, f64::from(choice.scale)))
                     .unwrap_or_else(|_| Err("the picture could not be drawn".into()))
                     .map(|(bytes, w, h)| (bytes, format!(" ({w} x {h})"))),
                 _ => Ok((format::write(&elements).into_bytes(), String::new())),

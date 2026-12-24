@@ -11,6 +11,7 @@ use super::widgets::{self, colors};
 use crate::app::App;
 use crate::files::Ask;
 use crate::png::{self, Preview};
+use crate::theme;
 
 /// The largest preview, in points.
 const VIEW: egui::Vec2 = vec2(412.0, 354.0);
@@ -24,6 +25,7 @@ struct Key {
     revision: usize,
     selected: bool,
     clear: bool,
+    dark: bool,
 }
 
 /// The export window while it is open.
@@ -48,7 +50,7 @@ impl App {
     /// Start a new preview if what goes into the picture changed, and take one that is ready.
     fn preview(&mut self, ctx: &egui::Context, window: &mut Window) {
         let choice = self.files.choice;
-        let key = Key { revision: self.revision, selected: choice.selected, clear: choice.clear };
+        let key = Key { revision: self.revision, selected: choice.selected, clear: choice.clear, dark: choice.dark };
         if window.key != Some(key) {
             window.key = Some(key);
             window.shown = None;
@@ -62,7 +64,7 @@ impl App {
             let ctx = ctx.clone();
             std::thread::spawn(move || {
                 // a broken picture must end as a message, not as silence
-                let made = std::panic::catch_unwind(|| png::preview(&elements, choice.clear, f64::from(box_of.x), f64::from(box_of.y)))
+                let made = std::panic::catch_unwind(|| png::preview(&elements, choice.clear, choice.dark, f64::from(box_of.x), f64::from(box_of.y)))
                     .unwrap_or_else(|_| Err("the picture could not be drawn".into()));
                 // nobody is listening if the window was closed
                 let _ = done.send(made);
@@ -116,9 +118,13 @@ impl App {
                 if let Some(i) = sheet::switch(ui, None, "Export", usize::from(out.selected), which) {
                     out.selected = i == 1;
                 }
-                let behind = [part("White", "On white"), part("None", "See-through background")];
+                let behind = [part("Solid", "On a background"), part("None", "See-through background")];
                 if let Some(i) = sheet::switch(ui, None, "Background", usize::from(out.clear), behind) {
                     out.clear = i == 1;
+                }
+                let colours = [part("Light", "Colours on white"), part("Dark", "Colours as on the dark canvas")];
+                if let Some(i) = sheet::switch(ui, None, "Colours", usize::from(out.dark), colours) {
+                    out.dark = i == 1;
                 }
                 let sizes = [part("1x", "PNG at the drawing's size"), part("2x", "PNG at twice the drawing's size"), part("3x", "PNG at three times the drawing's size")];
                 if let Some(i) = sheet::switch(ui, None, "PNG size", usize::from(out.scale.clamp(1, 3)) - 1, sizes) {
@@ -155,7 +161,8 @@ impl App {
         let choice = self.files.choice;
         let p = colors(self.dark);
         let painter = ui.painter_at(area);
-        painter.rect_filled(area, 10.0, if choice.clear { p.button } else { Color32::WHITE });
+        let [r, g, b] = theme::background(choice.dark);
+        painter.rect_filled(area, 10.0, if choice.clear { p.button } else { Color32::from_rgb(r, g, b) });
         if choice.clear {
             // squares show what is see-through
             const STEP: f32 = 12.0;

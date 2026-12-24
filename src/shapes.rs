@@ -7,6 +7,7 @@ use vello_common::kurbo::{Affine, BezPath, Point, Rect, Vec2};
 
 use crate::clip;
 use crate::picture::Picture;
+use crate::theme::{self, Role};
 
 pub type Rgb = [u8; 3];
 
@@ -48,6 +49,17 @@ impl Element {
             item.path.apply_affine(Affine::translate(-origin));
         }
         Self { bounds, origin, items, big, alpha: 1.0, picture: None }
+    }
+
+    /// The colours as a dark canvas shows them, for a dark export. A picture keeps its own.
+    pub fn darken(&mut self) {
+        for item in &mut self.items {
+            let role = match item.paint {
+                Paint::Fill => Role::Fill,
+                Paint::Stroke(_) | Paint::Solid => Role::Stroke,
+            };
+            item.color = theme::shown(item.color, role, true);
+        }
     }
 
     /// A picture filling `rect`, then turned.
