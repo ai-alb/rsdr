@@ -14,7 +14,7 @@ use crate::dnd::{Dropped, Landed};
 use crate::doc::{Element, Shape, Style};
 use crate::format;
 use crate::links;
-use crate::picture::{self, Picture};
+use crate::picture::{self, origin, Picture};
 use crate::text;
 
 /// File name endings offered in the picture dialog.
@@ -83,8 +83,15 @@ fn read_picture(path: &Path) -> Result<Picture, String> {
         return Err("not a PNG, JPG, WebP, GIF or AVIF picture".into());
     }
     let most = picture::MOST_BYTES as u64;
+    // before the file is consumed; a date that cannot be read is left out
+    let dates = file.metadata().ok();
     file.take(most).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
-    Picture::new(bytes)
+    let from = origin::Origin {
+        name: path.file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
+        modified: dates.as_ref().map_or(0, |d| origin::millis(d.modified())),
+        created: dates.as_ref().map_or(0, |d| origin::millis(d.created())),
+    };
+    Picture::new(bytes).map(|picture| picture.from_file(from))
 }
 
 fn read_drawing(path: &Path) -> Result<Vec<Element>, String> {
@@ -99,10 +106,12 @@ fn is_drawing(path: &Path) -> bool {
     path.extension().is_some_and(|e| e.eq_ignore_ascii_case("rsdraw"))
 }
 
-/// One thing to read: a file, or the bytes and name of one that exists only in a drag.
+/// One thing to read: a file, the bytes and name of one that exists only in a drag, or the
+/// bytes of a picture that is no file.
 enum Source {
     Path(PathBuf),
     Bytes(String, Vec<u8>),
+    Raw(Vec<u8>),
 }
 
 /// Why a file called `name` was not taken in: SVG gets its own words.
@@ -134,9 +143,11 @@ fn read(sources: Vec<Source>, place: Place) -> Read {
                     let text = std::str::from_utf8(&bytes).map_err(|e| e.to_string());
                     (name, Some(text.and_then(format::read)), None)
                 } else {
-                    (name, None, Some(Picture::new(bytes)))
+                    let from = origin::Origin { name: name.clone(), modified: 0, created: 0 };
+                    (name, None, Some(Picture::new(bytes).map(|picture| picture.from_file(from))))
                 }
             }
+            Source::Raw(bytes) => ("picture".into(), None, Some(Picture::new(bytes))),
         };
         let read = match (drawing, picture) {
             (Some(shapes), _) => shapes.map(|mut shapes| {
@@ -220,7 +231,7 @@ impl App {
                     continue;
                 }
                 Dropped::Virtual(files) => files.into_iter().map(|(name, bytes)| Source::Bytes(name, bytes)).collect(),
-                Dropped::Picture(bytes) => vec![Source::Bytes("picture".into(), bytes)],
+                Dropped::Picture(bytes) => vec![Source::Raw(bytes)],
                 // a web address stays text: the app never downloads
                 Dropped::Text(text) => {
                     self.text_at(&text, place);

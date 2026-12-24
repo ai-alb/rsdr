@@ -49,7 +49,7 @@ fn copies_follow_the_size_on_screen() {
 fn copies_on_screen_fit_the_atlas() {
     let mut copies: Copies<u32> = Copies::default();
     for n in [1, 2, 3, 9, 100, 600] {
-        let shown: Vec<_> = (0..n).map(|i| (Arc::new(Picture { id: i + 1, bytes: Vec::new(), width: 6000, height: 6000 }), 6000.0)).collect();
+        let shown: Vec<_> = (0..n).map(|i| (Arc::new(Picture { id: i + 1, bytes: Vec::new(), width: 6000, height: 6000, origin: None }), 6000.0)).collect();
         let sides = copies.sides(&shown);
         let pixels: u64 = shown.iter().map(|(p, _)| area(p, sides[&p.id])).sum();
         assert!(pixels <= ATLAS_ROOM, "{n} pictures: {pixels}");
@@ -73,4 +73,15 @@ fn copies_off_screen_go_first_when_too_many_are_held() {
     assert_eq!(copies.held.len(), 2);
     copies.trim(&shown, 0);
     assert!(copies.held.contains_key(&first.id) && !copies.held.contains_key(&second.id));
+}
+
+#[test]
+fn a_name_is_made_safe_and_keeps_its_kind() {
+    use super::origin::file_name;
+    assert_eq!(file_name("Holiday photo.JPG", "JPG").as_deref(), Some("Holiday photo.JPG"));
+    assert_eq!(file_name("..\\..\\a/b:c?.png", "PNG").as_deref(), Some("b_c_.png"));
+    assert_eq!(file_name("run.hta", "PNG").as_deref(), Some("run.hta.png"));
+    assert_eq!(file_name("con.png", "PNG").as_deref(), Some("_con.png"));
+    assert_eq!(file_name(" . ", "PNG"), None);
+    assert!(file_name(&"x".repeat(999), "GIF").is_some_and(|n| n.len() == 150));
 }

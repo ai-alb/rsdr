@@ -7,9 +7,12 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
 
 mod avif;
+pub mod origin;
 
 use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader};
+
+use origin::Origin;
 
 /// The database cannot hold a much larger value, and a save that always fails loses work.
 pub const MOST_BYTES: usize = 500 * 1024 * 1024;
@@ -22,12 +25,14 @@ pub const THREAD: &str = "picture";
 
 /// A picture as it came in. Never altered; elements, undo steps and tabs share it.
 pub struct Picture {
-    /// From the bytes, so the same picture is stored once.
+    /// From the bytes and the origin, so the same picture from the same file is stored once.
     pub id: u64,
     pub bytes: Vec<u8>,
     /// Pixels, the way up it is shown.
     pub width: u32,
     pub height: u32,
+    /// The file it came from, if it came from one.
+    pub origin: Option<Origin>,
 }
 
 impl PartialEq for Picture {
@@ -86,7 +91,21 @@ impl Picture {
         if width == 0 || height == 0 || u64::from(width) * u64::from(height) > MOST_PIXELS {
             return Err(format!("the picture is {width} x {height} pixels, which cannot be shown"));
         }
-        Ok(Self { id: number(&bytes), bytes, width, height })
+        Ok(Self { id: number(&bytes), bytes, width, height, origin: None })
+    }
+
+    /// The same picture, remembered as coming from this file. An empty name is no origin.
+    pub fn from_file(mut self, origin: Origin) -> Self {
+        if !origin.name.is_empty() {
+            let mut key = self.bytes.len().to_le_bytes().to_vec();
+            key.extend(number(&self.bytes).to_le_bytes());
+            key.extend(origin.modified.to_le_bytes());
+            key.extend(origin.created.to_le_bytes());
+            key.extend(origin.name.as_bytes());
+            self.id = number(&key);
+            self.origin = Some(origin);
+        }
+        self
     }
 
     /// The kind of file the bytes are.

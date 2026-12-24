@@ -39,7 +39,7 @@ fn saved_things_come_back_and_one_window_holds_the_drawings() {
     }
     let left: i64 = store.db.query_row("SELECT count(*) FROM element", [], |r| r.get(0)).unwrap();
     assert_eq!(left, 2);
-    store.db.execute_batch("PRAGMA user_version = 15").unwrap();
+    store.db.execute_batch("PRAGMA user_version = 16").unwrap();
     drop(store);
     assert!(Store::open(&folder).err().is_some_and(|e| e.contains("newer")));
     std::fs::remove_dir_all(&folder).unwrap();

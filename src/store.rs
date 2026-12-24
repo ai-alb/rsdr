@@ -13,13 +13,14 @@ use crate::book::{Book, Sheet};
 use crate::doc::{Bind, Element, LineShape, Style, MOST_GROUPS, TEXT_SIZES};
 use crate::format;
 use crate::history::Snapshot;
+use crate::picture::origin::Origin;
 use crate::picture::Picture;
 
 pub const FILE: &str = "rsdraw.db";
 /// Layout of the tables; a database with a higher number is left alone. 1 had no corners, dashes
 /// or opacity; 2 no arrowhead kinds;
 /// 3 no text; 4 no attached ends; 8 no pictures.
-const LAYOUT: i64 = 14;
+const LAYOUT: i64 = 15;
 
 /// What is remembered besides the drawings.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -192,7 +193,8 @@ impl Store {
                 mirror INTEGER NOT NULL DEFAULT 0, pressure INTEGER NOT NULL DEFAULT 0,
                 link TEXT NOT NULL DEFAULT '', grouped TEXT NOT NULL DEFAULT '',
                 PRIMARY KEY (drawing, place));
-             CREATE TABLE IF NOT EXISTS picture (id INTEGER PRIMARY KEY, bytes BLOB NOT NULL);
+             CREATE TABLE IF NOT EXISTS picture (id INTEGER PRIMARY KEY, bytes BLOB NOT NULL, name TEXT NOT NULL DEFAULT '',
+                modified INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL DEFAULT 0);
              CREATE TABLE IF NOT EXISTS setting (key TEXT PRIMARY KEY, value TEXT NOT NULL);
              ",
         )
@@ -243,7 +245,16 @@ impl Store {
         if (1..=13).contains(&layout) {
             db.execute_batch("ALTER TABLE element ADD COLUMN grouped TEXT NOT NULL DEFAULT '';").map_err(said)?;
         }
-        db.execute_batch("PRAGMA user_version = 14; COMMIT").map_err(said)?;
+        // the picture table came with layout 9; an older database has just had it made whole
+        if (9..=14).contains(&layout) {
+            db.execute_batch(
+                "ALTER TABLE picture ADD COLUMN name TEXT NOT NULL DEFAULT '';
+                 ALTER TABLE picture ADD COLUMN modified INTEGER NOT NULL DEFAULT 0;
+                 ALTER TABLE picture ADD COLUMN created INTEGER NOT NULL DEFAULT 0;",
+            )
+            .map_err(said)?;
+        }
+        db.execute_batch("PRAGMA user_version = 15; COMMIT").map_err(said)?;
         give_back_free_space(&db);
         let mut store = Self { db, written: HashMap::new(), stored: HashSet::new() };
         let pictures = store.pictures()?;
@@ -255,12 +266,17 @@ impl Store {
     }
 
     fn pictures(&self) -> Result<HashMap<u64, Arc<Picture>>, String> {
-        let mut query = self.db.prepare("SELECT id, bytes FROM picture").map_err(said)?;
-        let rows = query.query_map([], |r| Ok((r.get::<_, i64>(0)? as u64, r.get::<_, Vec<u8>>(1)?))).map_err(said)?;
+        let mut query = self.db.prepare("SELECT id, bytes, name, modified, created FROM picture").map_err(said)?;
+        let rows = query
+            .query_map([], |r| {
+                let origin = Origin { name: r.get(2)?, modified: r.get::<_, i64>(3)? as u64, created: r.get::<_, i64>(4)? as u64 };
+                Ok((r.get::<_, i64>(0)? as u64, r.get::<_, Vec<u8>>(1)?, origin))
+            })
+            .map_err(said)?;
         rows.map(|row| {
-            let (id, bytes) = row.map_err(said)?;
+            let (id, bytes, origin) = row.map_err(said)?;
             let picture = Picture::new(bytes).map_err(|e| format!("A saved picture is damaged: {e}"))?;
-            Ok((id, Arc::new(picture)))
+            Ok((id, Arc::new(picture.from_file(origin))))
         })
         .collect()
     }
@@ -379,7 +395,7 @@ impl Store {
         {
             let mut add_sheet = change.prepare("INSERT INTO drawing VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")?;
             let mut add = change.prepare("INSERT OR REPLACE INTO element VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32)")?;
-            let mut keep = change.prepare("INSERT OR REPLACE INTO picture VALUES (?1, ?2)")?;
+            let mut keep = change.prepare("INSERT OR REPLACE INTO picture VALUES (?1, ?2, ?3, ?4, ?5)")?;
             for (order, sheet) in book.sheets.iter().enumerate() {
                 let drawing = sheet.id as i64;
                 add_sheet.execute(params![order as i64, drawing, &*sheet.name, sheet.open, sheet.zoom, sheet.x, sheet.y])?;
@@ -395,7 +411,8 @@ impl Store {
                         continue;
                     }
                     if let Some(p) = e.picture.as_ref().filter(|p| !self.stored.contains(&p.id) && added.insert(p.id)) {
-                        keep.execute(params![p.id as i64, &p.bytes])?;
+                        let (name, modified, created) = p.origin.as_ref().map_or(("", 0, 0), |o| (o.name.as_str(), o.modified as i64, o.created as i64));
+                        keep.execute(params![p.id as i64, &p.bytes, name, modified, created])?;
                     }
                     add.execute(params![
                         drawing,

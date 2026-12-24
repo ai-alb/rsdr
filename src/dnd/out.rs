@@ -1,6 +1,8 @@
 //! Pictures going out, as files holding the very bytes that came in: dragged past the window
 //! edge, or put on the clipboard. Nothing is encoded again.
 
+use std::fs::FileTimes;
+use std::os::windows::fs::FileTimesExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -15,31 +17,56 @@ use windows::Win32::UI::Shell::{BHID_DataObject, SHCreateShellItemArrayFromIDLis
 use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetWindowRect, PostMessageW, WM_LBUTTONUP};
 use windows_core::PCWSTR;
 
+use crate::picture::origin::{self, Origin};
 use crate::picture::Picture;
 
 /// Exported files older than this are removed; a newer one may still be waiting to be pasted.
 const KEEP: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
-/// Write each picture to a temporary file of its own kind.
+/// Write each picture to a temporary file with the name and dates of the one it came from,
+/// each in a folder of its own, as two may be called the same.
 fn files(pictures: &[Arc<Picture>]) -> Result<Vec<PathBuf>, String> {
     let folder = std::env::temp_dir().join("rsdraw-pictures");
     std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
     for old in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
+        // a folder's own date is when it was last written to; the file in it has an older one
         let stale = old.metadata().and_then(|m| m.modified()).is_ok_and(|at| at.elapsed().is_ok_and(|age| age > KEEP));
         if stale {
-            // one that is in use stays until next time
-            let _ = std::fs::remove_file(old.path());
+            // one that is in use stays until next time; loose files are from earlier versions
+            let _ = std::fs::remove_dir_all(old.path()).or_else(|_| std::fs::remove_file(old.path()));
         }
     }
     pictures
         .iter()
         .map(|p| {
-            let path = folder.join(format!("rsdraw-{:x}.{}", p.id, p.kind().to_ascii_lowercase()));
-            // written every time: that also keeps it from being cleared as old
+            let own = folder.join(format!("{:x}", p.id));
+            std::fs::create_dir_all(&own).map_err(|e| e.to_string())?;
+            let kept = p.origin.as_ref().and_then(|o| origin::file_name(&o.name, p.kind()));
+            let path = own.join(kept.unwrap_or_else(|| format!("rsdraw-{:x}.{}", p.id, p.kind().to_ascii_lowercase())));
+            // made anew every time: that renews the folder's date, so it is not cleared as old.
+            // If it is in use and stays, writing over it is tried
+            let _ = std::fs::remove_file(&path);
             std::fs::write(&path, &p.bytes).map_err(|e| e.to_string())?;
+            if let Some(o) = &p.origin {
+                date(&path, o);
+            }
             Ok(path)
         })
         .collect()
+}
+
+/// Give the file the dates of the original. A date that cannot be set is not worth failing for.
+fn date(path: &Path, from: &Origin) {
+    let mut times = FileTimes::new();
+    if let Some(at) = origin::time(from.modified) {
+        times = times.set_modified(at);
+    }
+    if let Some(at) = origin::time(from.created) {
+        times = times.set_created(at);
+    }
+    if let Ok(file) = std::fs::File::options().write(true).open(path) {
+        let _ = file.set_times(times);
+    }
 }
 
 /// Put the pictures on the clipboard as copied files; with none, the clipboard is emptied.

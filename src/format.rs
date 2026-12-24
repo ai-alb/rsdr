@@ -8,6 +8,7 @@ use serde_json::{json, Value};
 use vello_common::kurbo::Point;
 
 use crate::doc::{Bind, Dash, Element, Face, Fill, Head, LineShape, Look, Shape, Style, MOST_BENDS, MOST_GROUPS, MOST_PINS, TEXT_SIZES};
+use crate::picture::origin::Origin;
 use crate::picture::Picture;
 
 const APP: &str = "rsdraw";
@@ -15,8 +16,8 @@ const APP: &str = "rsdraw";
 /// version 3 no text; version 4 no ids or attached ends;
 /// version 6 no elbow arrows; version 7 no pinned pieces; version 8 no pictures;
 /// version 9 no mirrored pictures; version 10 no pen pressure; version 11 no fixed ends;
-/// version 12 no links; version 13 no groups.
-const VERSION: u64 = 14;
+/// version 12 no links; version 13 no groups; version 14 no picture names.
+const VERSION: u64 = 15;
 /// The longest text of one element, in bytes.
 pub const MOST_TEXT: usize = 100_000;
 /// Coordinates further out than this are a damaged file.
@@ -159,7 +160,13 @@ pub fn write(elements: &[Arc<Element>]) -> String {
     for p in elements.iter().filter_map(|e| e.picture.as_ref()) {
         pictures.entry(p.id.to_string()).or_insert_with(|| Value::String(base64(&p.bytes)));
     }
-    json!({ "app": APP, "version": VERSION, "elements": list, "pictures": pictures }).to_string()
+    let mut origins = serde_json::Map::new();
+    for p in elements.iter().filter_map(|e| e.picture.as_ref()) {
+        if let Some(o) = &p.origin {
+            origins.insert(p.id.to_string(), json!({ "name": o.name, "modified": o.modified, "created": o.created }));
+        }
+    }
+    json!({ "app": APP, "version": VERSION, "elements": list, "pictures": pictures, "origins": origins }).to_string()
 }
 
 const DIGITS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
@@ -314,7 +321,14 @@ pub fn read(text: &str) -> Result<Vec<Element>, String> {
     for (id, data) in file.get("pictures").and_then(Value::as_object).into_iter().flatten() {
         let picture = data.as_str().and_then(unbase64).ok_or("a picture is not readable".to_string()).and_then(Picture::new);
         let id: u64 = id.parse().map_err(|_| "A picture in the file has no number")?;
-        pictures.insert(id, Arc::new(picture.map_err(|e| format!("A picture in the file is damaged: {e}"))?));
+        let mut picture = picture.map_err(|e| format!("A picture in the file is damaged: {e}"))?;
+        // a name or date that is missing or wrong costs only itself
+        if let Some(o) = file.get("origins").and_then(|all| all.get(id.to_string())) {
+            let date = |key: &str| o.get(key).and_then(Value::as_u64).unwrap_or(0);
+            let name = o.get("name").and_then(Value::as_str).unwrap_or_default().to_owned();
+            picture = picture.from_file(Origin { name, modified: date("modified"), created: date("created") });
+        }
+        pictures.insert(id, Arc::new(picture));
     }
     list.iter().enumerate().map(|(i, v)| element(v, &pictures).ok_or_else(|| format!("Shape {} in the file is damaged", i + 1))).collect()
 }
@@ -331,7 +345,7 @@ mod tests {
         assert_eq!(read(&text), Ok(vec![e]));
         assert!(read(&text.replace("diamond", "star")).is_err());
         assert!(read(&text.replace("100.0", "1e300")).is_err());
-        assert!(read(&text.replace("\"version\":14", "\"version\":15")).is_err());
+        assert!(read(&text.replace("\"version\":15", "\"version\":16")).is_err());
         assert!(read(&text.replace("dotted", "wavy")).is_err());
         let old = r#"{"app":"rsdraw","version":1,"elements":[{"type":"line","x0":0,"y0":0,"x1":1,"y1":1,"angle":0,"stroke":[0,0,0],"fillColor":[0,0,0],"fill":"none","width":2,"look":"clean","seed":1}]}"#;
         assert_eq!(read(old).map(|e| (e[0].style.dash, e[0].style.opacity)), Ok((Dash::Solid, 100)));
