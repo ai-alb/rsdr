@@ -252,8 +252,9 @@ impl App {
             }
             ui.add_space(6.0);
 
-            // a small window scrolls
-            egui::ScrollArea::vertical().max_height((screen.height() - 180.0).max(120.0)).show(ui, |ui| {
+            // a small window scrolls; without the minimum an area stays about 400 pt high
+            let high = (screen.height() - 180.0).max(120.0);
+            egui::ScrollArea::vertical().max_height(high).min_scrolled_height(high).show(ui, |ui| {
                 ui.spacing_mut().item_spacing = vec2(GAP, 0.0);
                 let waiting = self.chrome.keys.waiting;
                 let map = self.keymap;
