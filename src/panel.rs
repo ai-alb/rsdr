@@ -304,9 +304,9 @@ impl App {
                 _ => None,
             };
             // a long name must not widen the card
-            let words = picked.map_or_else(|| "More fonts\u{2026}".to_string(), |name| if name.chars().count() > 24 { name.chars().take(23).chain(['\u{2026}']).collect() } else { name.to_string() });
+            let more_text = picked.map_or_else(|| "More fonts\u{2026}".to_string(), |name| if name.chars().count() > 24 { name.chars().take(23).chain(['\u{2026}']).collect() } else { name.to_string() });
             let more = egui::vec2(widgets::PANEL_WIDTH, widgets::BUTTON);
-            if widgets::chip(ui, &words, 13.0, more, picked.is_some(), true, picked.unwrap_or("Every font of this computer")).clicked() {
+            if widgets::chip(ui, &more_text, 13.0, more, picked.is_some(), true, picked.unwrap_or("Every font of this computer")).clicked() {
                 self.open_font_list();
             }
             let sizes = [(20.0, "S", "20"), (28.0, "M", "28"), (36.0, "L", "36"), (52.0, "XL", "52")];
