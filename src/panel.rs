@@ -429,6 +429,17 @@ impl App {
                 }
             }
         });
+        if self.selection.elements(&self.drawing).any(|e| e.picture.is_some()) {
+            heading(ui, "File");
+            let tip = "Press and drag to another window: the picture stays where it is (or Ctrl+drag the picture)";
+            let button = widgets::chip(ui, "Drag file", 12.0, egui::vec2(0.0, BUTTON), false, true, tip).interact(egui::Sense::click_and_drag());
+            if button.drag_started_by(egui::PointerButton::Primary) {
+                self.drag_file();
+                ui.ctx().request_repaint();
+            } else if button.clicked() {
+                self.files.note = "Press on Drag file and drag it to another window".into();
+            }
+        }
         heading(ui, "Lock");
         if widgets::chip(ui, "Lock", 12.0, egui::vec2(0.0, BUTTON), false, true, "Keep it where it is: it cannot be picked or erased (Ctrl+Shift+L). Unlock all is in the menu").clicked() {
             self.lock();

@@ -23,6 +23,21 @@ pub(crate) struct Copied {
     v_down: bool,
     /// The style taken with `Copy style`.
     pub(crate) style: Option<Style>,
+    /// Pictures about to be dragged out as files.
+    leaving: Option<Leaving>,
+}
+
+/// How far the pointer goes, in points, before a press with Ctrl is a drag of the file.
+const FILE_DRAG: f32 = 4.0;
+/// Frames painted before a file drag starts: the drag holds up the app, so what is on screen
+/// stays there until it ends.
+const FRAMES: u8 = 2;
+
+enum Leaving {
+    /// The button went down here on a picture, with Ctrl.
+    Pressed(egui::Pos2),
+    /// Frames still to paint, and the pictures that then leave.
+    Painting(u8, Vec<Arc<Picture>>),
 }
 
 /// Every setting of `s`. The background comes before the fill, which it would otherwise set.
@@ -166,6 +181,56 @@ impl App {
         if self.selection.cancel(&mut self.drawing) {
             self.revision += 1;
         }
+        // not at once: the picture has to be seen back in its place first
+        self.copied.leaving = Some(Leaving::Painting(FRAMES, pictures));
+    }
+
+    /// A press with Ctrl on a picture: it gets selected, and dragging then takes its file
+    /// while the picture stays. `false`: an ordinary press.
+    pub(crate) fn press_for_file(&mut self, p: egui::Pos2, at: Point, ctrl: bool) -> bool {
+        let zoom = self.view.zoom;
+        if !ctrl || self.selection.handle_at(&self.drawing, at, zoom).is_some() {
+            return false;
+        }
+        let hit = geom::pick(&self.drawing.elements, at, 6.0 / zoom);
+        let Some(id) = hit.filter(|&id| self.drawing.elements.iter().any(|e| e.id == id && e.picture.is_some())) else { return false };
+        // one of several selected: they all go
+        if !self.selection.elements(&self.drawing).any(|e| e.id == id) {
+            self.selection.only(id);
+            self.selection.grow(&self.drawing);
+        }
+        self.copied.leaving = Some(Leaving::Pressed(p));
+        true
+    }
+
+    /// The `Drag file` button is being dragged.
+    pub(crate) fn drag_file(&mut self) {
+        let pictures = pictures(&self.chosen());
+        if !pictures.is_empty() {
+            self.copied.leaving = Some(Leaving::Painting(0, pictures));
+        }
+    }
+
+    /// Once a frame: start the file drag that is due.
+    pub(crate) fn file_drag(&mut self, ctx: &egui::Context, down: bool, at: Option<egui::Pos2>) {
+        let Some(leaving) = self.copied.leaving.take() else { return };
+        // let go before the drag began: nothing leaves
+        if !down {
+            return;
+        }
+        let pictures = match leaving {
+            Leaving::Pressed(from) if at.is_some_and(|p| p.distance(from) >= FILE_DRAG) => pictures(&self.chosen()),
+            Leaving::Pressed(from) => {
+                self.copied.leaving = Some(Leaving::Pressed(from));
+                return;
+            }
+            Leaving::Painting(0, pictures) => pictures,
+            Leaving::Painting(frames, pictures) => {
+                self.copied.leaving = Some(Leaving::Painting(frames - 1, pictures));
+                ctx.request_repaint();
+                return;
+            }
+        };
         if let Err(e) = out::drag(&pictures) {
             self.files.note = format!("Not dragged out: {e}");
         }

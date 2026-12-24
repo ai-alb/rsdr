@@ -187,6 +187,8 @@ impl App {
             (i.key_down(egui::Key::Space), i.modifiers.shift, p.primary_down(), p.primary_pressed(), p.press_origin(), p.latest_pos())
         });
 
+        self.file_drag(ui.ctx(), down, at);
+
         if let Tool::Draw(shape) = self.tool {
             // the pen starts on the press, so that a tap leaves a dot
             let starts = if shape == Shape::Pen { pressed && resp.contains_pointer() } else { resp.drag_started_by(egui::PointerButton::Primary) };
@@ -274,7 +276,7 @@ impl App {
         if self.tool == Tool::Select && !space && pressed && resp.contains_pointer() && !self.selection.busy() {
             if let Some(p) = pressed_at.or(at) {
                 // the mark of a link opens it and selects nothing
-                if !self.press_mark(p, origin) {
+                if !self.press_mark(p, origin) && !self.press_for_file(p, to_drawing(p), free) {
                     self.selection.press(&self.drawing, to_drawing(p), shift, view.zoom);
                 }
             }

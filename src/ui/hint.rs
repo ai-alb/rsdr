@@ -34,7 +34,7 @@ impl App {
                 match (chosen.next(), chosen.next()) {
                     (Some(e), None) if e.shape == Shape::Text => Some("{Enter} or double-click to edit the text; hold {W} and move to rotate; {Ctrl+K} link"),
                     (Some(e), None) if e.shape.is_box() => Some("{Enter} to add text; hold {W} and move to rotate; {Ctrl+K} link"),
-                    (Some(e), None) if e.picture.is_some() => Some("Drag out of the window or {Ctrl+X} for the file; {Shift+O} full size; {W} rotates"),
+                    (Some(e), None) if e.picture.is_some() => Some("{Ctrl}+drag for the file, or {Ctrl+X}; {Shift+O} full size; {W} rotates"),
                     (Some(_), None) if self.selection.editing_points(&self.drawing) => Some("Click a point, {Shift} adds; drag, {Del} deletes, {Ctrl+D} copies; {Esc} to finish"),
                     (Some(e), None) if e.shape.is_line() => Some(if e.style.line == LineShape::Elbow {
                         "Drag a piece to move it, double-click to release it"
