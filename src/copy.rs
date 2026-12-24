@@ -7,7 +7,7 @@ use vello_common::kurbo::{Point, Rect};
 
 use crate::app::App;
 use crate::arrange;
-use crate::dnd::out;
+use crate::dnd::{self, out};
 use crate::doc::{Element, Prop, Style};
 use crate::geom;
 use crate::links;
@@ -21,6 +21,8 @@ pub(crate) struct Copied {
     /// V went down as an ordinary key. `egui` keeps back the press of Ctrl+V, so a release
     /// without a press is a paste.
     v_down: bool,
+    /// This press of Ctrl+V already came as text or as a picture.
+    pasted: bool,
     /// The style taken with `Copy style`.
     pub(crate) style: Option<Style>,
     /// Where the right-click menu was opened, in drawing units.
@@ -114,18 +116,37 @@ impl App {
         });
         for event in events {
             match event {
-                egui::Event::Paste(text) => self.paste_text(&text),
-                egui::Event::PasteImage(image) => self.paste_picture(ctx, image),
+                egui::Event::Paste(text) => {
+                    self.copied.pasted = true;
+                    self.paste_text(&text);
+                }
+                egui::Event::PasteImage(image) => {
+                    self.copied.pasted = true;
+                    self.paste_picture(ctx, image);
+                }
                 egui::Event::Copy => self.copy_chosen(false),
                 egui::Event::Cut => self.copy_chosen(true),
                 egui::Event::Key { pressed: true, .. } => self.copied.v_down = true,
                 egui::Event::Key { pressed: false, .. } => {
+                    let pasted = std::mem::take(&mut self.copied.pasted);
                     if !std::mem::take(&mut self.copied.v_down) {
-                        self.paste_copied(None);
+                        if self.can_paste() {
+                            self.paste_copied(None);
+                        } else if !pasted && !self.busy() && !ctx.input(|i| i.modifiers.alt) {
+                            self.paste_files(ctx);
+                        }
                     }
                 }
                 _ => {}
             }
+        }
+    }
+
+    /// Files copied elsewhere (Explorer) come in as if opened here, in the middle of the view.
+    fn paste_files(&mut self, ctx: &egui::Context) {
+        let paths = dnd::clipboard_files();
+        if !paths.is_empty() {
+            self.bring_in(ctx, paths);
         }
     }
 

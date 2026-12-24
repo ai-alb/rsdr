@@ -13,7 +13,7 @@ use windows::Win32::Foundation::{HGLOBAL, HWND, POINT, POINTL};
 use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::System::Com::{IDataObject, IStream, DVASPECT_CONTENT, FORMATETC, STGMEDIUM, STREAM_SEEK_SET, TYMED_HGLOBAL, TYMED_ISTREAM};
 use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
-use windows::Win32::System::Ole::{IDropTarget, IDropTarget_Impl, OleInitialize, RegisterDragDrop, ReleaseStgMedium, CF_HDROP, CF_UNICODETEXT, DROPEFFECT};
+use windows::Win32::System::Ole::{IDropTarget, IDropTarget_Impl, OleGetClipboard, OleInitialize, RegisterDragDrop, ReleaseStgMedium, CF_HDROP, CF_UNICODETEXT, DROPEFFECT};
 use windows::Win32::System::SystemServices::MODIFIERKEYS_FLAGS;
 use windows::Win32::UI::Shell::{DragQueryFileW, HDROP};
 use windows_core::{implement, Ref};
@@ -126,6 +126,12 @@ fn bytes(data: &IDataObject, id: u16, index: i32, most: usize) -> Option<Vec<u8>
             None
         }
     }
+}
+
+/// The files on the clipboard, as Explorer's `Copy` leaves them.
+pub fn clipboard_files() -> Vec<PathBuf> {
+    // SAFETY: the window's thread has OLE set up (`watch`); the object is released when dropped
+    unsafe { OleGetClipboard() }.map_or_else(|_| Vec::new(), |data| files(&data))
 }
 
 /// The paths of real files.
