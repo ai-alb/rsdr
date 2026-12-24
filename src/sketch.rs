@@ -21,7 +21,7 @@ const BIG: usize = 100_000;
 
 pub fn element(e: &Element) -> shapes::Element {
     if let Some(picture) = &e.picture {
-        return shapes::Element::framed(picture.clone(), e.rect(), e.turn(), e.mirror, e.style.opacity);
+        return shapes::Element::framed(picture.clone(), e.rect(), e.turn(), e.mirror, e.style.opacity, e.style.round);
     }
     let style = e.style;
     let amount = style.look.amount();

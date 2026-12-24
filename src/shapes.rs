@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use vello_common::kurbo::{Affine, BezPath, Point, Rect, Vec2};
+use vello_common::kurbo::{Affine, BezPath, Point, Rect, RoundedRect, Shape as _, Vec2};
 
 use crate::clip;
 use crate::picture::Picture;
@@ -39,6 +39,8 @@ pub struct Element {
     pub alpha: f32,
     /// A picture and where it goes: from the unit square to the coordinates of the items.
     pub picture: Option<(Arc<Picture>, Affine)>,
+    /// The outline a picture with round corners is cut to, in the coordinates of the items.
+    pub mask: Option<BezPath>,
 }
 
 impl Element {
@@ -47,11 +49,11 @@ impl Element {
         for item in &mut items {
             item.path.apply_affine(Affine::translate(-origin));
         }
-        Self { bounds, origin, items, big, alpha: 1.0, picture: None }
+        Self { bounds, origin, items, big, alpha: 1.0, picture: None, mask: None }
     }
 
-    /// A picture filling `rect`, then turned.
-    pub fn framed(picture: Arc<Picture>, rect: Rect, turn: Affine, mirror: [bool; 2], opacity: u8) -> Self {
+    /// A picture filling `rect`, then turned. `round`: its corners are cut, as a rectangle's are.
+    pub fn framed(picture: Arc<Picture>, rect: Rect, turn: Affine, mirror: [bool; 2], opacity: u8, round: bool) -> Self {
         let frame = turn * Affine::translate(rect.origin().to_vec2()) * Affine::scale_non_uniform(rect.width(), rect.height());
         // mirrored within the unit square the picture is drawn into
         let way = |m: bool| if m { -1.0 } else { 1.0 };
@@ -61,6 +63,12 @@ impl Element {
         let mut made = Self::new(bounds, Vec::new(), false);
         made.picture = Some((picture, Affine::translate(-made.origin) * frame));
         made.alpha = f32::from(opacity.min(100)) / 100.0;
+        made.mask = round.then(|| {
+            let radius = (rect.width().min(rect.height()) / 4.0).min(32.0);
+            let mut outline = RoundedRect::from_rect(rect, radius).to_path(0.001);
+            outline.apply_affine(Affine::translate(-made.origin) * turn);
+            outline
+        });
         made
     }
 

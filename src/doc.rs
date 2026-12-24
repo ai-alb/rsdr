@@ -119,7 +119,7 @@ pub struct Style {
     /// Outline width in drawing units.
     pub width: f64,
     pub look: Look,
-    /// Rounded corners; rectangles and diamonds.
+    /// Rounded corners; rectangles, diamonds and pictures.
     pub round: bool,
     pub dash: Dash,
     /// Percent.
@@ -164,7 +164,7 @@ impl Prop {
     pub fn applies(self, shape: Shape) -> bool {
         match self {
             // a picture has nothing but its opacity to set
-            _ if shape == Shape::Image => matches!(self, Prop::Opacity(_)),
+            _ if shape == Shape::Image => matches!(self, Prop::Opacity(_) | Prop::Round(_)),
             Prop::Background(_) | Prop::Fill(_) => shape.is_box(),
             // a freehand stroke is hand-drawn already
             Prop::Look(_) => shape != Shape::Pen && shape != Shape::Text,
