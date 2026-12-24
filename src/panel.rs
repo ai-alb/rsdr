@@ -196,7 +196,7 @@ impl App {
                 (style.tail, style.head) = (arrow.style.tail, arrow.style.head);
             }
             if let Some(note) = selected.iter().find(|e| e.note.is_some()) {
-                (style.date_face, style.date_size) = (note.style.date_face, note.style.date_size);
+                (style.date_face, style.date_size, style.date_form) = (note.style.date_face, note.style.date_size, note.style.date_form);
             }
             if let Some(typed) = selected.iter().find(|e| is_lettered(e)) {
                 (style.face, style.size) = (typed.style.face, typed.style.size);
@@ -377,6 +377,16 @@ impl App {
             size = (size + f64::from(turned)).clamp(least, most);
             if exact.changed() || turned != 0 {
                 self.set_prop(Prop::DateSize(size), Some(now));
+            }
+            // one button a form, each showing the date written that way: the selected note's
+            // day, else today
+            let day = self.selection.elements(&self.drawing).find_map(|e| e.note).map(|n| n.day).filter(|&d| d != 0).unwrap_or_else(crate::note::today);
+            heading(ui, "Date format");
+            for form in crate::note::DATE_FORMS {
+                let Some(text) = crate::note::label(day, crate::note::today() / 10_000, form) else { continue };
+                if widgets::chip(ui, &text, 12.0, egui::vec2(widgets::PANEL_WIDTH, BUTTON), style.date_form == form, true, "Write the date like this").clicked() {
+                    self.set_prop(Prop::DateForm(form), None);
+                }
             }
         }
         if fits(Prop::Line(LineShape::Straight)) {

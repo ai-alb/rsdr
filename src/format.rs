@@ -1,7 +1,7 @@
 //! The `.rsdraw` file (JSON) for import and export, and the names elements are stored under.
 //! No `egui` here, so it can be tested on its own.
 
-use crate::note::Note;
+use crate::note::{DateForm, Note};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -23,7 +23,7 @@ const APP: &str = "rsdraw";
 /// version 19 no sticky notes;
 /// version 20 no cropped pictures;
 /// version 21 no frames.
-const VERSION: u64 = 24;
+const VERSION: u64 = 25;
 /// The longest text of one element, in bytes.
 pub const MOST_TEXT: usize = 100_000;
 /// Coordinates further out than this are a damaged file.
@@ -183,6 +183,7 @@ pub fn write(elements: &[Arc<Element>]) -> String {
                 "size": e.style.size,
                 "dateFace": face_name(e.style.date_face),
                 "dateSize": e.style.date_size,
+                "dateForm": e.style.date_form.code(),
                 "picture": e.picture.as_ref().map(|p| p.id),
                 "flipX": e.mirror[0], "flipY": e.mirror[1],
                 "link": e.link,
@@ -286,6 +287,7 @@ fn element(v: &Value, pictures: &HashMap<u64, Arc<Picture>>) -> Option<Element> 
         size: v.get("size").map_or(Some(Style::default().size), Value::as_f64)?,
         date_face: v.get("dateFace").map_or(Some(Face::Sans), |f| f.as_str().and_then(face_named))?,
         date_size: v.get("dateSize").map_or(Some(crate::note::DATE), Value::as_f64)?,
+        date_form: v.get("dateForm").map_or(Some(DateForm::Short), |f| f.as_u64().and_then(DateForm::from_code))?,
     };
     let point = |p: &Value| match p.as_array()?.as_slice() {
         [x, y] => Some(Point::new(x.as_f64()?, y.as_f64()?)),
