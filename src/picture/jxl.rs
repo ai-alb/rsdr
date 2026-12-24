@@ -1,7 +1,7 @@
 //! JPEG XL pictures, read with `jxl-oxide`.
 
 use image::{DynamicImage, GrayAlphaImage, GrayImage, ImageBuffer, RgbImage, RgbaImage};
-use jxl_oxide::{AllocTracker, EnumColourEncoding, JxlImage, RenderingIntent};
+use jxl_oxide::{AllocTracker, EnumColourEncoding, InitializeResult, JxlImage, RenderingIntent};
 
 /// The most the decoder may hold: the largest picture that is taken in, with room to work.
 const MOST_MEMORY: usize = 6 * 1024 * 1024 * 1024;
@@ -11,9 +11,19 @@ pub fn is_jxl(start: &[u8]) -> bool {
     start.starts_with(&[0xFF, 0x0A]) || start.starts_with(&[0, 0, 0, 0x0C, b'J', b'X', b'L', b' ', 0x0D, 0x0A, 0x87, 0x0A])
 }
 
+/// The whole file is fed in. `JxlImage::builder().read` stops where the picture data ends, and
+/// the Exif and XMP boxes that a JPEG is rebuilt from can come after it.
 fn open(bytes: &[u8]) -> Result<JxlImage, String> {
+    let bad = |e: Box<dyn std::error::Error + Send + Sync>| format!("the JXL cannot be read: {e}");
     let builder = JxlImage::builder().alloc_tracker(AllocTracker::with_limit(MOST_MEMORY));
-    builder.read(bytes).map_err(|e| format!("the JXL cannot be read: {e}"))
+    let mut start = builder.build_uninit();
+    let used = start.feed_bytes(bytes).map_err(bad)?;
+    let InitializeResult::Initialized(mut image) = start.try_init().map_err(bad)? else {
+        return Err("the JXL is incomplete".into());
+    };
+    image.feed_bytes(&bytes[used..]).map_err(bad)?;
+    image.finalize().map_err(bad)?;
+    Ok(image)
 }
 
 /// Width and height as shown: the turn the file asks for is already made.

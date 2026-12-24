@@ -1,7 +1,7 @@
 //! The window that re-encodes the pictures already in a drawing, and shows what that saves
 //! before anything is changed.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::Arc;
@@ -43,6 +43,8 @@ impl Drop for Job {
 struct Outcome {
     /// The smaller pictures, by the id of the one each replaces.
     new: HashMap<u64, Arc<Picture>>,
+    /// How many pictures are kept as they are, by the reason.
+    kept: BTreeMap<&'static str, usize>,
     /// Bytes of all the pictures, and of them as they would be.
     before: usize,
     after: usize,
@@ -81,18 +83,21 @@ fn start(ctx: &egui::Context, mode: Jxl, pictures: Vec<Arc<Picture>>) -> Result<
     let total = pictures.len();
     let (count, stopped, ctx) = (done.clone(), stop.clone(), ctx.clone());
     let work = move || {
-        let mut outcome = Outcome { new: HashMap::new(), before: 0, after: 0 };
+        let mut outcome = Outcome { new: HashMap::new(), kept: BTreeMap::new(), before: 0, after: 0 };
         for old in pictures {
             if stopped.load(Ordering::Relaxed) {
                 return;
             }
             outcome.before += old.bytes.len();
             match encode::smaller(&old, mode) {
-                Some((new, saved)) => {
+                Ok((new, saved)) => {
                     outcome.after += old.bytes.len() - saved;
                     outcome.new.insert(old.id, Arc::new(new));
                 }
-                None => outcome.after += old.bytes.len(),
+                Err(why) => {
+                    outcome.after += old.bytes.len();
+                    *outcome.kept.entry(why).or_default() += 1;
+                }
             }
             count.fetch_add(1, Ordering::Relaxed);
             ctx.request_repaint();
@@ -158,7 +163,7 @@ impl App {
             match (&window.job, outcome) {
                 (None, _) => ui.label("Choose one to see what it saves. Nothing changes until you apply it."),
                 (Some(job), None) => ui.label(format!("Encoding {} of {}\u{2026}", (job.done.load(Ordering::Relaxed) + 1).min(job.total), job.total)),
-                (Some(_), Some(o)) if o.new.is_empty() => ui.label("None of the pictures gets smaller."),
+                (Some(_), Some(o)) if o.new.is_empty() => ui.label("No picture can be made smaller."),
                 (Some(job), Some(o)) => ui.label(format!(
                     "{} of {} smaller: {} \u{2192} {}",
                     o.new.len(),
@@ -167,6 +172,9 @@ impl App {
                     picture::size_text(o.after)
                 )),
             };
+            for (why, count) in outcome.iter().flat_map(|o| &o.kept) {
+                ui.label(format!("{count} kept: {why}"));
+            }
             ui.add_space(12.0);
             ui.add_enabled_ui(outcome.is_some_and(|o| !o.new.is_empty()), |ui| {
                 if sheet::big(ui, Glyph::Picture, "Apply to this drawing", true, "Replace the pictures here; Undo brings them back").clicked() {

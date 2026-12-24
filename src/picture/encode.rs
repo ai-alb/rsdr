@@ -46,28 +46,28 @@ const MOST_MEMORY: u64 = 8 * 1024 * 1024 * 1024;
 /// `picture` as JPEG XL if the mode asks for it and that is smaller, and the bytes saved.
 pub fn applied(picture: Picture, mode: Jxl) -> (Picture, usize) {
     match smaller(&picture, mode) {
-        Some(new) => new,
-        None => (picture, 0),
+        Ok(new) => new,
+        Err(_) => (picture, 0),
     }
 }
 
-/// The smaller JPEG XL picture and the bytes it saves, if there is one.
-pub fn smaller(picture: &Picture, mode: Jxl) -> Option<(Picture, usize)> {
+/// The smaller JPEG XL picture and the bytes it saves, or why the picture is kept as it is.
+pub fn smaller(picture: &Picture, mode: Jxl) -> Result<(Picture, usize), &'static str> {
     // the encoder is young: a panic in it leaves the picture as it was
-    let run = || {
-        let pool = pool()?;
+    let run = || -> Result<Vec<u8>, &'static str> {
+        let pool = pool().ok_or("the encoder could not start")?;
         pool.install(|| encoded(&picture.bytes, mode))
     };
-    let bytes = std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).ok()??;
-    let mut new = Picture::new(bytes).ok()?;
+    let bytes = std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).map_err(|_| "the encoder crashed")??;
+    let mut new = Picture::new(bytes).map_err(|_| "the result could not be shown")?;
     if (new.width, new.height) != (picture.width, picture.height) {
-        return None;
+        return Err("the result had another size");
     }
     let saved = picture.bytes.len() - new.bytes.len();
     if let Some(origin) = &picture.origin {
         new = new.from_file(origin.clone());
     }
-    Some((new, saved))
+    Ok((new, saved))
 }
 
 /// The encoder's threads, named like a picture thread so a caught panic stays silent.
@@ -78,37 +78,60 @@ fn pool() -> Option<&'static rayon::ThreadPool> {
 
 /// The JPEG XL bytes, only if they are good and smaller. SVG, GIF, AVIF, JXL and animations
 /// are never touched.
-fn encoded(bytes: &[u8], mode: Jxl) -> Option<Vec<u8>> {
+fn encoded(bytes: &[u8], mode: Jxl) -> Result<Vec<u8>, &'static str> {
+    const MOVES: &str = "animation, only one frame would be left";
     if mode == Jxl::Original {
-        return None;
+        return Err("originals are kept");
     }
-    let out = match image::guess_format(bytes).ok()? {
-        ImageFormat::Jpeg => repacked(bytes),
-        ImageFormat::Png if !animated_png(bytes) => from_pixels(bytes, mode),
-        ImageFormat::WebP if !animated_webp(bytes) => from_pixels(bytes, mode),
-        _ => None,
-    }?;
-    (out.len() < bytes.len()).then_some(out)
+    if super::svg::is_svg(bytes) {
+        return Err("SVG, it would stop being vectors");
+    }
+    if super::avif::is_avif(bytes) {
+        return Err("AVIF, already compact");
+    }
+    if super::jxl::is_jxl(bytes) {
+        return Err("already JXL");
+    }
+    match image::guess_format(bytes) {
+        Ok(ImageFormat::Jpeg) => repacked(bytes),
+        Ok(ImageFormat::Png) if animated_png(bytes) => Err(MOVES),
+        Ok(ImageFormat::WebP) if animated_webp(bytes) => Err(MOVES),
+        Ok(ImageFormat::Png | ImageFormat::WebP) => from_pixels(bytes, mode),
+        Ok(ImageFormat::Gif) => Err("GIF, not worth converting"),
+        _ => Err("this kind is not converted"),
+    }
 }
+
+const NOT_SMALLER: &str = "JXL would not be smaller";
 
 /// A JPEG packed smaller, from which the same file can be rebuilt. Its turn and colour
 /// profile are written into the JXL too.
-fn repacked(bytes: &[u8]) -> Option<Vec<u8>> {
-    let jpeg = jxl_encoder::jpeg::read_jpeg(bytes, None, None).ok()?;
-    let out = jxl_encoder::jpeg::encode_jpeg_to_jxl_container(&jpeg).ok()?;
-    (jxl::rebuilt_jpeg(&out)? == bytes && jxl::decode(&out).is_ok()).then_some(out)
+fn repacked(bytes: &[u8]) -> Result<Vec<u8>, &'static str> {
+    let jpeg = jxl_encoder::jpeg::read_jpeg(bytes, None, None).map_err(|_| "the encoder cannot read this JPEG")?;
+    let out = jxl_encoder::jpeg::encode_jpeg_to_jxl_container(&jpeg).map_err(|_| "the encoder failed on this JPEG")?;
+    if out.len() >= bytes.len() {
+        return Err(NOT_SMALLER);
+    }
+    if jxl::rebuilt_jpeg(&out).as_deref() != Some(bytes) {
+        return Err("the same JPEG could not be rebuilt from the JXL");
+    }
+    jxl::decode(&out).map_err(|_| "the JXL could not be shown")?;
+    Ok(out)
 }
 
-fn from_pixels(bytes: &[u8], mode: Jxl) -> Option<Vec<u8>> {
-    let (mut decoder, turn) = super::decoder(bytes).ok()?;
-    let profile = decoder.icc_profile().ok()?;
-    let mut image = DynamicImage::from_decoder(decoder).ok()?;
+fn from_pixels(bytes: &[u8], mode: Jxl) -> Result<Vec<u8>, &'static str> {
+    const UNREADABLE: &str = "the picture could not be read";
+    const FAILED: &str = "the encoder failed on it";
+    const CHANGED: &str = "the JXL did not read back the same";
+    let (mut decoder, turn) = super::decoder(bytes).map_err(|_| UNREADABLE)?;
+    let profile = decoder.icc_profile().map_err(|_| UNREADABLE)?;
+    let mut image = DynamicImage::from_decoder(decoder).map_err(|_| UNREADABLE)?;
     image.apply_orientation(turn);
     // the lossy encoder takes its input to be sRGB, so those colours are converted first;
     // the lossless one keeps the samples and the profile as they are
     let keep = match profile {
         Some(icc) if mode == Jxl::Lossy => {
-            image = to_srgb(&image, &icc)?;
+            image = to_srgb(&image, &icc).ok_or("its colour profile could not be converted")?;
             None
         }
         other => other,
@@ -122,7 +145,7 @@ fn from_pixels(bytes: &[u8], mode: Jxl) -> Option<Vec<u8>> {
         DynamicImage::ImageLumaA16(_) => (PixelLayout::GrayAlpha16, true),
         DynamicImage::ImageRgb16(_) => (PixelLayout::Rgb16, true),
         DynamicImage::ImageRgba16(_) => (PixelLayout::Rgba16, true),
-        _ => return None,
+        _ => return Err("this pixel format is not supported"),
     };
     let (width, height) = (image.width(), image.height());
     let mut meta = ImageMetadata::new();
@@ -131,23 +154,23 @@ fn from_pixels(bytes: &[u8], mode: Jxl) -> Option<Vec<u8>> {
     }
     let limits = Limits::new().with_max_memory_bytes(MOST_MEMORY);
     let out = if mode == Jxl::Lossless {
-        LosslessConfig::new().encode_request(width, height, layout).with_metadata(&meta).with_limits(&limits).encode(image.as_bytes()).ok()?
+        LosslessConfig::new().encode_request(width, height, layout).with_metadata(&meta).with_limits(&limits).encode(image.as_bytes()).map_err(|_| FAILED)?
     } else {
-        LossyConfig::new(DISTANCE).encode_request(width, height, layout).with_limits(&limits).encode(image.as_bytes()).ok()?
+        LossyConfig::new(DISTANCE).encode_request(width, height, layout).with_limits(&limits).encode(image.as_bytes()).map_err(|_| FAILED)?
     };
     if out.len() >= bytes.len() {
-        return None;
+        return Err(NOT_SMALLER);
     }
     if mode == Jxl::Lossless {
         let same = if deep {
-            jxl::stored_deep(&out).ok()?.into_rgba16() == image.into_rgba16()
+            jxl::stored_deep(&out).map_err(|_| CHANGED)?.into_rgba16() == image.into_rgba16()
         } else {
-            jxl::stored(&out).ok()?.into_rgba8() == image.into_rgba8()
+            jxl::stored(&out).map_err(|_| CHANGED)?.into_rgba8() == image.into_rgba8()
         };
         // a profile the screen conversion cannot use would leave a picture that cannot be shown
-        (same && (keep.is_none() || jxl::decode(&out).is_ok())).then_some(out)
+        (same && (keep.is_none() || jxl::decode(&out).is_ok())).then_some(out).ok_or(CHANGED)
     } else {
-        jxl::decode(&out).is_ok_and(|back| (back.width(), back.height()) == (width, height)).then_some(out)
+        jxl::decode(&out).is_ok_and(|back| (back.width(), back.height()) == (width, height)).then_some(out).ok_or(CHANGED)
     }
 }
 
