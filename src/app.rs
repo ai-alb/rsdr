@@ -47,6 +47,7 @@ pub struct App {
     pub(crate) files: Files,
     /// What is dropped on the window arrives here; `None` if dropping could not be set up.
     pub(crate) drops: Option<Receiver<Landed>>,
+    pub(crate) copied: crate::copy::Copied,
     /// All drawings. The shown one is worked on in `drawing` and `view`; its entry here lags.
     pub(crate) book: Book,
     pub(crate) tabs: Tabs,
@@ -91,6 +92,7 @@ impl App {
             chrome: Chrome::default(),
             files: Files::default(),
             drops: None,
+            copied: Default::default(),
             book: Book::default(),
             tabs: Tabs::default(),
             drawing: Document::default(),

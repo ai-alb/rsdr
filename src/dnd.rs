@@ -5,6 +5,7 @@ use std::cell::Cell;
 use std::ffi::OsString;
 use std::os::windows::ffi::OsStringExt as _;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 
 use eframe::wgpu::rwh::{HasWindowHandle, RawWindowHandle};
@@ -20,8 +21,19 @@ use windows_core::{implement, Ref};
 use crate::picture;
 
 mod data;
+pub mod out;
 
 pub use data::Dropped;
+
+/// The app's window, once `watch` has it.
+static WINDOW: AtomicIsize = AtomicIsize::new(0);
+/// Our own pictures are being dragged out: they are not taken back in as new ones.
+static OUT: AtomicBool = AtomicBool::new(false);
+
+fn window() -> Option<HWND> {
+    let handle = WINDOW.load(Ordering::Relaxed);
+    (handle != 0).then(|| HWND(handle as *mut std::ffi::c_void))
+}
 
 /// Something that was dropped, and where: pixels from the window's top left.
 pub struct Landed {
@@ -203,7 +215,7 @@ impl Target {
 #[allow(non_snake_case)]
 impl IDropTarget_Impl for Target_Impl {
     fn DragEnter(&self, data: Ref<IDataObject>, _: MODIFIERKEYS_FLAGS, _: &POINTL, effect: *mut DROPEFFECT) -> windows_core::Result<()> {
-        self.wanted.set(data.as_ref().is_some_and(|data| offers(data, self.formats)));
+        self.wanted.set(!OUT.load(Ordering::Relaxed) && data.as_ref().is_some_and(|data| offers(data, self.formats)));
         // SAFETY: given by OLE
         unsafe { self.answer(effect) };
         Ok(())
@@ -245,6 +257,7 @@ pub fn watch(window: &impl HasWindowHandle, wake: impl Fn() + 'static) -> Result
     let handle = window.window_handle().map_err(|e| e.to_string())?;
     let RawWindowHandle::Win32(handle) = handle.as_raw() else { return Err("not a Windows window".into()) };
     let window = HWND(handle.hwnd.get() as *mut std::ffi::c_void);
+    WINDOW.store(handle.hwnd.get(), Ordering::Relaxed);
     let formats = Formats {
         list: named("FileGroupDescriptorW"),
         contents: named("FileContents"),

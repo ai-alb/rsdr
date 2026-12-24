@@ -8,6 +8,11 @@ use crate::doc::{Document, Element, LineShape, Shape};
 use crate::tools;
 
 impl Selection {
+    /// The selected shapes are being dragged along.
+    pub fn moving(&self) -> bool {
+        self.gesture.as_ref().is_some_and(|g| g.moved && matches!(g.action, super::Action::Move { .. }))
+    }
+
     /// Remove the point under `at` from the single selected line. Returns whether one went.
     pub fn remove_node(&self, drawing: &mut Document, at: Point, zoom: f64) -> bool {
         let Some(Handle::Node(node)) = self.handle_at(drawing, at, zoom) else { return false };

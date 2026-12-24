@@ -1,0 +1,109 @@
+//! Pictures going out, as files holding the very bytes that came in: dragged past the window
+//! edge, or put on the clipboard. Nothing is encoded again.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
+use std::sync::Arc;
+use std::time::Duration;
+
+use clipboard_win::{options, raw, Clipboard};
+use windows::Win32::Foundation::{LPARAM, POINT, RECT, WPARAM};
+use windows::Win32::System::Com::{CoTaskMemFree, IBindCtx, IDataObject};
+use windows::Win32::System::Ole::{IDropSource, DROPEFFECT};
+use windows::Win32::UI::Shell::Common::ITEMIDLIST;
+use windows::Win32::UI::Shell::{BHID_DataObject, SHCreateShellItemArrayFromIDLists, SHDoDragDrop, SHParseDisplayName};
+use windows::Win32::UI::WindowsAndMessaging::{GetCursorPos, GetWindowRect, PostMessageW, WM_LBUTTONUP};
+use windows_core::PCWSTR;
+
+use crate::picture::Picture;
+
+/// Exported files older than this are removed; a newer one may still be waiting to be pasted.
+const KEEP: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+
+/// Write each picture to a temporary file of its own kind.
+fn files(pictures: &[Arc<Picture>]) -> Result<Vec<PathBuf>, String> {
+    let folder = std::env::temp_dir().join("rsdraw-pictures");
+    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    for old in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
+        let stale = old.metadata().and_then(|m| m.modified()).is_ok_and(|at| at.elapsed().is_ok_and(|age| age > KEEP));
+        if stale {
+            // one that is in use stays until next time
+            let _ = std::fs::remove_file(old.path());
+        }
+    }
+    pictures
+        .iter()
+        .map(|p| {
+            let path = folder.join(format!("rsdraw-{:x}.{}", p.id, p.kind().to_ascii_lowercase()));
+            // written every time: that also keeps it from being cleared as old
+            std::fs::write(&path, &p.bytes).map_err(|e| e.to_string())?;
+            Ok(path)
+        })
+        .collect()
+}
+
+/// Put the pictures on the clipboard as copied files; with none, the clipboard is emptied.
+/// Returns the clipboard's number afterwards, which tells whether it is still ours.
+pub fn copy(pictures: &[Arc<Picture>]) -> Result<u32, String> {
+    let paths: Vec<String> = files(pictures)?.iter().map(|p| p.to_string_lossy().into_owned()).collect();
+    {
+        let owner = super::window().map_or(std::ptr::null_mut(), |w| w.0);
+        let _open = Clipboard::new_attempts_for(owner.cast(), 10).map_err(|e| e.to_string())?;
+        if paths.is_empty() {
+            raw::empty().map_err(|e| e.to_string())?;
+        } else {
+            raw::set_file_list_with(&paths, options::DoClear).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(number())
+}
+
+/// Changes each time anything is put on the clipboard.
+pub fn number() -> u32 {
+    raw::seq_num().map_or(0, std::num::NonZeroU32::get)
+}
+
+/// Whether the mouse is outside the window, frame included.
+pub fn outside() -> bool {
+    let Some(window) = super::window() else { return false };
+    let (mut at, mut frame) = (POINT::default(), RECT::default());
+    // SAFETY: both are given room for their answer
+    let known = unsafe { GetCursorPos(&mut at).is_ok() && GetWindowRect(window, &mut frame).is_ok() };
+    known && (at.x < frame.left || at.x >= frame.right || at.y < frame.top || at.y >= frame.bottom)
+}
+
+/// The shell's own data object for these files, the same as Explorer drags.
+fn object(paths: &[PathBuf]) -> Result<IDataObject, String> {
+    let mut held: Vec<*const ITEMIDLIST> = Vec::new();
+    let made: windows_core::Result<IDataObject> = paths.iter().try_for_each(|path| parse(path).map(|item| held.push(item))).and_then(|()| {
+        // SAFETY: every entry came from `SHParseDisplayName` and is still alive
+        unsafe { SHCreateShellItemArrayFromIDLists(&held).and_then(|all| all.BindToHandler(None::<&IBindCtx>, &BHID_DataObject)) }
+    });
+    for item in held {
+        // SAFETY: allocated by the shell, freed once
+        unsafe { CoTaskMemFree(Some(item.cast())) };
+    }
+    made.map_err(|e| e.message())
+}
+
+fn parse(path: &Path) -> windows_core::Result<*const ITEMIDLIST> {
+    let name: Vec<u16> = path.as_os_str().to_string_lossy().encode_utf16().chain(Some(0)).collect();
+    let mut item = std::ptr::null_mut();
+    // SAFETY: `name` ends in zero and outlives the call
+    unsafe { SHParseDisplayName(PCWSTR(name.as_ptr()), None::<&IBindCtx>, &mut item, 0, None)? };
+    Ok(item.cast_const())
+}
+
+/// Drag the pictures out as files, with the left button held. Returns when it is let go.
+pub fn drag(pictures: &[Arc<Picture>]) -> Result<(), String> {
+    let window = super::window().ok_or("dragging out could not be set up")?;
+    let data = object(&files(pictures)?)?;
+    super::OUT.store(true, Ordering::Relaxed);
+    // SAFETY: called on the window's thread, where OLE was started; copy is the only effect
+    let done = unsafe { SHDoDragDrop(Some(window), &data, None::<&IDropSource>, DROPEFFECT(1)) };
+    super::OUT.store(false, Ordering::Relaxed);
+    // the drag took the button's release: the window is told of it, or it stays "held"
+    // SAFETY: a plain message to our own window
+    let _ = unsafe { PostMessageW(Some(window), WM_LBUTTONUP, WPARAM(0), LPARAM(0)) };
+    done.map(|_| ()).map_err(|e| e.message())
+}

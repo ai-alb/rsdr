@@ -5,6 +5,7 @@ mod arrange;
 mod book;
 mod canvas;
 mod clip;
+mod copy;
 mod dnd;
 mod doc;
 mod editor;
