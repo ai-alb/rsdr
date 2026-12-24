@@ -22,6 +22,8 @@ pub enum Shape {
     Text,
     /// A picture filling the box from `from` to `to`.
     Image,
+    /// A named area; moving it moves what lies wholly inside. `text` is its name.
+    Frame,
 }
 
 impl Shape {
@@ -32,7 +34,7 @@ impl Shape {
 
     /// Shapes with an inside that can be filled.
     pub fn is_box(self) -> bool {
-        matches!(self, Shape::Rectangle | Shape::Diamond | Shape::Ellipse)
+        matches!(self, Shape::Rectangle | Shape::Diamond | Shape::Ellipse | Shape::Frame)
     }
 }
 

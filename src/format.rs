@@ -21,8 +21,9 @@ const APP: &str = "rsdraw";
 /// version 15 no locked shapes;
 /// version 16 no text alignment; version 18 no label colour of its own;
 /// version 19 no sticky notes;
-/// version 20 no cropped pictures.
-const VERSION: u64 = 21;
+/// version 20 no cropped pictures;
+/// version 21 no frames.
+const VERSION: u64 = 22;
 /// The longest text of one element, in bytes.
 pub const MOST_TEXT: usize = 100_000;
 /// Coordinates further out than this are a damaged file.
@@ -31,8 +32,8 @@ const WIDEST: f64 = 1000.0;
 /// Ids and seeds count up from the largest one read, so none may be near the end of the range.
 const MOST: u64 = 1 << 53;
 
-const SHAPES: [(Shape, &str); 8] =
-    [(Shape::Rectangle, "rectangle"), (Shape::Diamond, "diamond"), (Shape::Ellipse, "ellipse"), (Shape::Line, "line"), (Shape::Arrow, "arrow"), (Shape::Pen, "pen"), (Shape::Text, "text"), (Shape::Image, "image")];
+const SHAPES: [(Shape, &str); 9] =
+    [(Shape::Rectangle, "rectangle"), (Shape::Diamond, "diamond"), (Shape::Ellipse, "ellipse"), (Shape::Line, "line"), (Shape::Arrow, "arrow"), (Shape::Pen, "pen"), (Shape::Text, "text"), (Shape::Image, "image"), (Shape::Frame, "frame")];
 const ALIGNS: [(TextAlign, &str); 4] = [(TextAlign::Auto, "auto"), (TextAlign::Left, "left"), (TextAlign::Centre, "center"), (TextAlign::Right, "right")];
 const VALIGNS: [(VAlign, &str); 3] = [(VAlign::Top, "top"), (VAlign::Middle, "middle"), (VAlign::Bottom, "bottom")];
 const FACES: [(Face, &str); 4] = [(Face::Hand, "hand"), (Face::Sans, "normal"), (Face::Serif, "serif"), (Face::Code, "code")];

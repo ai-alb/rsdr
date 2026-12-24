@@ -108,7 +108,7 @@ impl App {
             }
             Some(e) if e.shape.is_box() || e.shape.is_line() => Some(e.id),
             Some(_) => return false,
-            None => self.drawing.elements.iter().rev().find(|e| !e.locked && links::inside(e, at)).map(|e| e.id),
+            None => self.drawing.elements.iter().rev().find(|e| !e.locked && e.shape != Shape::Frame && links::inside(e, at)).map(|e| e.id),
         };
         match boxed {
             Some(id) => self.start_typing(id, before),

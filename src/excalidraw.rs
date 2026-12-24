@@ -251,6 +251,11 @@ impl<'a> Reading<'a> {
                 }
                 e
             }
+            "frame" => {
+                let mut e = blank(Shape::Frame, origin, origin + size.to_vec2(), crate::tools::frame_style(style));
+                e.text = string(v, "name").to_string();
+                e
+            }
             "line" | "arrow" => {
                 let mut all = points(v, origin)?;
                 if all.len() < 2 {

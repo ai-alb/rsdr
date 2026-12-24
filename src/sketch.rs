@@ -129,6 +129,11 @@ fn build(e: &Element, letters: bool) -> shapes::Element {
         outline = dashed(outline, style.dash, style.width);
     }
     items.push(Item { path: outline, paint: Paint::Stroke(style.width), color: style.stroke });
+    if e.shape == Shape::Frame && e.text.is_empty() {
+        // a frame without a name of its own still says what it is
+        let at = e.rect().origin() - Vec2::new(0.0, style.size * 1.25 + 4.0);
+        items.push(Item { path: crate::text::outline("Frame", style.face, style.size, at, 0.0), paint: Paint::Solid, color: style.stroke });
+    }
     if let Some(path) = crate::note::date_path(e) {
         items.push(Item { path, paint: Paint::Solid, color: e.ink() });
     }
@@ -235,7 +240,7 @@ fn dashed(path: BezPath, dash: Dash, width: f64) -> BezPath {
 fn polygon(shape: Shape, r: Rect) -> Option<[Point; 4]> {
     let c = r.center();
     match shape {
-        Shape::Rectangle => Some([Point::new(r.x0, r.y0), Point::new(r.x1, r.y0), Point::new(r.x1, r.y1), Point::new(r.x0, r.y1)]),
+        Shape::Rectangle | Shape::Frame => Some([Point::new(r.x0, r.y0), Point::new(r.x1, r.y0), Point::new(r.x1, r.y1), Point::new(r.x0, r.y1)]),
         Shape::Diamond => Some([Point::new(c.x, r.y0), Point::new(r.x1, c.y), Point::new(c.x, r.y1), Point::new(r.x0, c.y)]),
         _ => None,
     }

@@ -3,7 +3,7 @@
 
 use vello_common::kurbo::{Point, Vec2};
 
-use crate::doc::{Element, LineShape, Shape, Style, MOST_BENDS};
+use crate::doc::{Dash, Element, Face, Fill, LineShape, Look, Shape, Style, TextAlign, MOST_BENDS};
 use crate::snap::{Guide, Targets};
 
 /// Drags that end closer to their start than this many screen points are thrown away.
@@ -37,6 +37,11 @@ pub enum Tool {
     Draw(Shape),
 }
 
+/// A frame looks the same whatever the style card says: a thin grey outline and a small name.
+pub fn frame_style(style: Style) -> Style {
+    Style { stroke: [160, 160, 160], ink: None, fill: Fill::None, width: 1.0, look: Look::Clean, round: true, dash: Dash::Solid, opacity: 100, face: Face::Sans, size: 14.0, align: TextAlign::Left, ..style }
+}
+
 /// A shape between the press and the release of the mouse button.
 pub struct Draft {
     element: Element,
@@ -52,6 +57,7 @@ pub struct Draft {
 impl Draft {
     /// `number` is new for every shape: it is its id and fixes its wobble.
     pub fn new(shape: Shape, style: Style, number: u64, at: Point) -> Self {
+        let style = if shape == Shape::Frame { frame_style(style) } else { style };
         Self { element: Element { id: number, shape, from: at, to: at, mid: Vec::new(), angle: 0.0, style, seed: number, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None, crop: None }, targets: None, snapping: false, guides: Vec::new(), clicking: false }
     }
 

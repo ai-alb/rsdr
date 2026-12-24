@@ -22,6 +22,7 @@ acts! {
     Rectangle, "rectangle", "Rectangle", "R 2";
     Diamond, "diamond", "Diamond", "D 3";
     Ellipse, "ellipse", "Ellipse", "O 4";
+    Frame, "frame", "Frame", "F";
     Arrow, "arrow", "Arrow (again: next type)", "A 5";
     Line, "line", "Line", "L 6";
     Pen, "pen", "Pen", "P 7";

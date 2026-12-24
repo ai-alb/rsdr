@@ -276,7 +276,14 @@ impl Selection {
     }
 
     fn begin(&mut self, drawing: &Document, action: Action, at: Point) {
-        let original = self.elements(drawing).cloned().collect();
+        let mut original: Vec<Arc<Element>> = self.elements(drawing).cloned().collect();
+        // a frame carries what lies wholly inside it
+        if matches!(action, Action::Move { .. }) {
+            let frames: Vec<Rect> = original.iter().filter(|e| e.shape == Shape::Frame).map(|e| e.extent()).collect();
+            let within = |r: Rect| frames.iter().any(|f| r.x0 >= f.x0 && r.y0 >= f.y0 && r.x1 <= f.x1 && r.y1 <= f.y1);
+            let carried: Vec<_> = drawing.elements.iter().filter(|e| !e.locked && !self.ids.contains(&e.id) && within(e.extent())).cloned().collect();
+            original.extend(carried);
+        }
         self.gesture = Some(Gesture { action, start: at, at, moved: false, original, before: drawing.elements.clone(), targets: None });
     }
 

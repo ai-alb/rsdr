@@ -5,7 +5,7 @@ use std::sync::Arc;
 use vello_common::kurbo::{Point, Rect, Vec2};
 
 use crate::app::App;
-use crate::doc::{Element, Fill, Look, Style};
+use crate::doc::{Element, Fill, Look, Shape, Style};
 use crate::links;
 use crate::note;
 use crate::tools::{Draft, Tool};
@@ -55,7 +55,7 @@ impl App {
         if self.busy() {
             return;
         }
-        let under = self.drawing.elements.iter().rposition(|e| !e.locked && e.shape.is_box() && links::inside(e, at));
+        let under = self.drawing.elements.iter().rposition(|e| !e.locked && e.shape.is_box() && e.shape != Shape::Frame && links::inside(e, at));
         let Some(i) = under else {
             self.files.note = "Bucket fill: click inside a shape".into();
             return;

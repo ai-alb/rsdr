@@ -111,6 +111,7 @@ impl App {
             Act::Ellipse => self.choose_tool(Tool::Draw(Shape::Ellipse)),
             Act::Arrow => self.choose_tool(Tool::Draw(Shape::Arrow)),
             Act::Line => self.choose_tool(Tool::Draw(Shape::Line)),
+            Act::Frame => self.choose_tool(Tool::Draw(Shape::Frame)),
             Act::Pen => self.choose_tool(Tool::Draw(Shape::Pen)),
             Act::Text => self.choose_tool(Tool::Text),
             Act::Eraser => self.choose_tool(Tool::Erase),

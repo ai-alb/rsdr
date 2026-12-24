@@ -27,6 +27,9 @@ pub fn room(e: &Element) -> f64 {
     if e.note.is_some() {
         return (width - 2.0 * crate::note::PAD).max(16.0);
     }
+    if e.shape == Shape::Frame {
+        return width.max(200.0);
+    }
     let room = match e.shape {
         Shape::Ellipse => width * 0.75,
         Shape::Diamond => width * 0.55,
@@ -55,6 +58,10 @@ pub fn corner(e: &Element, height: f64) -> Point {
             VAlign::Bottom => last,
         };
         return Point::new(rect.center().x - room(e) / 2.0, top);
+    }
+    // a frame's name stands above its top left corner
+    if e.shape == Shape::Frame {
+        return Point::new(rect.x0, rect.y0 - height - 4.0);
     }
     // the outline of an ellipse or diamond is further in at the top and bottom
     let inset = match e.shape {
