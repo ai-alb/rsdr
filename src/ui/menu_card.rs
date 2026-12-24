@@ -28,10 +28,11 @@ impl App {
             (Some(Ask::Import), Glyph::Open, "Open / import\u{2026}", Some(Act::Open), "Add the shapes of a .rsdraw file"),
             (Some(Ask::Export), Glyph::Save, "Save a copy\u{2026}", Some(Act::Save), "Save the drawing as a .rsdraw file"),
             (None, Glyph::Export, "Export image\u{2026}", Some(Act::Export), "Save a PNG or SVG picture"),
+            (None, Glyph::Library, "Library\u{2026}", Some(Act::Library), "Shapes kept to use again"),
             (Some(Ask::Folder), Glyph::Folder, "Drawings folder\u{2026}", None, "Choose where the drawings are kept"),
         ] {
             // these two add to the drawing
-            if self.mode == Mode::View && matches!(ask, Some(Ask::Picture | Ask::Import)) {
+            if self.mode == Mode::View && (matches!(ask, Some(Ask::Picture | Ask::Import)) || act == Some(Act::Library)) {
                 continue;
             }
             let keys = act.map_or_else(String::new, |a| self.keymap.label(a));
@@ -40,6 +41,7 @@ impl App {
                 self.chrome.menu = false;
                 match ask {
                     Some(ask) => self.files.ask = Some(ask),
+                    None if act == Some(Act::Library) => self.open_library(),
                     None => self.open_export(),
                 }
             }

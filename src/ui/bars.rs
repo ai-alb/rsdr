@@ -62,6 +62,8 @@ pub(crate) struct Chrome {
     pub keys: super::help::KeysWindow,
     /// The window with every font, while it is open.
     pub fonts: Option<FontList>,
+    /// The library window, while it is open.
+    pub library: Option<super::library::LibraryWindow>,
     /// The window that re-encodes pictures, while it is open.
     pub reencode: Option<Reencode>,
     /// The export window, while it is open.
@@ -76,7 +78,7 @@ pub(crate) struct Chrome {
 impl Chrome {
     /// A window lies over the drawing: keys and clicks are its own.
     pub(crate) fn covered(&self) -> bool {
-        self.export.is_some() || self.help || self.palette.is_some() || self.fonts.is_some() || self.reencode.is_some()
+        self.export.is_some() || self.help || self.palette.is_some() || self.fonts.is_some() || self.reencode.is_some() || self.library.is_some()
     }
 }
 

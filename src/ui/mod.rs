@@ -3,6 +3,7 @@
 pub(crate) mod bars;
 mod export;
 mod font_list;
+pub(crate) mod library;
 mod reencode;
 mod glyphs;
 pub(crate) mod help;

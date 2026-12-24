@@ -269,6 +269,7 @@ impl eframe::App for App {
         self.search_box(ui.ctx());
         self.take_copied_picture(ui.ctx());
         self.palette_window(ui.ctx());
+        self.library_window(ui.ctx());
         self.export_window(ui.ctx());
         self.help_window(ui.ctx());
         self.font_window(ui.ctx());
