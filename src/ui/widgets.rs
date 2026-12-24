@@ -197,15 +197,20 @@ pub fn choices<T: PartialEq + Copy>(ui: &mut egui::Ui, title: &str, now: T, list
 /// A setting with two answers: its name, then both words in one outline, the chosen one filled.
 /// `now` is true when the first word holds. Returns the answer clicked.
 pub fn pair(ui: &mut egui::Ui, title: &str, now: bool, names: [&str; 2], tips: [&str; 2]) -> Option<bool> {
+    choice(ui, title, usize::from(!now), names, tips).map(|i| i == 0)
+}
+
+/// The same with any number of answers: `chosen` is filled, and the one clicked is returned.
+pub fn choice<const N: usize>(ui: &mut egui::Ui, title: &str, chosen: usize, names: [&str; N], tips: [&str; N]) -> Option<usize> {
     let p = paint_of(ui);
     let width = ui.available_width();
     let (row, _) = ui.allocate_exact_size(vec2(width, BUTTON), Sense::hover());
     let painter = ui.painter().clone();
     painter.text(row.left_center() + vec2(8.0, 0.0), Align2::LEFT_CENTER, title, FontId::proportional(13.0), p.text);
     let galleys = names.map(|n| painter.layout_no_wrap(n.to_owned(), FontId::proportional(12.0), Color32::PLACEHOLDER));
-    let widths = [0, 1].map(|i| (galleys[i].size().x + 18.0).max(32.0));
+    let widths: [f32; N] = std::array::from_fn(|i| (galleys[i].size().x + 18.0).max(32.0));
     let right = row.right() - 8.0;
-    let outline = Rect::from_min_max(pos2(right - widths[0] - widths[1] - 4.0, row.center().y - 14.0), pos2(right, row.center().y + 14.0));
+    let outline = Rect::from_min_max(pos2(right - widths.iter().sum::<f32>() - 4.0, row.center().y - 14.0), pos2(right, row.center().y + 14.0));
     painter.rect_stroke(outline, 8.0, Stroke::new(1.0, p.line), StrokeKind::Inside);
     let mut left = outline.left() + 2.0;
     let mut picked = None;
@@ -213,7 +218,7 @@ pub fn pair(ui: &mut egui::Ui, title: &str, now: bool, names: [&str; 2], tips: [
         let part = Rect::from_min_size(pos2(left, outline.top() + 2.0), vec2(widths[i], 24.0));
         left += widths[i];
         let resp = ui.interact(part, ui.scope_id().with((title, i)), Sense::click());
-        let chosen = now == (i == 0);
+        let chosen = chosen == i;
         if chosen {
             painter.rect_filled(part, 6.0, p.accent);
         } else if resp.hovered() {
@@ -223,7 +228,7 @@ pub fn pair(ui: &mut egui::Ui, title: &str, now: bool, names: [&str; 2], tips: [
         painter.galley(part.center() - galley.size() / 2.0, galley, ink);
         resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, chosen, names[i]));
         if resp.on_hover_text(tips[i]).clicked() {
-            picked = Some(i == 0);
+            picked = Some(i);
         }
     }
     picked

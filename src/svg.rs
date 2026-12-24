@@ -17,13 +17,16 @@ use crate::text;
 /// White space around the drawing, in drawing units.
 pub(crate) const MARGIN: f64 = 16.0;
 
-/// `word`: text stays text.
-pub fn write(elements: &[std::sync::Arc<Element>], word: bool) -> Result<String, String> {
+/// `word`: text stays text. `clear`: no white behind the drawing.
+pub fn write(elements: &[std::sync::Arc<Element>], word: bool, clear: bool) -> Result<String, String> {
     let made: Vec<_> = elements.iter().map(|e| sketch::element(e)).collect();
     let around = made.iter().map(|e| e.bounds()).reduce(|a, b| a.union(b));
     let around = around.ok_or("there is nothing to export")?.inflate(MARGIN, MARGIN);
     let (w, h) = (number(around.width()), number(around.height()));
-    let mut out = format!("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\">\n<rect width=\"{w}\" height=\"{h}\" fill=\"#ffffff\"/>\n");
+    let mut out = format!("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\">\n");
+    if !clear {
+        let _ = writeln!(out, "<rect width=\"{w}\" height=\"{h}\" fill=\"#ffffff\"/>");
+    }
     for (number_of, (source, element)) in elements.iter().zip(&made).enumerate() {
         // from the paths' own coordinates to the page, whose corner is that of `around`
         let place = element.transform(Affine::translate(-around.origin().to_vec2()));

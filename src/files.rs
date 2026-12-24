@@ -1,5 +1,6 @@
 //! The drawing on disk as the app sees it: opening, autosave, folder choice, import, export.
 
+use std::sync::Arc;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver};
 
@@ -30,8 +31,26 @@ pub(crate) enum Ask {
     Picture,
 }
 
+/// What an SVG or PNG export takes in and how, as picked in the menu. Kept until the app closes.
+#[derive(Clone, Copy)]
+pub(crate) struct Choice {
+    /// Only the selected shapes.
+    pub selected: bool,
+    /// No white behind the drawing.
+    pub clear: bool,
+    /// PNG pixels for each drawing unit: 1, 2 or 3.
+    pub scale: u8,
+}
+
+impl Default for Choice {
+    fn default() -> Self {
+        Self { selected: false, clear: false, scale: 2 }
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Files {
+    pub choice: Choice,
     pub ask: Option<Ask>,
     /// `None`: nothing is being saved, and `problem` says why.
     saver: Option<Saver>,
@@ -244,6 +263,17 @@ impl App {
 
     /// A copy as a `.rsdraw` file (`Ask::Export`), or as an SVG (for Word or not) or PNG picture.
     fn export(&mut self, ctx: &egui::Context, window: &eframe::Frame, kind: Ask) {
+        let choice = self.files.choice;
+        // the .rsdraw copy always holds the whole drawing
+        let elements = if choice.selected && !matches!(kind, Ask::Export) {
+            Arc::new(self.selection.elements(&self.drawing).cloned().collect())
+        } else {
+            self.drawing.elements.clone()
+        };
+        if choice.selected && elements.is_empty() {
+            self.files.note = "Nothing is selected to export".into();
+            return;
+        }
         let name = self.book.sheet(self.book.current).map_or_else(String::new, |s| file_name(&s.name));
         let (dialog, name) = match kind {
             Ask::Svg | Ask::Word => (rfd::FileDialog::new().add_filter("SVG picture", &["svg"]), name.replace(".rsdraw", ".svg")),
@@ -251,15 +281,14 @@ impl App {
             _ => (drawing_dialog(), name),
         };
         let Some(path) = dialog.set_parent(window).set_file_name(name).save_file() else { return };
-        let elements = self.drawing.elements.clone();
         let (done, outcome) = mpsc::channel();
         let ctx = ctx.clone();
         std::thread::spawn(move || {
             // the file's bytes, and what to add to the message about them
             let made = match kind {
-                Ask::Svg | Ask::Word => crate::svg::write(&elements, matches!(kind, Ask::Word)).map(|text| (text.into_bytes(), String::new())),
+                Ask::Svg | Ask::Word => crate::svg::write(&elements, matches!(kind, Ask::Word), choice.clear).map(|text| (text.into_bytes(), String::new())),
                 // a broken picture must end as a message, not as silence
-                Ask::Png => std::panic::catch_unwind(|| crate::png::write(&elements))
+                Ask::Png => std::panic::catch_unwind(|| crate::png::write(&elements, choice.clear, f64::from(choice.scale)))
                     .unwrap_or_else(|_| Err("the picture could not be drawn".into()))
                     .map(|(bytes, w, h)| (bytes, format!(" ({w} x {h})"))),
                 _ => Ok((format::write(&elements).into_bytes(), String::new())),

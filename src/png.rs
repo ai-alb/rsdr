@@ -1,5 +1,5 @@
-//! The drawing as a PNG file: the same paths as on the canvas, drawn on the CPU, on white, in
-//! the stored (light) colours.
+//! The drawing as a PNG file: the same paths as on the canvas, drawn on the CPU, on white or
+//! nothing, in the stored (light) colours.
 
 use std::io::Cursor;
 use std::sync::Arc;
@@ -17,24 +17,25 @@ use crate::shapes::{Paint, Rgb};
 use crate::sketch;
 use crate::svg::MARGIN;
 
-/// Pixels for each drawing unit, unless the drawing is too big for that.
-const SCALE: f64 = 2.0;
 /// Neither side of the file is longer than this, and the whole holds no more than `MOST_AREA`
 /// pixels (four bytes each in memory).
 const MOST_SIDE: f64 = 16384.0;
 const MOST_AREA: f64 = 64.0e6;
 
-/// The file's bytes, and its width and height.
-pub fn write(elements: &[Arc<Element>]) -> Result<(Vec<u8>, u16, u16), String> {
+/// The file's bytes, and its width and height. `most`: pixels for each drawing unit, unless
+/// the drawing is too big for that.
+pub fn write(elements: &[Arc<Element>], clear: bool, most: f64) -> Result<(Vec<u8>, u16, u16), String> {
     let made: Vec<_> = elements.iter().map(|e| sketch::element(e)).collect();
     let around = made.iter().map(|e| e.bounds()).reduce(|a, b| a.union(b));
     let around = around.ok_or("there is nothing to export")?.inflate(MARGIN, MARGIN);
-    let (scale, width, height) = size(around.width(), around.height());
+    let (scale, width, height) = size(around.width(), around.height(), most);
     let view = Affine::scale(scale) * Affine::translate(-around.origin().to_vec2());
 
     let mut context = RenderContext::new(width, height);
-    context.set_paint(color([255, 255, 255], 1.0));
-    context.fill_rect(&Rect::new(0.0, 0.0, f64::from(width), f64::from(height)));
+    if !clear {
+        context.set_paint(color([255, 255, 255], 1.0));
+        context.fill_rect(&Rect::new(0.0, 0.0, f64::from(width), f64::from(height)));
+    }
     for element in &made {
         let place = element.transform(view);
         if let Some((picture, frame)) = &element.picture {
@@ -56,16 +57,34 @@ pub fn write(elements: &[Arc<Element>]) -> Result<(Vec<u8>, u16, u16), String> {
     context.flush();
     context.render(&mut pixels, &mut Resources::new());
 
-    // all of it is opaque on the white, so the premultiplied bytes are the plain ones
-    let rgba = image::RgbaImage::from_raw(width.into(), height.into(), pixels.data_as_u8_slice().to_vec()).ok_or("the picture could not be made")?;
+    let mut bytes = pixels.data_as_u8_slice().to_vec();
+    if clear {
+        unpremultiply(&mut bytes);
+    }
+    // on white all of it is opaque, so the premultiplied bytes are the plain ones
+    let rgba = image::RgbaImage::from_raw(width.into(), height.into(), bytes).ok_or("the picture could not be made")?;
+    let rgba = image::DynamicImage::ImageRgba8(rgba);
+    let made = if clear { rgba } else { rgba.into_rgb8().into() };
     let mut file = Cursor::new(Vec::new());
-    image::DynamicImage::ImageRgba8(rgba).into_rgb8().write_to(&mut file, image::ImageFormat::Png).map_err(|e| e.to_string())?;
+    made.write_to(&mut file, image::ImageFormat::Png).map_err(|e| e.to_string())?;
     Ok((file.into_inner(), width, height))
 }
 
+/// Colours that were multiplied by their alpha, as PNG wants them: not.
+fn unpremultiply(rgba: &mut [u8]) {
+    for pixel in rgba.chunks_exact_mut(4) {
+        let alpha = u32::from(pixel[3]);
+        if alpha > 0 && alpha < 255 {
+            for c in &mut pixel[..3] {
+                *c = ((u32::from(*c) * 255 + alpha / 2) / alpha).min(255) as u8;
+            }
+        }
+    }
+}
+
 /// The scale to draw at, and the file's width and height, for a drawing of `w` by `h` units.
-fn size(w: f64, h: f64) -> (f64, u16, u16) {
-    let scale = SCALE.min(MOST_SIDE / w).min(MOST_SIDE / h).min((MOST_AREA / (w * h)).sqrt());
+fn size(w: f64, h: f64, most: f64) -> (f64, u16, u16) {
+    let scale = most.min(MOST_SIDE / w).min(MOST_SIDE / h).min((MOST_AREA / (w * h)).sqrt());
     let side = |v: f64| (v * scale).ceil().clamp(1.0, MOST_SIDE) as u16;
     (scale, side(w), side(h))
 }
@@ -94,10 +113,10 @@ mod tests {
 
     #[test]
     fn huge_drawings_are_drawn_smaller() {
-        assert_eq!(size(100.0, 50.0), (2.0, 200, 100));
-        let (scale, w, h) = size(100_000.0, 100.0);
+        assert_eq!(size(100.0, 50.0, 2.0), (2.0, 200, 100));
+        let (scale, w, h) = size(100_000.0, 100.0, 2.0);
         assert!(scale < 0.2 && w == 16384 && h == 17, "{scale} {w} {h}");
-        let (_, w, h) = size(8000.0, 8000.0);
+        let (_, w, h) = size(8000.0, 8000.0, 2.0);
         assert!(f64::from(w) * f64::from(h) <= MOST_AREA + 1.0e5);
     }
 }

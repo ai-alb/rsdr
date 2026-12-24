@@ -233,9 +233,9 @@ impl App {
             (Ask::Picture, Icon::Import, "Insert picture\u{2026}", "Add PNG, JPG, WebP, GIF, AVIF or SVG pictures; dragging files onto the window works too"),
             (Ask::Import, Icon::Import, "Import\u{2026}", "Add the shapes of a .rsdraw file (Ctrl+O)"),
             (Ask::Export, Icon::Export, "Export\u{2026}", "Save a copy as a .rsdraw file (Ctrl+S)"),
-            (Ask::Svg, Icon::Export, "Export SVG\u{2026}", "Save the whole drawing as an SVG picture that looks the same everywhere"),
-            (Ask::Word, Icon::Export, "SVG for Word\u{2026}", "Save the whole drawing as a small SVG with real text, to insert into Word"),
-            (Ask::Png, Icon::Export, "Export PNG\u{2026}", "Save the whole drawing as a PNG picture, on white, at twice its size"),
+            (Ask::Svg, Icon::Export, "Export SVG\u{2026}", "Save an SVG picture that looks the same everywhere"),
+            (Ask::Word, Icon::Export, "SVG for Word\u{2026}", "Save a small SVG with real text, to insert into Word"),
+            (Ask::Png, Icon::Export, "Export PNG\u{2026}", "Save a PNG picture"),
             (Ask::Folder, Icon::Folder, "Drawings folder\u{2026}", "Choose where the drawings are kept"),
         ] {
             let line = widgets::item(ui, icon, name, tip);
@@ -257,6 +257,18 @@ impl App {
         if any_locked(&self.drawing) && widgets::chip(ui, "Unlock all", 13.0, vec2(0.0, widgets::BUTTON), false, true, "Unlock every locked shape and select them").clicked() {
             self.unlock_all();
             self.chrome.menu = false;
+        }
+        widgets::divider(ui);
+        let out = &mut self.files.choice;
+        if let Some(all) = widgets::pair(ui, "Export", !out.selected, ["All", "Selected"], ["SVG and PNG take the whole drawing", "SVG and PNG take only the selected shapes"]) {
+            out.selected = !all;
+        }
+        if let Some(white) = widgets::pair(ui, "Behind", !out.clear, ["White", "None"], ["SVG and PNG on white", "SVG and PNG with a see-through background"]) {
+            out.clear = !white;
+        }
+        let scales = ["PNG at the drawing's size", "PNG at twice the drawing's size", "PNG at three times the drawing's size"];
+        if let Some(i) = widgets::choice(ui, "PNG size", usize::from(out.scale) - 1, ["1x", "2x", "3x"], scales) {
+            out.scale = i as u8 + 1;
         }
         widgets::divider(ui);
         if let Some(light) = widgets::pair(ui, "Theme", !self.dark, ["Light", "Dark"], ["Light interface and canvas", "Dark interface and canvas"]) {
