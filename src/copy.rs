@@ -99,7 +99,7 @@ impl App {
             for e in copies {
                 d.add(e);
             }
-            links::update(Arc::make_mut(&mut d.elements));
+            links::update(Arc::make_mut(&mut d.elements).as_mut_slice());
             true
         });
     }
