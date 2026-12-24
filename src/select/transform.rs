@@ -71,6 +71,7 @@ pub(super) fn resized(e: &Element, scale: Scale) -> Element {
     } else {
         let mut new = e.clone();
         new.map_points(|p| scale.point(p));
+        mirror_crossed(&mut new, scale);
         new
     };
     if e.angle != 0.0 {
@@ -111,5 +112,15 @@ pub(super) fn scaled(e: &Element, scale: Scale) -> Element {
             new.angle = (TAU - e.angle).rem_euclid(TAU);
         }
     }
+    mirror_crossed(&mut new, scale);
     new
+}
+
+/// A picture dragged past the opposite side is shown mirrored that way. Other shapes are
+/// mirrored by their points.
+fn mirror_crossed(new: &mut Element, scale: Scale) {
+    if new.shape == Shape::Image {
+        new.mirror[0] ^= scale.x < 0.0;
+        new.mirror[1] ^= scale.y < 0.0;
+    }
 }
