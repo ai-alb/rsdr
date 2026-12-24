@@ -10,7 +10,7 @@ use crate::files::Ask;
 use crate::select::any_locked;
 
 /// Width inside the menu card.
-pub(super) const WIDTH: f32 = 312.0;
+pub(super) const WIDTH: f32 = 272.0;
 
 impl App {
     pub(super) fn menu(&mut self, ui: &mut egui::Ui, command: &mut Option<Command>) {

@@ -181,7 +181,7 @@ impl App {
                 name.to_owned()
             }
             Some(Ok((texture, around))) => {
-                let size = texture.size_vec2() / ui.ctx().pixels_per_point();
+                let size = texture.resolution_vec2() / ui.ctx().pixels_per_point();
                 let room = area.shrink(10.0);
                 let size = size * (room.width() / size.x).min(room.height() / size.y).min(1.0);
                 let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
