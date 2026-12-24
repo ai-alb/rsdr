@@ -1,6 +1,7 @@
 //! The drawing as an SVG file: the same paths as on the canvas, on white, in the stored (light)
 //! colours. Text is outlines, which look the same everywhere, or for Word real text, which is
-//! far smaller. Pictures go inside as PNG or JPEG, which Word draws too.
+//! far smaller. Pictures of pixels go inside as PNG or JPEG; an imported SVG stays vectors, as a
+//! nested `<svg>`. Word draws all of these, and nothing for an SVG inside `<image>`.
 
 use std::fmt::Write as _;
 
@@ -23,14 +24,14 @@ pub fn write(elements: &[std::sync::Arc<Element>], word: bool) -> Result<String,
     let around = around.ok_or("there is nothing to export")?.inflate(MARGIN, MARGIN);
     let (w, h) = (number(around.width()), number(around.height()));
     let mut out = format!("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\">\n<rect width=\"{w}\" height=\"{h}\" fill=\"#ffffff\"/>\n");
-    for (source, element) in elements.iter().zip(&made) {
+    for (number_of, (source, element)) in elements.iter().zip(&made).enumerate() {
         // from the paths' own coordinates to the page, whose corner is that of `around`
         let place = element.transform(Affine::translate(-around.origin().to_vec2()));
         if element.alpha < 1.0 {
             let _ = writeln!(out, "<g opacity=\"{}\">", number(f64::from(element.alpha)));
         }
         if let Some((picture, frame)) = &element.picture {
-            image(&mut out, picture, place * *frame, word)?;
+            image(&mut out, picture, place * *frame, number_of)?;
         }
         if word && !source.text.is_empty() && (source.shape == Shape::Text || source.shape.is_box()) {
             // drawn without its text, which follows as text; the same seed gives the same wobble
@@ -136,12 +137,17 @@ fn escaped(text: &str) -> String {
 }
 
 /// `unit`: from the unit square to the page.
-fn image(out: &mut String, picture: &Picture, unit: Affine, word: bool) -> Result<(), String> {
-    let (kind, bytes) = picture.for_export(word)?;
+fn image(out: &mut String, picture: &Picture, unit: Affine, number_of: usize) -> Result<(), String> {
     let (w, h) = (f64::from(picture.width), f64::from(picture.height));
     let [a, b, c, d, e, f] = (unit * Affine::scale_non_uniform(1.0 / w, 1.0 / h)).as_coeffs();
     // the four factors are tiny for a large picture: more decimals than for a point
-    let _ = write!(out, "<image width=\"{w}\" height=\"{h}\" preserveAspectRatio=\"none\" transform=\"matrix({a:.9} {b:.9} {c:.9} {d:.9} {} {})\" href=\"data:image/{kind};base64,", number(e), number(f));
+    let matrix = format!("matrix({a:.9} {b:.9} {c:.9} {d:.9} {} {})", number(e), number(f));
+    if let Some(vectors) = picture.as_vectors(&format!("p{number_of}-")) {
+        let _ = writeln!(out, "<g transform=\"{matrix}\">{}</g>", vectors?);
+        return Ok(());
+    }
+    let (kind, bytes) = picture.for_export()?;
+    let _ = write!(out, "<image width=\"{w}\" height=\"{h}\" preserveAspectRatio=\"none\" transform=\"{matrix}\" href=\"data:image/{kind};base64,");
     base64(out, &bytes);
     out.push_str("\"/>\n");
     Ok(())

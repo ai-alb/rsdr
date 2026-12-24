@@ -137,19 +137,21 @@ impl Picture {
         if self.vector { svg::LARGEST } else { self.width.max(self.height) }
     }
 
-    /// The bytes to put in an exported file, and their image type: PNG and JPEG that need no
-    /// turning go as they are, and so does an SVG unless the file is for `word`, which shows
-    /// nothing for an SVG inside an image. Everything else becomes PNG.
-    pub fn for_export(&self, word: bool) -> Result<(&'static str, std::borrow::Cow<'_, [u8]>), String> {
+    /// An SVG as an element to put in an exported SVG, as large as the picture, with `prefix`
+    /// before its ids. `None` for any other picture: that goes in as `for_export` gives it.
+    pub fn as_vectors(&self, prefix: &str) -> Option<Result<String, String>> {
+        self.vector.then(|| svg::nested(&self.bytes, self.width, self.height, prefix))
+    }
+
+    /// The bytes of a picture of pixels to put in an exported file, and their image type: PNG
+    /// and JPEG that need no turning go as they are. Everything else becomes PNG.
+    pub fn for_export(&self) -> Result<(&'static str, std::borrow::Cow<'_, [u8]>), String> {
         let upright = || matches!(decoder(&self.bytes), Ok((_, Orientation::NoTransforms)));
-        // twice the stated size, and enough for a small icon to stay sharp
-        let side = if self.vector { (self.width.max(self.height) * 2).clamp(1024, svg::LARGEST) } else { u32::MAX };
         match self.kind() {
-            "SVG" if !word => Ok(("svg+xml", self.bytes.as_slice().into())),
             "PNG" if upright() => Ok(("png", self.bytes.as_slice().into())),
             "JPG" if upright() => Ok(("jpeg", self.bytes.as_slice().into())),
             _ => {
-                let (w, h, pixels) = self.pixels(side)?;
+                let (w, h, pixels) = self.pixels(u32::MAX)?;
                 let image = image::RgbaImage::from_raw(w, h, pixels).ok_or("a picture could not be read")?;
                 let mut png = Cursor::new(Vec::new());
                 image.write_to(&mut png, ImageFormat::Png).map_err(|e| e.to_string())?;

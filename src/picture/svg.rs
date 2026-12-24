@@ -56,3 +56,33 @@ pub fn pixels(bytes: &[u8], width: u32, height: u32, long: u32) -> Result<(u32, 
     });
     Ok((w, h, rgba.collect()))
 }
+
+/// The SVG as an `<svg>` element to nest in another, `width` by `height`, still vectors. It is
+/// written afresh from what is drawn: text as outlines, styles on the elements, nothing that
+/// names a file. `prefix` goes before every id, so that nested ones cannot clash.
+pub fn nested(bytes: &[u8], width: u32, height: u32, prefix: &str) -> Result<String, String> {
+    let write = || {
+        let tree = tree(bytes, true)?;
+        let options = usvg::WriteOptions {
+            id_prefix: Some(prefix.to_owned()),
+            // small files, and still fine for an SVG drawn a few units wide
+            coordinates_precision: 4,
+            indent: usvg::Indent::None,
+            ..Default::default()
+        };
+        Ok::<_, String>((tree.size(), tree.to_string(&options)))
+    };
+    let (size, written) = std::panic::catch_unwind(write).map_err(|_| "the SVG cannot be written")??;
+    let inner = inside_root(&written).ok_or("the SVG cannot be written")?;
+    let xlink = if inner.contains("xlink:") { " xmlns:xlink=\"http://www.w3.org/1999/xlink\"" } else { "" };
+    Ok(format!("<svg{xlink} width=\"{width}\" height=\"{height}\" viewBox=\"0 0 {} {}\" preserveAspectRatio=\"none\">{inner}</svg>", size.width(), size.height()))
+}
+
+/// What stands between the root tags of a written file.
+fn inside_root(written: &str) -> Option<&str> {
+    let (root, rest) = written.trim_end().split_once('>')?;
+    if root.ends_with('/') {
+        return Some("");
+    }
+    rest.strip_suffix("</svg>")
+}
