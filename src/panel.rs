@@ -195,6 +195,9 @@ impl App {
             if let Some(arrow) = selected.iter().find(|e| e.shape == Shape::Arrow) {
                 (style.tail, style.head) = (arrow.style.tail, arrow.style.head);
             }
+            if let Some(note) = selected.iter().find(|e| e.note.is_some()) {
+                (style.date_face, style.date_size) = (note.style.date_face, note.style.date_size);
+            }
             if let Some(typed) = selected.iter().find(|e| is_lettered(e)) {
                 (style.face, style.size) = (typed.style.face, typed.style.size);
                 (style.align, style.valign) = (typed.style.align, typed.style.valign);
@@ -353,6 +356,27 @@ impl App {
                 if let Some(v) = widgets::choices(ui, "Label at", style.valign, &heights) {
                     self.set_prop(Prop::VAlign(v), None);
                 }
+            }
+        }
+        // the date of a sticky note: a selected one, or the next to be made
+        let noted = if self.selection.is_empty() { self.tool == Tool::Note } else { self.selection.elements(&self.drawing).any(|e| e.note.is_some()) };
+        if noted {
+            let faces = [(Face::Hand, Icon::FontHand, "Hand: Segoe Print"), (Face::Sans, Icon::FontSans, "Sans: Segoe UI"), (Face::Serif, Icon::FontSerif, "Serif: Georgia"), (Face::Code, Icon::FontCode, "Code: Consolas")];
+            if let Some(v) = widgets::choices(ui, "Date font", style.date_face, &faces) {
+                self.set_prop(Prop::DateFace(v), None);
+            }
+            let sizes = [(12.0, "S", "12"), (16.0, "M", "16"), (20.0, "L", "20"), (28.0, "XL", "28")];
+            if let Some(v) = words(ui, "Date size", style.date_size, &sizes) {
+                self.set_prop(Prop::DateSize(v), None);
+            }
+            let (least, most) = crate::note::DATE_SIZES;
+            let mut size = style.date_size;
+            let exact = egui::DragValue::new(&mut size).range(least..=most).max_decimals(1);
+            let exact = ui.add(exact).on_hover_text("Any date size from 8 to 48: drag, turn the wheel, or click and type");
+            let turned = widgets::notches(ui, &exact);
+            size = (size + f64::from(turned)).clamp(least, most);
+            if exact.changed() || turned != 0 {
+                self.set_prop(Prop::DateSize(size), Some(now));
             }
         }
         if fits(Prop::Line(LineShape::Straight)) {

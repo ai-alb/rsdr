@@ -4,7 +4,7 @@
 
 use vello_common::kurbo::{Point, Rect, Vec2};
 
-use crate::doc::{Element, Face};
+use crate::doc::Element;
 use crate::shapes::Rgb;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -36,7 +36,14 @@ pub const FOOTER: f64 = 20.0;
 /// Letters shrink no further than this, or than the size chosen if that is smaller.
 const SMALLEST: f64 = 16.0;
 const STEP: f64 = 2.0;
-const DATE: f64 = 12.0;
+/// The date's letter height unless another is chosen, and the range to choose from.
+pub const DATE: f64 = 12.0;
+pub const DATE_SIZES: (f64, f64) = (8.0, 48.0);
+
+/// Height of the row the date stands in: it grows with larger date letters.
+pub fn footer(date: f64) -> f64 {
+    FOOTER + (date - DATE).max(0.0) * 1.25
+}
 
 /// The size a note's letters are drawn at: the largest step down from the size chosen at which
 /// they fit the height the note was given.
@@ -47,7 +54,7 @@ pub fn size(e: &Element) -> f64 {
         return chosen;
     }
     let least = SMALLEST.min(chosen);
-    let (room, high) = (crate::label::room(e), note.base - 2.0 * PAD - FOOTER);
+    let (room, high) = (crate::label::room(e), note.base - 2.0 * PAD - footer(e.style.date_size));
     let at = |step: u32| (chosen - f64::from(step) * STEP).max(least);
     let (mut low, mut top) = (0, ((chosen - least) / STEP).ceil() as u32);
     while low < top {
@@ -65,7 +72,7 @@ pub fn size(e: &Element) -> f64 {
 /// edge where it is, turned or not.
 pub fn fit(e: &mut Element) {
     let Some(note) = e.note else { return };
-    let need = if e.text.is_empty() { 0.0 } else { crate::text::wrapped_height(&e.text, e.style.face, size(e), crate::label::room(e)) + 2.0 * PAD + FOOTER };
+    let need = if e.text.is_empty() { 0.0 } else { crate::text::wrapped_height(&e.text, e.style.face, size(e), crate::label::room(e)) + 2.0 * PAD + footer(e.style.date_size) };
     let rect = e.rect();
     let high = need.max(note.base);
     let half = (high - rect.height()) / 2.0;
@@ -96,9 +103,9 @@ pub fn resized(e: &mut Element, x: f64, y: f64) {
 }
 
 /// The smallest width and height a drag makes: one line of letters at the size chosen.
-pub fn smallest(size: f64) -> Vec2 {
+pub fn smallest(size: f64, date: f64) -> Vec2 {
     let line = (size * 1.25).ceil();
-    Vec2::new(LEAST.max(line + 2.0 * PAD), LEAST.max(line + 2.0 * PAD + FOOTER))
+    Vec2::new(LEAST.max(line + 2.0 * PAD), LEAST.max(line + 2.0 * PAD + footer(date)))
 }
 
 pub fn today() -> u32 {
@@ -133,22 +140,30 @@ fn label(day: u32, this_year: u32) -> Option<String> {
     Some(if year == this_year { format!("{date} {month}") } else { format!("{date} {month} {year}") })
 }
 
-/// The date as it stands on the note: its letters and their top left corner.
-pub fn stamp(e: &Element) -> Option<(String, Point)> {
+/// The date as it stands on the note: its letters, their top left corner and their height.
+pub fn stamp(e: &Element) -> Option<(String, Point, f64)> {
     let rect = e.rect();
     if rect.width() < LEAST || rect.height() < LEAST {
         return None;
     }
-    let text = label(e.note?.day, today() / 10_000)?;
-    let wide = crate::text::measure(&text, Face::Sans, DATE).x;
-    // the baseline lies 14 above the bottom edge
-    let baseline = crate::text::lines(&text, Face::Sans, DATE, None).0.first().map_or(DATE, |line| line.1);
-    Some((text, Point::new(rect.x1 - PAD - wide, rect.y1 - 14.0 - baseline)))
+    let (day, face, chosen) = (e.note?.day, e.style.date_face, e.style.date_size);
+    let room = rect.width() - 2.0 * PAD;
+    let mut text = label(day, today() / 10_000)?;
+    // a narrow note leaves the year out, as Excalidraw does; letters still too wide shrink
+    if crate::text::measure(&text, face, chosen).x > room {
+        text = label(day, day / 10_000)?;
+    }
+    let size = chosen * (room / crate::text::measure(&text, face, chosen).x).min(1.0);
+    let wide = crate::text::measure(&text, face, size).x;
+    // the baseline lies 14 above the bottom edge, a little more under larger letters
+    let up = 14.0 + (size - DATE).max(0.0) * 0.25;
+    let baseline = crate::text::lines(&text, face, size, None).0.first().map_or(size, |line| line.1);
+    Some((text, Point::new(rect.x1 - PAD - wide, rect.y1 - up - baseline), size))
 }
 
 /// The date's letters.
 pub fn date_path(e: &Element) -> Option<vello_common::kurbo::BezPath> {
-    stamp(e).map(|(text, at)| crate::text::outline(&text, Face::Sans, DATE, at, 0.0))
+    stamp(e).map(|(text, at, size)| crate::text::outline(&text, e.style.date_face, size, at, 0.0))
 }
 
 #[cfg(test)]

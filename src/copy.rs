@@ -56,7 +56,7 @@ enum Leaving {
 }
 
 /// Every setting of `s`. The background comes before the fill, which it would otherwise set.
-fn settings(s: Style) -> [Prop; 16] {
+fn settings(s: Style) -> [Prop; 18] {
     [
         Prop::Stroke(s.stroke),
         Prop::Ink(s.ink),
@@ -74,6 +74,8 @@ fn settings(s: Style) -> [Prop; 16] {
         Prop::Align(s.align),
         Prop::VAlign(s.valign),
         Prop::Size(s.size),
+        Prop::DateFace(s.date_face),
+        Prop::DateSize(s.date_size),
     ]
 }
 

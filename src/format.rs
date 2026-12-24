@@ -23,7 +23,7 @@ const APP: &str = "rsdraw";
 /// version 19 no sticky notes;
 /// version 20 no cropped pictures;
 /// version 21 no frames.
-const VERSION: u64 = 23;
+const VERSION: u64 = 24;
 /// The longest text of one element, in bytes.
 pub const MOST_TEXT: usize = 100_000;
 /// Coordinates further out than this are a damaged file.
@@ -142,7 +142,7 @@ pub fn sound(e: &Element) -> bool {
     let near = [e.from.x, e.from.y, e.to.x, e.to.y].iter().all(|v| v.is_finite() && v.abs() <= FAR);
     let bends = e.mid.len() <= MOST_BENDS && e.mid.iter().all(|p| [p.x, p.y].iter().all(|v| v.is_finite() && v.abs() <= FAR));
     let pins = e.pins.len() <= MOST_PINS && e.pins.iter().flatten().all(|p| [p.x, p.y].iter().all(|v| v.is_finite() && v.abs() <= FAR));
-    let text = e.text.len() <= MOST_TEXT && (TEXT_SIZES.0..=TEXT_SIZES.1).contains(&e.style.size);
+    let text = e.text.len() <= MOST_TEXT && (TEXT_SIZES.0..=TEXT_SIZES.1).contains(&e.style.size) && (crate::note::DATE_SIZES.0..=crate::note::DATE_SIZES.1).contains(&e.style.date_size);
     let framed = e.picture.is_some() == (e.shape == Shape::Image);
     let papered = e.note.map_or(true, |n| n.base > 0.0 && n.base <= FAR);
     let cut = e.crop.map_or(true, |[l, t, r, b]| e.picture.is_some() && [l, t, r, b].iter().all(|v| (0.0..=1.0).contains(v)) && r - l > 1e-6 && b - t > 1e-6);
@@ -181,6 +181,8 @@ pub fn write(elements: &[Arc<Element>]) -> String {
                 "align": align_name(e.style.align),
                 "valign": valign_name(e.style.valign),
                 "size": e.style.size,
+                "dateFace": face_name(e.style.date_face),
+                "dateSize": e.style.date_size,
                 "picture": e.picture.as_ref().map(|p| p.id),
                 "flipX": e.mirror[0], "flipY": e.mirror[1],
                 "link": e.link,
@@ -282,6 +284,8 @@ fn element(v: &Value, pictures: &HashMap<u64, Arc<Picture>>) -> Option<Element> 
         align: v.get("align").map_or(Some(TextAlign::Auto), |f| f.as_str().and_then(align_named))?,
         valign: v.get("valign").map_or(Some(VAlign::Middle), |f| f.as_str().and_then(valign_named))?,
         size: v.get("size").map_or(Some(Style::default().size), Value::as_f64)?,
+        date_face: v.get("dateFace").map_or(Some(Face::Sans), |f| f.as_str().and_then(face_named))?,
+        date_size: v.get("dateSize").map_or(Some(crate::note::DATE), Value::as_f64)?,
     };
     let point = |p: &Value| match p.as_array()?.as_slice() {
         [x, y] => Some(Point::new(x.as_f64()?, y.as_f64()?)),

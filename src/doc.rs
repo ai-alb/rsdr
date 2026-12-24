@@ -145,6 +145,9 @@ pub struct Style {
     pub align: TextAlign,
     /// Labels only: where in the shape they stand, top to bottom.
     pub valign: VAlign,
+    /// Sticky notes only: the font and letter height of the date.
+    pub date_face: Face,
+    pub date_size: f64,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -185,7 +188,7 @@ pub enum VAlign {
 
 impl Default for Style {
     fn default() -> Self {
-        Self { stroke: [30, 30, 30], ink: None, fill_color: [165, 216, 255], fill: Fill::None, width: 4.0, look: Look::Clean, round: false, pressure: true, dash: Dash::Solid, opacity: 100, tail: Head::None, head: Head::Open, line: LineShape::Straight, face: Face::Hand, size: 36.0, align: TextAlign::Auto, valign: VAlign::Middle }
+        Self { stroke: [30, 30, 30], ink: None, fill_color: [165, 216, 255], fill: Fill::None, width: 4.0, look: Look::Clean, round: false, pressure: true, dash: Dash::Solid, opacity: 100, tail: Head::None, head: Head::Open, line: LineShape::Straight, face: Face::Hand, size: 36.0, align: TextAlign::Auto, valign: VAlign::Middle, date_face: Face::Sans, date_size: crate::note::DATE }
     }
 }
 
@@ -210,6 +213,8 @@ pub enum Prop {
     Size(f64),
     Align(TextAlign),
     VAlign(VAlign),
+    DateFace(Face),
+    DateSize(f64),
 }
 
 impl Prop {
@@ -231,6 +236,8 @@ impl Prop {
             Prop::Face(_) | Prop::Size(_) => shape == Shape::Text || shape.is_box() || shape.is_line(),
             Prop::Align(_) => shape == Shape::Text || shape.is_box() || shape.is_line(),
             Prop::VAlign(_) => shape.is_box(),
+            // a note is a rectangle; the others have no date to show it on
+            Prop::DateFace(_) | Prop::DateSize(_) => shape == Shape::Rectangle,
             Prop::Width(_) | Prop::Dash(_) => shape != Shape::Text,
             _ => true,
         }
@@ -260,6 +267,8 @@ impl Prop {
             Prop::Size(size) => style.size = size.clamp(TEXT_SIZES.0, TEXT_SIZES.1),
             Prop::Align(align) => style.align = align,
             Prop::VAlign(valign) => style.valign = valign,
+            Prop::DateFace(face) => style.date_face = face,
+            Prop::DateSize(size) => style.date_size = size.clamp(crate::note::DATE_SIZES.0, crate::note::DATE_SIZES.1),
         }
     }
 }

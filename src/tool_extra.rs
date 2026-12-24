@@ -30,7 +30,7 @@ impl App {
 
     /// A drag ended: the note takes the size dragged out, from the corner the drag began at.
     pub(crate) fn drag_note(&mut self, mut element: Element) {
-        let least = note::smallest(element.style.size);
+        let least = note::smallest(element.style.size, element.style.date_size);
         let (from, to) = (element.from, element.to);
         let side = |from: f64, to: f64, least: f64| from + (to - from).abs().max(least).copysign(to - from);
         let end = Point::new(side(from.x, to.x, least.x), side(from.y, to.y, least.y));

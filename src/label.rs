@@ -60,7 +60,7 @@ pub fn corner(e: &Element, height: f64) -> Point {
     }
     let rect = e.rect();
     if e.note.is_some() {
-        let (first, last) = (rect.y0 + crate::note::PAD, rect.y1 - crate::note::PAD - crate::note::FOOTER - height);
+        let (first, last) = (rect.y0 + crate::note::PAD, rect.y1 - crate::note::PAD - crate::note::footer(e.style.date_size) - height);
         let top = match e.style.valign {
             VAlign::Top => first,
             VAlign::Middle => (rect.center().y - height / 2.0).min(last).max(first),
