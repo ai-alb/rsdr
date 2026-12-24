@@ -16,7 +16,7 @@ const DOWN: f32 = 72.0;
 const NARROW: f32 = 900.0;
 
 /// The keys the texts below are written with, as far as they can be changed.
-const WRITTEN: [(&str, Act); 12] = [
+const WRITTEN: [(&str, Act); 13] = [
     ("{Enter}", Act::Edit), ("{Ctrl+K}", Act::Link), ("{W}", Act::Rotate), ("{Shift+O}", Act::FullSize), ("{Del}", Act::Delete), ("{Ctrl+D}", Act::Duplicate),
     ("{S}", Act::Straighten), ("{C}", Act::SwitchShape), ("{A}", Act::Arrow), ("{Ctrl+F}", Act::Find), ("{Ctrl+G}", Act::Group), ("{Ctrl+Shift+G}", Act::Ungroup), ("{Shift+3}", Act::FillChosen),
 ];
