@@ -16,9 +16,9 @@ const DOWN: f32 = 72.0;
 const NARROW: f32 = 900.0;
 
 /// The keys the texts below are written with, as far as they can be changed.
-const WRITTEN: [(&str, Act); 13] = [
+const WRITTEN: [(&str, Act); 15] = [
     ("{Enter}", Act::Edit), ("{Ctrl+K}", Act::Link), ("{W}", Act::Rotate), ("{Shift+O}", Act::FullSize), ("{Del}", Act::Delete), ("{Ctrl+D}", Act::Duplicate),
-    ("{S}", Act::Straighten), ("{C}", Act::SwitchShape), ("{A}", Act::Arrow), ("{Ctrl+F}", Act::Find), ("{Ctrl+G}", Act::Group), ("{Ctrl+Shift+G}", Act::Ungroup), ("{Shift+3}", Act::FillChosen),
+    ("{S}", Act::Straighten), ("{C}", Act::SwitchShape), ("{A}", Act::Arrow), ("{Ctrl+F}", Act::Find), ("{Ctrl+G}", Act::Group), ("{Ctrl+Shift+G}", Act::Ungroup), ("{Shift+3}", Act::FillChosen), ("{X}", Act::Resize), ("{Shift+P}", Act::ShareSize),
 ];
 
 impl App {
@@ -59,6 +59,9 @@ impl App {
             Tool::Draw(Shape::Frame) => Some("Drag round shapes; what is inside goes in the frame and moves with it; double-click its name to change it"),
             Tool::Draw(_) => Some("Drag to draw; hold {Shift} for equal sides"),
             Tool::Select => {
+                if self.selection.growing() {
+                    return Some("Move away from the middle to enlarge, towards it to shrink, {Shift} for 10 % steps; release {X} to finish, {Esc} to cancel");
+                }
                 if self.selection.keyed() {
                     return Some("Move to rotate, {Shift} for 15\u{b0} steps; release {W} to finish, {Esc} to cancel");
                 }
@@ -66,7 +69,7 @@ impl App {
                 match (chosen.next(), chosen.next()) {
                     (Some(e), None) if e.shape == Shape::Text => Some("{Enter} or double-click to edit the text; hold {W} and move to rotate; {Ctrl+K} link"),
                     (Some(e), None) if e.shape.is_box() => Some("{Enter} to add text; {Ctrl}+arrows adds a linked box, {Alt}+arrows follows links; {C} other shape; {W} rotates; {Ctrl+K} link"),
-                    (Some(e), None) if e.picture.is_some() => Some("{Ctrl}+drag for the file, or {Ctrl+X}; {Shift+O} full size; {W} rotates"),
+                    (Some(e), None) if e.picture.is_some() => Some("{Ctrl}+drag for the file; {Shift+O} full size, {Shift+P} 30 %; hold {X} to resize, {W} to rotate"),
                     (Some(_), None) if self.selection.editing_points(&self.drawing) => Some("Click a point, {Shift} adds; drag, {Del} deletes, {Ctrl+D} copies; {Esc} to finish"),
                     (Some(e), None) if e.shape.is_line() => Some(if e.style.line == LineShape::Elbow {
                         "Drag a piece to move it, double-click to release it or to add text"

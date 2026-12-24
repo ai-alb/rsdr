@@ -62,7 +62,9 @@ acts! {
     Straighten, "straighten", "Straighten", "S";
     SwitchShape, "switch_shape", "Change the kind of shape", "C";
     FullSize, "full_size", "Picture at 100 %", "Shift+O";
+    ShareSize, "share_size", "Picture at 30 % of window", "Shift+P";
     Rotate, "rotate", "Rotate with the mouse (hold)", "W";
+    Resize, "resize", "Resize with the mouse (hold)", "X";
     Lower, "lower", "Down one place", "OpenBracket";
     Raise, "raise", "Up one place", "CloseBracket";
     ToBack, "to_back", "To back", "";

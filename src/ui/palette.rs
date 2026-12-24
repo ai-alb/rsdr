@@ -58,7 +58,7 @@ impl App {
         let mut shown: Vec<(usize, Act, &str)> = ACTS
             .iter()
             // the turn key is held while the mouse moves: no line can do that
-            .filter(|&&(act, ..)| !matches!(act, Act::Rotate | Act::Palette) && self.mode.allows(act))
+            .filter(|&&(act, ..)| !matches!(act, Act::Rotate | Act::Resize | Act::Palette) && self.mode.allows(act))
             .filter_map(|&(act, _, name, _)| {
                 let name = title(act, name);
                 rank(&name.to_lowercase(), &find).map(|r| (r, act, name))

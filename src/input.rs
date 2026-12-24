@@ -284,6 +284,10 @@ impl App {
         if self.busy() {
             return;
         }
+        if !self.selection.elements(&self.drawing).any(|e| e.picture.is_some()) {
+            self.files.note = "Select a picture first".into();
+            return;
+        }
         let zoom = self.view.zoom;
         let room = Vec2::new(self.canvas_size.width, self.canvas_size.height) * SHARE / zoom;
         let before = self.revision;
@@ -380,18 +384,7 @@ impl App {
         let selecting = self.tool == Tool::Select;
         self.draw_gesture(ui, resp, to_drawing, snapping);
 
-        // W held: moving the mouse turns the selection, no button or handle needed
-        let keys = self.keymap.keys(Act::Rotate);
-        let (turn_pressed, turn_down) = ui.input(|i| {
-            let ours = |key: egui::Key| keys.iter().flatten().any(|c| c.key == key);
-            let first = i.events.iter().any(|e| matches!(e, egui::Event::Key { key, pressed: true, repeat: false, .. } if ours(*key)));
-            (first && !i.modifiers.command && !i.modifiers.alt, keys.iter().flatten().any(|c| i.key_down(c.key)))
-        });
-        if turn_pressed && self.tool == Tool::Select && !self.busy() && self.typing.is_none() && !ui.ctx().text_edit_focused() && resp.contains_pointer() {
-            if let Some(p) = at {
-                self.selection.turn_by_key(&self.drawing, to_drawing(p), view.zoom);
-            }
-        }
+        let key_down = self.key_holds(ui, resp, at.map(to_drawing));
 
         // a press counts even if the button is already up again in the same frame
         if self.tool == Tool::Select && !space && pressed && resp.contains_pointer() && !self.selection.busy() {
@@ -413,8 +406,8 @@ impl App {
             if down {
                 self.drag_out();
             }
-            // a turn by key ends with the key, any other drag with the button
-            let held = if self.selection.keyed() { turn_down } else { down };
+            // a gesture by key ends with the key, any other drag with the button
+            let held = if self.selection.keyed() { key_down } else { down };
             if !held {
                 self.finish_gesture();
             }

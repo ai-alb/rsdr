@@ -45,8 +45,8 @@ const LEFT: &[Section] = &[
     ]),
 ];
 const RIGHT: &[Section] = &[
-    Section::Acts("Editor", &[Undo, Redo, Duplicate, Delete, SelectAll, CopyPicture, CopyStyle, PasteStyle, Link, Lock, Edit, Straighten, SwitchShape, FullSize]),
-    Section::Acts("Arrange", &[Rotate, Lower, Raise, ToBack, ToFront, MirrorAcross, MirrorDown, Group, Ungroup, AlignLeft, AlignRight, AlignTop, AlignBottom]),
+    Section::Acts("Editor", &[Undo, Redo, Duplicate, Delete, SelectAll, CopyPicture, CopyStyle, PasteStyle, Link, Lock, Edit, Straighten, SwitchShape, FullSize, ShareSize]),
+    Section::Acts("Arrange", &[Rotate, Resize, Lower, Raise, ToBack, ToFront, MirrorAcross, MirrorDown, Group, Ungroup, AlignLeft, AlignRight, AlignTop, AlignBottom]),
     Section::Acts("Files", &[Open, Save, Export, Library, Palette, Help]),
 ];
 
@@ -193,7 +193,7 @@ impl App {
             return;
         }
         // held down while the mouse moves: only the key itself counts
-        if act == Act::Rotate {
+        if matches!(act, Act::Rotate | Act::Resize) {
             chord = Chord::new(chord.key, false, false, false);
         }
         if let Some(why) = chord.fixed() {

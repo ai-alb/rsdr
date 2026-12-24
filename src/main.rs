@@ -63,6 +63,7 @@ mod tool_extra;
 mod tools;
 mod ui;
 mod vector;
+mod holds;
 mod view;
 
 use eframe::egui;

@@ -1,4 +1,5 @@
-//! Turning without the handle: by a held key and the pointer's movement, or by a set angle.
+//! Turning and resizing without a handle: by a held key and the pointer's movement. Also
+//! turning by a set angle.
 //! No `egui` here, so it can be tested on its own.
 
 use vello_common::kurbo::Point;
@@ -14,6 +15,14 @@ pub(super) const TURN_DEAD: f64 = 20.0;
 /// then grow with it, up to `GROW_MOST` times.
 const GROW_FROM: f64 = 400.0;
 const GROW_MOST: f64 = 2.0;
+/// A resize by key that starts near the middle counts as starting this far out, in screen
+/// points, so that a small movement stays a small change.
+const RESIZE_FROM: f64 = 60.0;
+
+/// The factor when the pointer started `from` the middle and is `now` from it.
+pub(super) fn grown(from: f64, now: f64, zoom: f64) -> f64 {
+    1.0 + (now - from) / from.max(RESIZE_FROM / zoom)
+}
 
 impl Frame {
     /// How many times their usual size this frame's handles are at `zoom`.
@@ -37,9 +46,26 @@ impl Selection {
         self.begin(drawing, Action::Turn { centre, from, knob, by: 0.0, keyed: true }, at);
     }
 
-    /// Whether the gesture under way is a turn held by its key.
+    /// The resize key went down with the pointer at `at`: moving away from the middle of the
+    /// selection makes it larger, towards it smaller, until `release`.
+    pub fn resize_by_key(&mut self, drawing: &Document, at: Point) {
+        if self.gesture.is_some() {
+            return;
+        }
+        // for one shape this is its own middle, however it is turned
+        let frame = self.frame(drawing).map(|f| f.rect.center());
+        let Some(centre) = frame.or_else(|| geom::group(self.elements(drawing)).map(|r| r.center())) else { return };
+        self.begin(drawing, Action::Grow { centre, from: (at - centre).hypot() }, at);
+    }
+
+    /// Whether the gesture under way is held by a key, not by the mouse button.
     pub fn keyed(&self) -> bool {
-        matches!(self.gesture, Some(Gesture { action: Action::Turn { keyed: true, .. }, .. }))
+        matches!(self.gesture, Some(Gesture { action: Action::Turn { keyed: true, .. } | Action::Grow { .. }, .. }))
+    }
+
+    /// Whether that key is the resize key.
+    pub fn growing(&self) -> bool {
+        matches!(self.gesture, Some(Gesture { action: Action::Grow { .. }, .. }))
     }
 
     /// Turn the selection by `angle` radians about its middle.

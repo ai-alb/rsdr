@@ -152,8 +152,9 @@ impl App {
             Act::Straighten => self.edit(|s, d| s.straighten(d)),
             Act::SwitchShape => self.edit(|s, d| s.switch_shape(d)),
             Act::FullSize => self.original_size(),
-            // held while the mouse moves: `input.rs`
-            Act::Rotate => {}
+            // held while the mouse moves: `holds.rs`
+            Act::ShareSize => self.window_share_size(),
+            Act::Rotate | Act::Resize => {}
             Act::Lower => self.reorder(Order::Backward),
             Act::Raise => self.reorder(Order::Forward),
             Act::ToBack => self.reorder(Order::Back),

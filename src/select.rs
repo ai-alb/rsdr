@@ -63,6 +63,8 @@ enum Action {
     /// `from`: the pointer's angle at the start, not known while a key turn is near the middle.
     /// `keyed`: held by a key, not by the mouse button.
     Turn { centre: Point, from: Option<f64>, knob: Point, by: f64, keyed: bool },
+    /// Resize about the middle, held by a key. `from`: the pointer's distance from it at the start.
+    Grow { centre: Point, from: f64 },
     Node(usize),
     /// Point mode: the chosen points, dragged together. `click`: choose only this one if the
     /// pointer is released without having moved.
@@ -390,6 +392,16 @@ impl Selection {
                 }
                 *by = angle;
                 change(drawing, &g.original, |e| turned(e, centre, angle))
+            }
+            Action::Grow { centre, from } => {
+                let (centre, from) = (*centre, *from);
+                let mut factor = turn::grown(from, (at - centre).hypot(), zoom);
+                if shift {
+                    factor = ((factor * 10.0).round() / 10.0).max(0.1);
+                }
+                let scale = Scale { anchor: centre, x: factor.max(MIN_SCALE), y: factor.max(MIN_SCALE) };
+                let single = g.original.len() == 1;
+                change(drawing, &g.original, |e| if single { resized(e, scale) } else { scaled(e, scale) })
             }
             Action::Pin(pin) => {
                 let pins = pin.moved(at - start);
