@@ -207,7 +207,7 @@ pub fn facts(ui: &mut egui::Ui, rows: &[(&str, String)]) {
         let cut = galley.elided;
         ui.painter().galley(pos2(row.right() - 8.0 - galley.size().x, row.center().y - galley.size().y / 2.0), galley, p.text);
         if cut {
-            ui.interact(row, ui.id().with(("fact", i)), Sense::hover()).on_hover_text(value.as_str());
+            ui.interact(row, ui.scope_id().with(("fact", i)), Sense::hover()).on_hover_text(value.as_str());
         }
     }
 }
