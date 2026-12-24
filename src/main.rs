@@ -30,6 +30,7 @@ mod panel;
 mod picture;
 mod png;
 mod saver;
+mod search;
 mod select;
 mod shapes;
 mod sketch;

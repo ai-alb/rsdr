@@ -81,6 +81,11 @@ impl App {
             self.link_box.picking = false;
             return None;
         }
+        // `Esc` closes the search, also after `egui` has taken the cursor out of its box
+        if self.search.is_some() && self.typing.is_none() && self.chrome.export.is_none() && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.search = None;
+            return None;
+        }
         // letters and Backspace typed into a name box are not commands
         if ctx.text_edit_focused() {
             return None;
@@ -92,6 +97,7 @@ impl App {
         // copy, cut and paste come as events of their own
         self.clipboard_keys(ctx);
         let mut open_export = false;
+        let mut open_search = false;
         let command = ctx.input(|i| {
             let ctrl = i.modifiers.command;
             let shift = i.modifiers.shift;
@@ -152,6 +158,9 @@ impl App {
                 }
                 if shift && i.key_pressed(egui::Key::L) {
                     self.lock();
+                }
+                if i.key_pressed(egui::Key::F) {
+                    open_search = true;
                 }
                 if i.key_pressed(egui::Key::K) {
                     self.ask_link();
@@ -247,6 +256,9 @@ impl App {
         // outside `input`: opening looks at the context again
         if open_export {
             self.open_export();
+        }
+        if open_search {
+            self.open_search();
         }
         command
     }

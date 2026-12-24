@@ -67,6 +67,7 @@ pub struct App {
     /// The text being typed.
     pub(crate) typing: Option<Typing>,
     pub(crate) link_box: LinkBox,
+    pub(crate) search: Option<crate::search::Search>,
     /// The eraser drag under way.
     pub(crate) erasing: Option<Eraser>,
     /// The draft as it is shown; replaced only when the draft changes.
@@ -109,6 +110,7 @@ impl App {
             draft: None,
             typing: None,
             link_box: LinkBox::default(),
+            search: None,
             erasing: None,
             shown_draft: None,
             next_seed: 1,
@@ -220,6 +222,7 @@ impl eframe::App for App {
         self.take_drops(ui.ctx(), canvas_rect.min);
         self.take_arrivals();
         self.link_popup(ui.ctx(), canvas_rect.min);
+        self.search_box(ui.ctx());
         self.export_window(ui.ctx());
         self.autosave();
         self.file_dialogs(ui.ctx(), frame);

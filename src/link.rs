@@ -137,10 +137,10 @@ impl App {
         self.settle_link();
     }
 
-    /// Show the shape a link leads to in the middle, and select it.
-    fn go_to(&mut self, id: u64) {
+    /// Show a shape (a link leads to it, or the search found it) in the middle, and select it.
+    pub(crate) fn go_to(&mut self, id: u64) {
         let Some((area, locked)) = self.drawing.elements.iter().find(|e| e.id == id).map(|e| (geom::bounds(e), e.locked)) else {
-            self.files.note = "The linked shape is not in this drawing".into();
+            self.files.note = "That shape is not in this drawing".into();
             return;
         };
         let size = self.canvas_size;
