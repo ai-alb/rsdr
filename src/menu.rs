@@ -11,6 +11,9 @@ use crate::geom;
 use crate::select::{any_locked, locked_at};
 use crate::tools::Tool;
 use crate::ui::icons::Icon;
+use crate::ui::symbols as sym;
+use crate::picture::encode::Jxl;
+use crate::mode::Mode;
 use crate::ui::widgets::{self, colors, RED};
 
 /// How near a shape a click counts as on it, in screen points.
@@ -163,6 +166,15 @@ impl App {
         }
         if picture && line(ui, "Size 30 % of window", &self.keymap.label(Act::ShareSize)) {
             self.window_share_size();
+        }
+        if picture && self.mode != Mode::View {
+            let ways = [
+                (Icon::Drawn(sym::TO_JXL), "Convert to JXL: visually lossless; a JPEG is repacked without any loss".to_owned()),
+                (Icon::Drawn(sym::TO_JXL_LOSSLESS), "Convert to JXL lossless: every pixel kept".to_owned()),
+            ];
+            if let Some(i) = buttons(ui, "Convert to JXL", &ways) {
+                self.convert_to_jxl(ui.ctx(), [Jxl::Lossy, Jxl::Lossless][i]);
+            }
         }
         if self.can_convert() && line(ui, "Convert to shapes", "") {
             self.convert_to_shapes();

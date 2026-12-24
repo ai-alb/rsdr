@@ -5,6 +5,7 @@ mod export;
 mod font_list;
 pub(crate) mod library;
 mod reencode;
+pub(crate) mod to_jxl;
 mod glyphs;
 pub(crate) mod help;
 mod tool_icons;

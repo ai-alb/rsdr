@@ -8,6 +8,7 @@ use eframe::egui::{self, vec2, Align2};
 use super::export::Window;
 use super::font_list::FontList;
 use super::reencode::Reencode;
+use super::to_jxl::ToJxl;
 use super::icons::Icon;
 use super::minimap_card::MiniMap;
 use super::reveal::{self, Area, BOTTOM, LEFT, RIGHT, TOP};
@@ -66,6 +67,8 @@ pub(crate) struct Chrome {
     pub library: Option<super::library::LibraryWindow>,
     /// The window that re-encodes pictures, while it is open.
     pub reencode: Option<Reencode>,
+    /// Pictures being converted to JPEG XL, and what was said of those kept.
+    pub(crate) to_jxl: ToJxl,
     /// The export window, while it is open.
     pub export: Option<Window>,
     /// `Tab` was pressed: switch auto-hide.
@@ -309,7 +312,8 @@ impl App {
         let now = ctx.input(|i| i.time);
         if self.files.note != self.files.seen {
             self.files.seen.clone_from(&self.files.note);
-            self.files.until = now + NOTE_SECONDS;
+            // a long message stays long enough to be read
+            self.files.until = now + NOTE_SECONDS.max(self.files.note.len() as f64 * 0.1);
         }
         if !self.files.note.is_empty() {
             let left = self.files.until - now;

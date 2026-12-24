@@ -10,6 +10,7 @@ use crate::arrange::Order;
 use crate::doc::{Dash, Element, Face, Fill, Head, LineShape, Look, Prop, Shape, Style, TextAlign, VAlign, TEXT_SIZES};
 use crate::eyedrop::Part;
 use crate::fonts;
+use crate::picture::encode::Jxl;
 use crate::picture::size_text;
 use crate::select::Align;
 use crate::shapes::Rgb;
@@ -266,6 +267,23 @@ impl App {
             ("Scale", scale),
             ("Angle", format!("{:.1}\u{b0}", e.angle.to_degrees())),
         ]);
+        let id = picture.id;
+        heading(ui, "Convert to JXL");
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            for (mode, symbol, tip) in [
+                (Jxl::Lossy, sym::TO_JXL, "Convert to JXL: visually lossless; a JPEG is repacked without any loss"),
+                (Jxl::Lossless, sym::TO_JXL_LOSSLESS, "Convert to JXL lossless: every pixel kept"),
+            ] {
+                if widgets::button(ui, Icon::Drawn(symbol), false, tip).clicked() {
+                    self.convert_to_jxl(ui.ctx(), mode);
+                }
+            }
+        });
+        // why it is still as it was, wrapped to the card
+        for line in self.chrome.to_jxl.kept(id) {
+            ui.add(egui::Label::new(egui::RichText::new(line).size(12.0)).wrap());
+        }
         if self.can_reset_crop() && ui.button("Show whole picture").on_hover_text(self.keymap.tip("Undo the crop: the hidden parts come back", Act::ShowWhole)).clicked() {
             self.reset_crop();
         }

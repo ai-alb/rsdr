@@ -274,6 +274,7 @@ impl eframe::App for App {
         self.help_window(ui.ctx());
         self.font_window(ui.ctx());
         self.reencode_window(ui.ctx());
+        self.converted();
         self.autosave();
         self.file_dialogs(ui.ctx(), frame);
         // an overflow answer is read by drawing one more frame

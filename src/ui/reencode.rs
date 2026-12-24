@@ -66,7 +66,7 @@ fn pictures_of(elements: &[Arc<Element>]) -> Vec<Arc<Picture>> {
 }
 
 /// The elements with the new pictures in the place of the old ones.
-fn swapped(elements: &[Arc<Element>], new: &HashMap<u64, Arc<Picture>>) -> Vec<Arc<Element>> {
+pub(super) fn swapped(elements: &[Arc<Element>], new: &HashMap<u64, Arc<Picture>>) -> Vec<Arc<Element>> {
     elements
         .iter()
         .map(|e| match e.picture.as_ref().and_then(|p| new.get(&p.id)) {
