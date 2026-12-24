@@ -18,7 +18,8 @@ clipboard-win = "5.5.0" # the picture on the clipboard as it was copied; `arboar
 image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif"] } # pictures
 avif-decode = { version = "=3.0.0", default-features = false } # AVIF pictures, pure Rust `rav1d` inside
 avif-parse = "=2.1.0" # size before decoding; the version `avif-decode` uses
-jxl-oxide = { version = "=0.12.6", default-features = false } # JPEG XL pictures, pure Rust
+moxcms = { version = "=0.8.2", default-features = false } # colour profiles; `image` brings it in
+jxl-oxide = { version = "=0.12.6", default-features = false, features = ["moxcms"] } # JPEG XL pictures, pure Rust
 jxl-encoder = { version = "=0.4.1", default-features = false, features = ["std", "jpeg-reencoding", "parallel"] } # writes them
 rayon = "1.12.0" # own threads for the encoder; it brings `rayon` in
 miniz_oxide = "=0.9.1" # unpacks the scene inside Excalidraw's PNG / SVG; `flate2` already brings it in

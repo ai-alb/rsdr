@@ -1835,6 +1835,7 @@ dependencies = [
  "jxl-oxide-common",
  "jxl-render",
  "jxl-threadpool",
+ "moxcms",
  "tracing",
 ]
 
@@ -3208,6 +3209,7 @@ dependencies = [
  "jxl-encoder",
  "jxl-oxide",
  "miniz_oxide 0.9.1",
+ "moxcms",
  "parley",
  "rayon",
  "resvg",

@@ -3,8 +3,9 @@
 
 use std::sync::OnceLock;
 
-use image::{DynamicImage, ImageDecoder, ImageFormat};
-use jxl_encoder::{LosslessConfig, LossyConfig, PixelLayout};
+use image::{DynamicImage, ImageBuffer, ImageDecoder, ImageFormat};
+use jxl_encoder::{ImageMetadata, Limits, LosslessConfig, LossyConfig, PixelLayout};
+use moxcms::{ColorProfile, Layout, TransformOptions};
 
 use super::{jxl, Picture, THREAD};
 
@@ -38,8 +39,9 @@ impl Jxl {
 
 /// Butteraugli distance of the lossy mode.
 const DISTANCE: f32 = 1.0;
-/// The encoder needs many times the picture's size in memory.
-const MOST_PIXELS: u64 = 40_000_000;
+/// The encoder needs many times the picture's size in memory: past this it refuses, and the
+/// picture stays as it was.
+const MOST_MEMORY: u64 = 8 * 1024 * 1024 * 1024;
 
 /// `picture` as JPEG XL if the mode asks for it and that is smaller, and the bytes saved.
 pub fn applied(picture: Picture, mode: Jxl) -> (Picture, usize) {
@@ -99,34 +101,85 @@ fn repacked(bytes: &[u8]) -> Option<Vec<u8>> {
 
 fn from_pixels(bytes: &[u8], mode: Jxl) -> Option<Vec<u8>> {
     let (mut decoder, turn) = super::decoder(bytes).ok()?;
-    let (width, height) = decoder.dimensions();
-    // a colour profile would be lost
-    if decoder.icc_profile().ok()?.is_some() || u64::from(width) * u64::from(height) > MOST_PIXELS {
-        return None;
-    }
+    let profile = decoder.icc_profile().ok()?;
     let mut image = DynamicImage::from_decoder(decoder).ok()?;
     image.apply_orientation(turn);
-    // deeper than eight bits is left: the result could not be checked
-    let layout = match image {
-        DynamicImage::ImageLuma8(_) => PixelLayout::Gray8,
-        DynamicImage::ImageLumaA8(_) => PixelLayout::GrayAlpha8,
-        DynamicImage::ImageRgb8(_) => PixelLayout::Rgb8,
-        DynamicImage::ImageRgba8(_) => PixelLayout::Rgba8,
+    // the lossy encoder takes its input to be sRGB, so those colours are converted first;
+    // the lossless one keeps the samples and the profile as they are
+    let keep = match profile {
+        Some(icc) if mode == Jxl::Lossy => {
+            image = to_srgb(&image, &icc)?;
+            None
+        }
+        other => other,
+    };
+    let (layout, deep) = match image {
+        DynamicImage::ImageLuma8(_) => (PixelLayout::Gray8, false),
+        DynamicImage::ImageLumaA8(_) => (PixelLayout::GrayAlpha8, false),
+        DynamicImage::ImageRgb8(_) => (PixelLayout::Rgb8, false),
+        DynamicImage::ImageRgba8(_) => (PixelLayout::Rgba8, false),
+        DynamicImage::ImageLuma16(_) => (PixelLayout::Gray16, true),
+        DynamicImage::ImageLumaA16(_) => (PixelLayout::GrayAlpha16, true),
+        DynamicImage::ImageRgb16(_) => (PixelLayout::Rgb16, true),
+        DynamicImage::ImageRgba16(_) => (PixelLayout::Rgba16, true),
         _ => return None,
     };
     let (width, height) = (image.width(), image.height());
+    let mut meta = ImageMetadata::new();
+    if let Some(icc) = keep.as_deref() {
+        meta = meta.with_icc_profile(icc);
+    }
+    let limits = Limits::new().with_max_memory_bytes(MOST_MEMORY);
     let out = if mode == Jxl::Lossless {
-        LosslessConfig::new().encode(image.as_bytes(), width, height, layout).ok()?
+        LosslessConfig::new().encode_request(width, height, layout).with_metadata(&meta).with_limits(&limits).encode(image.as_bytes()).ok()?
     } else {
-        LossyConfig::new(DISTANCE).encode(image.as_bytes(), width, height, layout).ok()?
+        LossyConfig::new(DISTANCE).encode_request(width, height, layout).with_limits(&limits).encode(image.as_bytes()).ok()?
     };
     if out.len() >= bytes.len() {
         return None;
     }
     if mode == Jxl::Lossless {
-        (jxl::stored(&out).ok()?.into_rgba8() == image.into_rgba8()).then_some(out)
+        let same = if deep {
+            jxl::stored_deep(&out).ok()?.into_rgba16() == image.into_rgba16()
+        } else {
+            jxl::stored(&out).ok()?.into_rgba8() == image.into_rgba8()
+        };
+        // a profile the screen conversion cannot use would leave a picture that cannot be shown
+        (same && (keep.is_none() || jxl::decode(&out).is_ok())).then_some(out)
     } else {
         jxl::decode(&out).is_ok_and(|back| (back.width(), back.height()) == (width, height)).then_some(out)
+    }
+}
+
+/// The picture in sRGB, at the same depth. Grey with a profile comes out as colour. `None` if
+/// the profile does not fit the pixels.
+fn to_srgb(image: &DynamicImage, icc: &[u8]) -> Option<DynamicImage> {
+    let from = ColorProfile::new_from_slice(icc).ok()?;
+    let to = ColorProfile::new_srgb();
+    let (w, h) = (image.width(), image.height());
+    let count = w as usize * h as usize;
+    let eight = |source: &[u8], a: Layout, b: Layout, channels: usize| -> Option<Vec<u8>> {
+        let transform = from.create_transform_8bit(a, &to, b, TransformOptions::default()).ok()?;
+        let mut out = vec![0u8; count * channels];
+        transform.transform(source, &mut out).ok()?;
+        Some(out)
+    };
+    let sixteen = |source: &[u16], a: Layout, b: Layout, channels: usize| -> Option<Vec<u16>> {
+        let transform = from.create_transform_16bit(a, &to, b, TransformOptions::default()).ok()?;
+        let mut out = vec![0u16; count * channels];
+        transform.transform(source, &mut out).ok()?;
+        Some(out)
+    };
+    match image {
+        DynamicImage::ImageLuma8(i) => ImageBuffer::from_raw(w, h, eight(i.as_raw(), Layout::Gray, Layout::Rgb, 3)?).map(DynamicImage::ImageRgb8),
+        DynamicImage::ImageLumaA8(i) => ImageBuffer::from_raw(w, h, eight(i.as_raw(), Layout::GrayAlpha, Layout::Rgba, 4)?).map(DynamicImage::ImageRgba8),
+        DynamicImage::ImageRgb8(i) => ImageBuffer::from_raw(w, h, eight(i.as_raw(), Layout::Rgb, Layout::Rgb, 3)?).map(DynamicImage::ImageRgb8),
+        DynamicImage::ImageRgba8(i) => ImageBuffer::from_raw(w, h, eight(i.as_raw(), Layout::Rgba, Layout::Rgba, 4)?).map(DynamicImage::ImageRgba8),
+        DynamicImage::ImageLuma16(i) => ImageBuffer::from_raw(w, h, sixteen(i.as_raw(), Layout::Gray, Layout::Rgb, 3)?).map(DynamicImage::ImageRgb16),
+        DynamicImage::ImageLumaA16(i) => ImageBuffer::from_raw(w, h, sixteen(i.as_raw(), Layout::GrayAlpha, Layout::Rgba, 4)?).map(DynamicImage::ImageRgba16),
+        DynamicImage::ImageRgb16(i) => ImageBuffer::from_raw(w, h, sixteen(i.as_raw(), Layout::Rgb, Layout::Rgb, 3)?).map(DynamicImage::ImageRgb16),
+        DynamicImage::ImageRgba16(i) => ImageBuffer::from_raw(w, h, sixteen(i.as_raw(), Layout::Rgba, Layout::Rgba, 4)?).map(DynamicImage::ImageRgba16),
+        _ => None,
     }
 }
 

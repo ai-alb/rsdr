@@ -1,10 +1,10 @@
 //! JPEG XL pictures, read with `jxl-oxide`.
 
-use image::{DynamicImage, GrayAlphaImage, GrayImage, RgbImage, RgbaImage};
+use image::{DynamicImage, GrayAlphaImage, GrayImage, ImageBuffer, RgbImage, RgbaImage};
 use jxl_oxide::{AllocTracker, EnumColourEncoding, JxlImage, RenderingIntent};
 
 /// The most the decoder may hold: the largest picture that is taken in, with room to work.
-const MOST_MEMORY: usize = 2 * 1024 * 1024 * 1024;
+const MOST_MEMORY: usize = 6 * 1024 * 1024 * 1024;
 
 /// A bare codestream or the boxed file.
 pub fn is_jxl(start: &[u8]) -> bool {
@@ -37,6 +37,24 @@ pub fn decode(bytes: &[u8]) -> Result<DynamicImage, String> {
 /// The first frame in the colours it is stored in.
 pub fn stored(bytes: &[u8]) -> Result<DynamicImage, String> {
     render(bytes, false)
+}
+
+/// The first frame in the colours it is stored in, sixteen bits for each channel.
+pub fn stored_deep(bytes: &[u8]) -> Result<DynamicImage, String> {
+    let image = open(bytes)?;
+    let render = image.render_frame(0).map_err(|e| format!("the JXL cannot be drawn: {e}"))?;
+    let mut stream = render.stream();
+    let (width, height, channels) = (stream.width(), stream.height(), stream.channels());
+    let mut pixels = vec![0u16; width as usize * height as usize * channels as usize];
+    stream.write_to_buffer(&mut pixels);
+    let made = match channels {
+        1 => ImageBuffer::from_raw(width, height, pixels).map(DynamicImage::ImageLuma16),
+        2 => ImageBuffer::from_raw(width, height, pixels).map(DynamicImage::ImageLumaA16),
+        3 => ImageBuffer::from_raw(width, height, pixels).map(DynamicImage::ImageRgb16),
+        4 => ImageBuffer::from_raw(width, height, pixels).map(DynamicImage::ImageRgba16),
+        _ => return Err("this kind of JXL colour is not supported".into()),
+    };
+    made.ok_or_else(|| "the decoded JXL is incomplete".into())
 }
 
 fn render(bytes: &[u8], screen: bool) -> Result<DynamicImage, String> {
