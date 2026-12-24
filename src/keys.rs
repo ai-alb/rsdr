@@ -75,6 +75,11 @@ impl App {
             self.end_link_edit();
             return None;
         }
+        // `Esc` only gives up choosing a shape to link to
+        if self.link_box.picking && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.link_box.picking = false;
+            return None;
+        }
         // letters and Backspace typed into a name box are not commands
         if ctx.text_edit_focused() {
             return None;

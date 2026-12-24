@@ -142,6 +142,7 @@ fn read(sources: Vec<Source>, place: Place) -> Read {
         };
         let read = match (drawing, picture) {
             (Some(shapes), _) => shapes.map(|mut shapes| {
+                links::drop_dangling(&mut shapes);
                 // ids of different files may clash
                 links::renumber(&mut shapes, &mut next);
                 elements.extend(shapes);

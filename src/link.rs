@@ -4,13 +4,16 @@
 use std::sync::Arc;
 
 use eframe::egui::{self, pos2, vec2, Align2, Color32, Pos2, Rect, Stroke, StrokeKind};
-use vello_common::kurbo::Point;
+use vello_common::kurbo::{Point, Vec2};
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows_core::{HSTRING, PCWSTR};
 
 use crate::app::App;
 use crate::doc::Element;
+use crate::geom;
+use crate::links;
+use crate::tools::Tool;
 use crate::ui::icons::Icon;
 use crate::ui::widgets::{self, BUTTON};
 
@@ -25,6 +28,12 @@ const OUT: f32 = 18.0;
 const WIDTH: f32 = 370.0;
 const ABOVE: f32 = 43.0;
 const AWAY: f64 = 0.5;
+/// The width of the button that links to a shape.
+const TO_SHAPE_WIDTH: f32 = 70.0;
+/// How near an outline a press picks a shape to link to, in screen points.
+const PICK: f64 = 6.0;
+/// The part of the canvas a shape may fill when a link leads to it.
+const ROOM: f64 = 0.8;
 
 /// The link box over the selected shape.
 #[derive(Default)]
@@ -40,6 +49,8 @@ pub(crate) struct LinkBox {
     pub(crate) editing: bool,
     /// The cursor is still to go into the address.
     grab: bool,
+    /// The next press on a shape links to it.
+    pub(crate) picking: bool,
     /// The pointer left: the box is gone until the shape is selected again.
     hidden: bool,
     /// Since when the pointer has been away.
@@ -111,6 +122,38 @@ impl App {
         self.settle_link();
     }
 
+    /// A press while a shape to link to is being chosen. A press on nothing gives up.
+    pub(crate) fn pick_link(&mut self, at: Point) {
+        self.link_box.picking = false;
+        let from = self.link_box.id;
+        let reach = PICK / self.view.zoom;
+        let others = || self.drawing.elements.iter().rev().filter(|e| Some(e.id) != from);
+        // an outline under the pointer first, else a box the pointer is in
+        let found = others().find(|e| geom::hit(e, at, reach)).or_else(|| others().find(|e| !e.shape.is_line() && geom::bounds(e).contains(at)));
+        let Some(to) = found.map(|e| e.id) else { return };
+        self.link_box.text = links::to_shape(to);
+        self.link_box.dirty = true;
+        self.link_box.hidden = false;
+        self.settle_link();
+    }
+
+    /// Show the shape a link leads to in the middle, and select it.
+    fn go_to(&mut self, id: u64) {
+        let Some((area, locked)) = self.drawing.elements.iter().find(|e| e.id == id).map(|e| (geom::bounds(e), e.locked)) else {
+            self.files.note = "The linked shape is not in this drawing".into();
+            return;
+        };
+        let size = self.canvas_size;
+        let fits = |side: f64, taken: f64| side * ROOM / taken.max(1.0);
+        // the zoom stays, unless the shape would not fit
+        let zoom = self.view.zoom.min(fits(size.width, area.width())).min(fits(size.height, area.height()));
+        self.view.zoom_to(Point::ZERO, zoom);
+        self.view.offset = Vec2::new(size.width / 2.0, size.height / 2.0) - area.center().to_vec2() * self.view.zoom;
+        if !locked {
+            self.selection.choose([id]);
+        }
+    }
+
     /// Where the shape is on screen.
     fn on_screen(&self, e: &Element, origin: Pos2) -> Rect {
         let area = e.extent();
@@ -147,7 +190,9 @@ impl App {
             self.link_box.editing = true;
             self.link_box.grab = true;
             self.link_box.hidden = false;
-            self.link_box.text.clone_from(&link);
+            self.link_box.picking = false;
+            // a link to a shape is not an address to edit
+            self.link_box.text = if links::target_id(&link).is_some() { String::new() } else { link.clone() };
         }
         // undo and redo change it under the box
         if !self.link_box.editing {
@@ -159,7 +204,7 @@ impl App {
         }
         let wanted = self.link_box.editing || (!link.is_empty() && !self.link_box.hidden);
         // out of the way while the shape is dragged, or something else is open
-        if !wanted || self.busy() || self.typing.is_some() || self.chrome.menu || self.chrome.export.is_some() || egui::Popup::is_any_open(ctx) {
+        if !wanted || self.link_box.picking || self.busy() || self.typing.is_some() || self.chrome.menu || self.chrome.export.is_some() || egui::Popup::is_any_open(ctx) {
             return;
         }
         // under the shape when there is no room over it
@@ -192,7 +237,7 @@ impl App {
         let accent = widgets::colors(self.dark).accent;
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 4.0;
-            let room = vec2(WIDTH - 2.0 * (BUTTON + 4.0), BUTTON);
+            let room = vec2(WIDTH - 2.0 * (BUTTON + 4.0) - TO_SHAPE_WIDTH - 4.0, BUTTON);
             ui.allocate_ui_with_layout(room, egui::Layout::left_to_right(egui::Align::Center), |ui| {
                 ui.set_min_size(room);
                 ui.add_space(8.0);
@@ -210,16 +255,25 @@ impl App {
                 } else if link.is_empty() {
                     ui.weak("No link is set");
                 } else {
-                    let mut shown: String = link.chars().take(40).collect();
-                    if shown.len() < link.len() {
-                        shown.push('\u{2026}');
-                    }
+                    let (shown, tip) = if links::target_id(link).is_some() {
+                        ("Linked shape".to_string(), "Go to it".to_string())
+                    } else {
+                        (short(link, 32), format!("Open {link}"))
+                    };
                     let words = egui::RichText::new(shown).size(13.0).color(accent).underline();
-                    if ui.add(egui::Button::new(words).frame(false)).on_hover_text(format!("Open {link}")).clicked() {
+                    if ui.add(egui::Button::new(words).frame(false)).on_hover_text(tip).clicked() {
                         self.open_link(link);
                     }
                 }
             });
+            // always there: a button that came and went with the typing would lose its click
+            if widgets::chip(ui, "To shape", 12.0, vec2(TO_SHAPE_WIDTH, BUTTON), false, true, "Link to another shape: press this, then the shape").clicked() {
+                self.settle_link();
+                self.link_box.editing = false;
+                self.link_box.picking = true;
+                self.set_tool(Tool::Select);
+                ui.ctx().request_repaint();
+            }
             if !self.link_box.editing && widgets::button(ui, Icon::Pen, false, "Change the link (Ctrl+K)").clicked() {
                 self.ask_link();
                 ui.ctx().request_repaint();
@@ -233,6 +287,10 @@ impl App {
     }
 
     fn open_link(&mut self, link: &str) {
+        if let Some(id) = links::target_id(link) {
+            self.go_to(id);
+            return;
+        }
         let Some(address) = target(link) else {
             self.files.note = "Only web and mail links can be opened".into();
             return;
@@ -287,16 +345,22 @@ impl App {
         }
         let Some(pointer) = pointer else { return };
         if let Some(e) = self.marked(pointer, origin) {
-            let mut shown: String = e.link.chars().take(80).collect();
-            if shown.len() < e.link.len() {
-                shown.push('\u{2026}');
-            }
+            let shown = if links::target_id(&e.link).is_some() { "Linked shape".to_string() } else { short(&e.link, 80) };
             let text = painter.layout_no_wrap(shown, egui::FontId::proportional(12.0), Color32::WHITE);
             let place = egui::Rect::from_min_size(pointer + vec2(12.0, 14.0), text.size());
             painter.rect_filled(place.expand(5.0), 4.0, Color32::from_black_alpha(220));
             painter.galley(place.min, text, Color32::WHITE);
         }
     }
+}
+
+/// The first `most` letters of an address.
+fn short(link: &str, most: usize) -> String {
+    let mut shown: String = link.chars().take(most).collect();
+    if shown.len() < link.len() {
+        shown.push('\u{2026}');
+    }
+    shown
 }
 
 #[cfg(test)]

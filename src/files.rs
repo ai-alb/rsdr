@@ -157,7 +157,7 @@ impl App {
     /// Show saved drawings in place of what is there.
     fn load(&mut self, ctx: &egui::Context, book: Book, s: Settings) {
         let elements = book.sheets.iter().flat_map(|sheet| sheet.elements.iter());
-        self.next_seed = elements.map(|e| e.groups.iter().copied().fold(e.id.max(e.seed), u64::max).saturating_add(1)).fold(self.next_seed, u64::max);
+        self.next_seed = elements.map(|e| e.groups.iter().copied().chain(links::target_id(&e.link)).fold(e.id.max(e.seed), u64::max).saturating_add(1)).fold(self.next_seed, u64::max);
         self.book = book;
         self.tabs.forget();
         self.show_current();

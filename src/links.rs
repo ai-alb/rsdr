@@ -375,8 +375,32 @@ pub fn loosen(old: &Element, new: &mut Element, moving: impl Fn(u64) -> bool) {
     }
 }
 
+/// A link to a shape of the same drawing is kept as this and the shape's id.
+const TO_SHAPE: &str = "shape:";
+
+pub fn to_shape(id: u64) -> String {
+    format!("{TO_SHAPE}{id}")
+}
+
+/// The id of the shape a link leads to; `None`: it is an address, or there is no link.
+pub fn target_id(link: &str) -> Option<u64> {
+    link.strip_prefix(TO_SHAPE)?.parse().ok()
+}
+
+/// For elements from a file: a link to a shape that did not come along is removed, as its
+/// number could belong to another shape here.
+pub fn drop_dangling(elements: &mut [Element]) {
+    let ids: Vec<u64> = elements.iter().map(|e| e.id).collect();
+    for e in elements {
+        if target_id(&e.link).is_some_and(|id| !ids.contains(&id)) {
+            e.link.clear();
+        }
+    }
+}
+
 /// Give copied or imported elements new ids from `next` on. Ends attached to a shape that came
-/// along follow it to its new id; other ends let go.
+/// along follow it to its new id; other ends let go. A link to a shape that came along follows
+/// it too; a link to one that stayed still leads there.
 pub fn renumber(elements: &mut [Element], next: &mut u64) {
     let mut ids = HashMap::new();
     for e in elements.iter_mut() {
@@ -397,6 +421,9 @@ pub fn renumber(elements: &mut [Element], next: &mut u64) {
             });
         }
         e.bind = e.bind.map(|b| b.and_then(|b| ids.get(&b.id).map(|&id| Bind { id, ..b })));
+        if let Some(&id) = target_id(&e.link).and_then(|id| ids.get(&id)) {
+            e.link = to_shape(id);
+        }
     }
 }
 

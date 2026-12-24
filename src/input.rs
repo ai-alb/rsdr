@@ -286,6 +286,8 @@ impl App {
             (i.key_down(egui::Key::Space), i.modifiers.shift, p.primary_down(), p.primary_pressed(), p.press_origin(), p.latest_pos())
         });
 
+        // another tool gives up choosing a shape to link to
+        self.link_box.picking &= self.tool == Tool::Select;
         self.file_drag(ui.ctx(), down, at);
         self.context_menu(resp, to_drawing);
 
@@ -307,8 +309,10 @@ impl App {
         // a press counts even if the button is already up again in the same frame
         if self.tool == Tool::Select && !space && pressed && resp.contains_pointer() && !self.selection.busy() {
             if let Some(p) = pressed_at.or(at) {
-                // the mark of a link opens it and selects nothing
-                if !self.press_mark(p, origin) && !self.press_for_file(p, to_drawing(p), free) {
+                if self.link_box.picking {
+                    self.pick_link(to_drawing(p));
+                } else if !self.press_mark(p, origin) && !self.press_for_file(p, to_drawing(p), free) {
+                    // (the mark of a link opens it and selects nothing)
                     self.selection.press(&self.drawing, to_drawing(p), shift, view.zoom);
                 }
             }

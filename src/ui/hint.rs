@@ -21,6 +21,9 @@ impl App {
         if self.typing.is_some() {
             return Some("{Esc} or {Ctrl+Enter} to finish");
         }
+        if self.link_box.picking {
+            return Some("Click the shape to link to; {Esc} to cancel");
+        }
         match self.tool {
             Tool::Hand => Some("Drag to move the view"),
             Tool::Text => Some("Click to type; with Select, double-click does the same"),
