@@ -36,6 +36,7 @@ mod overlay;
 mod panel;
 mod picture;
 mod png;
+mod recognise;
 mod pointing;
 mod saver;
 mod search;

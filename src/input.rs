@@ -475,7 +475,7 @@ impl App {
             let cursor = match self.tool {
                 _ if self.selection.keyed() => egui::CursorIcon::Grabbing,
                 _ if hand => egui::CursorIcon::Grab,
-                Tool::Draw(_) | Tool::Note | Tool::Bucket | Tool::Lasso => egui::CursorIcon::Crosshair,
+                Tool::Draw(_) | Tool::AutoShape | Tool::Note | Tool::Bucket | Tool::Lasso => egui::CursorIcon::Crosshair,
                 // the ring is painted instead
                 Tool::Erase | Tool::Laser => egui::CursorIcon::None,
                 Tool::Text => egui::CursorIcon::Text,

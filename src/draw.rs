@@ -27,7 +27,13 @@ impl App {
         // the click that starts a line must not also set its second point
         let mut started = false;
 
-        if let Tool::Draw(shape) = self.tool {
+        // `Draw to shape` draws with the pen, and looks at the stroke when it ends
+        let drawing = match self.tool {
+            Tool::Draw(shape) => Some(shape),
+            Tool::AutoShape => Some(Shape::Pen),
+            _ => None,
+        };
+        if let Some(shape) = drawing {
             // the pen starts on the press, so that a tap leaves a dot
             let starts = if shape == Shape::Pen { pressed && resp.contains_pointer() } else { resp.drag_started_by(egui::PointerButton::Primary) };
             let clicking = shape.is_line() && clicked;
@@ -122,7 +128,11 @@ impl App {
         if draft.element().note.is_some() {
             self.drag_note(draft.element().clone());
         } else if draft.is_meant(self.view.zoom) {
-            self.add_drawn(draft.element().clone(), free, fixed);
+            let mut element = draft.element().clone();
+            if self.tool == Tool::AutoShape {
+                element = crate::recognise::shape(&element, self.view.zoom).unwrap_or(element);
+            }
+            self.add_drawn(element, free, fixed);
         }
     }
 
@@ -141,8 +151,8 @@ impl App {
         }
         self.history.record(before, &self.drawing.elements);
         self.revision += 1;
-        // the pen stays: writing takes many strokes
-        if !self.keep_tool && shape != Shape::Pen {
+        // the pen stays: writing takes many strokes. So does `Draw to shape`
+        if !self.keep_tool && shape != Shape::Pen && self.tool != Tool::AutoShape {
             self.tool = Tool::Select;
             self.selection.only(id);
         }

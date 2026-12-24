@@ -32,6 +32,7 @@ acts! {
     Bucket, "bucket", "Bucket fill", "B";
     Lasso, "lasso", "Lasso", "M";
     Laser, "laser", "Laser pointer", "K";
+    AutoShape, "auto_shape", "Draw to shape", "Shift+X";
     KeepTool, "keep_tool", "Keep the tool", "Q";
     ZoomIn, "zoom_in", "Zoom in", "Plus Ctrl+Plus";
     ZoomOut, "zoom_out", "Zoom out", "Minus Ctrl+Minus";

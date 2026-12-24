@@ -32,6 +32,8 @@ pub enum Tool {
     Lasso,
     /// Drag to point at things with a fading trail.
     Laser,
+    /// Draw freehand, and get the shape that was meant.
+    AutoShape,
     /// Drag the edges of the picture with this id.
     Crop(u64),
     Draw(Shape),

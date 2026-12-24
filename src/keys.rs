@@ -119,6 +119,7 @@ impl App {
             Act::Bucket => self.choose_tool(Tool::Bucket),
             Act::Lasso => self.choose_tool(Tool::Lasso),
             Act::Laser => self.choose_tool(Tool::Laser),
+            Act::AutoShape => self.choose_tool(Tool::AutoShape),
             Act::KeepTool => self.keep_tool = !self.keep_tool,
             Act::ZoomIn => return Some(Command::ZoomIn),
             Act::ZoomOut => return Some(Command::ZoomOut),

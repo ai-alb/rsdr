@@ -25,7 +25,7 @@ const APART: f32 = 10.0;
 /// How long a message stays.
 const NOTE_SECONDS: f64 = 1.5;
 
-const TOOLS: [(Tool, Icon, Act, &str); 15] = [
+const TOOLS: [(Tool, Icon, Act, &str); 16] = [
     (Tool::Hand, Icon::Hand, Act::Hand, "Hand: drag to move the view"),
     (Tool::Select, Icon::Select, Act::Select, "Select: click or drag around shapes, Shift to add"),
     (Tool::Lasso, Icon::Lasso, Act::Lasso, "Lasso: drag a loop round shapes to select them, Shift to add"),
@@ -35,6 +35,7 @@ const TOOLS: [(Tool, Icon, Act, &str); 15] = [
     (Tool::Draw(Shape::Arrow), Icon::Arrow, Act::Arrow, "Arrow: drag to draw, Shift for 15 degree steps"),
     (Tool::Draw(Shape::Line), Icon::Line, Act::Line, "Line: drag to draw, Shift for 15 degree steps"),
     (Tool::Draw(Shape::Pen), Icon::Pen, Act::Pen, "Pen: drag to draw freehand"),
+    (Tool::AutoShape, Icon::AutoShape, Act::AutoShape, "Draw to shape: draw a box, diamond, oval, line or arrow by hand"),
     (Tool::Text, Icon::Text, Act::Text, "Text: click to type; Esc or Ctrl+Enter ends"),
     (Tool::Note, Icon::Note, Act::Note, "Sticky note: click, or drag to size it, then type"),
     (Tool::Erase, Icon::Eraser, Act::Eraser, "Eraser: drag over shapes, release to remove them; hold Alt to keep"),
