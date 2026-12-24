@@ -373,7 +373,7 @@ fn flatten_euler(
         return;
     }
 
-    let tol = 0.25;
+    let tol = 0.1;
     var t0_u = 0u;
     var dt = 1.0;
     var last_p = p0;
