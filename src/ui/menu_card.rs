@@ -94,6 +94,9 @@ impl App {
                 sheet.jxl = Jxl::from_code(i as u8);
             }
         }
+        if self.drawing.elements.iter().any(|e| e.picture.is_some()) && sheet::line(ui, Some(Glyph::Picture), "Re-encode pictures\u{2026}", "", "Make the pictures already in this drawing smaller").clicked() {
+            self.open_reencode();
+        }
 
         widgets::divider(ui);
         let tip = self.keymap.tip("See and change every key", Act::Help);

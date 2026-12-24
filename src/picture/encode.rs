@@ -42,17 +42,25 @@ const MOST_PIXELS: u64 = 40_000_000;
 
 /// `picture` as JPEG XL if the mode asks for it and that is smaller, and the bytes saved.
 pub fn applied(picture: Picture, mode: Jxl) -> (Picture, usize) {
+    match smaller(&picture, mode) {
+        Some(new) => new,
+        None => (picture, 0),
+    }
+}
+
+/// The smaller JPEG XL picture and the bytes it saves, if there is one.
+pub fn smaller(picture: &Picture, mode: Jxl) -> Option<(Picture, usize)> {
     // the encoder is young: a panic in it leaves the picture as it was
-    let smaller = std::panic::catch_unwind(|| encoded(&picture.bytes, mode)).unwrap_or(None);
-    let Some(mut new) = smaller.and_then(|bytes| Picture::new(bytes).ok()) else { return (picture, 0) };
+    let bytes = std::panic::catch_unwind(|| encoded(&picture.bytes, mode)).ok()??;
+    let mut new = Picture::new(bytes).ok()?;
     if (new.width, new.height) != (picture.width, picture.height) {
-        return (picture, 0);
+        return None;
     }
     let saved = picture.bytes.len() - new.bytes.len();
-    if let Some(origin) = picture.origin {
-        new = new.from_file(origin);
+    if let Some(origin) = &picture.origin {
+        new = new.from_file(origin.clone());
     }
-    (new, saved)
+    Some((new, saved))
 }
 
 /// The JPEG XL bytes, only if they are good and smaller. SVG, GIF, AVIF, JXL and animations

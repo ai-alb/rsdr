@@ -7,6 +7,7 @@ use eframe::egui::{self, vec2, Align2};
 
 use super::export::Window;
 use super::font_list::FontList;
+use super::reencode::Reencode;
 use super::icons::Icon;
 use super::minimap_card::MiniMap;
 use super::reveal::{self, Area, BOTTOM, LEFT, RIGHT, TOP};
@@ -58,6 +59,8 @@ pub(crate) struct Chrome {
     pub keys: super::help::KeysWindow,
     /// The window with every font, while it is open.
     pub fonts: Option<FontList>,
+    /// The window that re-encodes pictures, while it is open.
+    pub reencode: Option<Reencode>,
     /// The export window, while it is open.
     pub export: Option<Window>,
     /// `Tab` was pressed: switch auto-hide.
@@ -70,7 +73,7 @@ pub(crate) struct Chrome {
 impl Chrome {
     /// A window lies over the drawing: keys and clicks are its own.
     pub(crate) fn covered(&self) -> bool {
-        self.export.is_some() || self.help || self.fonts.is_some()
+        self.export.is_some() || self.help || self.fonts.is_some() || self.reencode.is_some()
     }
 }
 
