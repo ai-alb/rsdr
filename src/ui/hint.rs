@@ -45,7 +45,7 @@ impl App {
             Tool::Laser => Some("Drag to point; the trail fades and is not saved"),
             Tool::Text => Some("Click to type; with Select, double-click does the same"),
             Tool::Erase => Some("Hold {Alt} to unmark"),
-            Tool::Note => Some("Click to put down a note, then type; {Esc} to finish"),
+            Tool::Note => Some("Click for a note or drag to size it (Shift: any shape), then type; {Esc} to finish"),
             Tool::Bucket => Some("Click inside a shape to fill it with the chosen background"),
             Tool::Draw(Shape::Pen) => Some("Drag to draw, release to finish"),
             Tool::Draw(Shape::Arrow) => Some("Drag, or click point by point; {A} again for the next arrow type; {Alt} fixes an end on its spot, {Ctrl} leaves it unattached"),

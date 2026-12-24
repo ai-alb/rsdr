@@ -419,13 +419,9 @@ impl App {
             }
         }
 
-        if matches!(self.tool, Tool::Note | Tool::Bucket) && !space && resp.clicked() {
+        if self.tool == Tool::Bucket && !space && resp.clicked() {
             if let Some(p) = at {
-                if self.tool == Tool::Note {
-                    self.put_note(to_drawing(p));
-                } else {
-                    self.pour(to_drawing(p));
-                }
+                self.pour(to_drawing(p));
             }
         }
 

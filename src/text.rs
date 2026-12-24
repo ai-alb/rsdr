@@ -39,7 +39,7 @@ fn family(face: Face) -> FontFamily<'static> {
 
 /// `wrap`: the widest a line may be; `None`: lines end only where typed.
 fn layout(text: &str, face: Face, size: f64, wrap: Option<f64>) -> Layout<()> {
-    build(text, face, size, wrap, OverflowWrap::Normal)
+    build(text, face, size, wrap, if wrap.is_some() { OverflowWrap::Anywhere } else { OverflowWrap::Normal })
 }
 
 /// `long`: what happens to a word wider than a line.

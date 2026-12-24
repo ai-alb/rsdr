@@ -36,7 +36,7 @@ const TOOLS: [(Tool, Icon, Act, &str); 14] = [
     (Tool::Draw(Shape::Line), Icon::Line, Act::Line, "Line: drag to draw, Shift for 15 degree steps"),
     (Tool::Draw(Shape::Pen), Icon::Pen, Act::Pen, "Pen: drag to draw freehand"),
     (Tool::Text, Icon::Text, Act::Text, "Text: click to type; Esc or Ctrl+Enter ends"),
-    (Tool::Note, Icon::Note, Act::Note, "Sticky note: click to put one down and type"),
+    (Tool::Note, Icon::Note, Act::Note, "Sticky note: click, or drag to size it, then type"),
     (Tool::Erase, Icon::Eraser, Act::Eraser, "Eraser: drag over shapes, release to remove them; hold Alt to keep"),
     (Tool::Bucket, Icon::Bucket, Act::Bucket, "Bucket fill: click a shape to give it the chosen background"),
     (Tool::Laser, Icon::Laser, Act::Laser, "Laser pointer: drag to point; the trail fades"),

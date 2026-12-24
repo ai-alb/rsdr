@@ -30,6 +30,7 @@ mod link;
 mod links;
 mod menu;
 mod minimap;
+mod note;
 mod overlay;
 mod panel;
 mod picture;

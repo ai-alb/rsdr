@@ -109,7 +109,7 @@ fn path(out: &mut String, item: &Item, place: Affine) {
 
 /// The element's text, one `<text>` for each line. `place`: from its upright form to the page.
 fn words(out: &mut String, e: &Element, place: Affine, ink: Rgb) {
-    let (face, size) = (e.style.face, e.style.size);
+    let (face, size) = (e.style.face, crate::label::size(e));
     // a label wraps inside its shape; a text takes the box of its letters
     let label = e.shape != Shape::Text;
     let (lines, height) = text::lines(&e.text, face, size, label.then(|| crate::label::room(e)));

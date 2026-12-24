@@ -45,6 +45,24 @@ impl App {
                 }
             }
         }
+        if self.tool == Tool::Note && !space {
+            if resp.drag_started_by(egui::PointerButton::Primary) && self.draft.is_none() && self.typing.is_none() {
+                if let Some(p) = pressed_at.or(at) {
+                    self.selection.clear();
+                    let mut draft = Draft::note(self.style, self.next_seed, to_drawing(p));
+                    draft.snapping = snapping;
+                    draft.aim(Targets::new(&self.drawing.elements, &BTreeSet::new()), view.zoom);
+                    self.draft = Some(draft);
+                    self.next_seed += 1;
+                }
+            }
+            // on release, so a press that closed the text box does not put down another at once
+            if clicked {
+                if let Some(p) = at {
+                    self.put_note(to_drawing(p));
+                }
+            }
+        }
         if let Some(draft) = &mut self.draft {
             draft.snapping = snapping;
             // every movement since the last frame, so a quick stroke keeps its bends. A stroke with
@@ -101,7 +119,9 @@ impl App {
     /// Put the shape being made on the drawing, if it is big enough to be meant.
     fn finish_draft(&mut self, free: bool, fixed: bool) {
         let Some(draft) = self.draft.take() else { return };
-        if draft.is_meant(self.view.zoom) {
+        if draft.element().note.is_some() {
+            self.drag_note(draft.element().clone());
+        } else if draft.is_meant(self.view.zoom) {
             self.add_drawn(draft.element().clone(), free, fixed);
         }
     }

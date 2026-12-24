@@ -98,7 +98,8 @@ impl App {
         let before = self.drawing.elements.clone();
         // the text tool always makes free text; a double click also reaches inside unfilled shapes
         let boxed = match under {
-            Some(e) if e.shape == Shape::Text => Some(e.id),
+            // the text tool writes on a note too, so the letters stay on it
+            Some(e) if e.shape == Shape::Text || e.note.is_some() => Some(e.id),
             _ if over_shapes => None,
             Some(e) if e.shape.is_box() || e.shape.is_line() => Some(e.id),
             Some(_) => return false,
@@ -111,7 +112,7 @@ impl App {
                 self.next_seed += 1;
                 // the pointer is in the middle of the first line
                 let from = at - Vec2::new(0.0, self.style.size * 0.625);
-                let mut element = Element { id, shape: Shape::Text, from, to: from, mid: Vec::new(), angle: 0.0, style: self.style, seed: id, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false };
+                let mut element = Element { id, shape: Shape::Text, from, to: from, mid: Vec::new(), angle: 0.0, style: self.style, seed: id, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None };
                 element.fit();
                 self.drawing.add(element);
                 self.start_typing(id, before);
@@ -216,11 +217,11 @@ impl App {
         // free text grows from its corner; a label is centred in its shape and wraps to it
         let wrap = (element.shape.is_box() || element.shape.is_line()).then(|| label::room(&element));
         let origin = match wrap {
-            Some(room) => label::corner(&element, text::wrapped_height(&element.text, element.style.face, element.style.size, room)),
+            Some(room) => label::corner(&element, text::wrapped_height(&element.text, element.style.face, label::size(&element), room)),
             None => rect.origin(),
         };
         let at = self.view.affine() * origin;
-        let size = ((element.style.size * zoom) as f32).clamp(SIZES.0, SIZES.1);
+        let size = ((label::size(&element) * zoom) as f32).clamp(SIZES.0, SIZES.1);
         let [r, g, b] = theme::shown(element.ink(), Role::Stroke, self.dark);
         let color = egui::Color32::from_rgb(r, g, b);
         let width = wrap.map_or_else(|| (rect.width() * zoom) as f32 + size, |room| (room * zoom) as f32);
@@ -294,6 +295,14 @@ impl App {
             let mut new = element;
             new.text = typed;
             new.fit();
+            // a note grows as it is typed on: the paper shown under the letters grows with it
+            if new.note.is_some() {
+                if let Some(typing) = &mut self.typing {
+                    let mut blank = new.clone();
+                    blank.text.clear();
+                    typing.blank = Arc::new(blank);
+                }
+            }
             if let Some(slot) = Arc::make_mut(&mut self.drawing.elements).iter_mut().find(|e| e.id == id) {
                 *slot = Arc::new(new);
             }

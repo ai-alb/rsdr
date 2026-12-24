@@ -98,10 +98,23 @@ fn build(e: &Element, letters: bool) -> shapes::Element {
         let soft = style.round && e.shape == Shape::Diamond;
         let corners = polygon(e.shape, r).map(|c| if radius > 0.0 { rounded(r, radius) } else if soft { diamond::polygon(r) } else { c.to_vec() });
         let curves = if radius > 0.0 { Some(true_curves(r, radius)) } else if soft { Some(diamond::true_curves(r)) } else { None };
-        if style.fill != Fill::None {
+        if e.note.is_some() {
+            // paper on its shadow; a note has no outline
+            let mut path = BezPath::new();
+            match (&curves, &corners) {
+                (Some(c), _) => path = c.clone(),
+                (None, Some(c)) => polyline(&mut path, c),
+                (None, None) => {}
+            }
+            let mut shadow = path.clone();
+            shadow.apply_affine(vello_common::kurbo::Affine::translate((crate::note::SHADOW, crate::note::SHADOW)));
+            items.push(Item { path: shadow, paint: Paint::Fill, color: crate::note::SHADE });
+            items.push(Item { path, paint: Paint::Fill, color: style.fill_color });
+        } else if style.fill != Fill::None {
             items.push(fill(e, r, corners.as_deref(), curves.as_ref(), &mut fill_rng));
         }
         match &corners {
+            _ if e.note.is_some() => {}
             Some(_) if amount == 0.0 && curves.is_some() => outline.extend(curves.iter().flat_map(|c| c.elements().iter().copied())),
             Some(c) if amount == 0.0 => polyline(&mut outline, c),
             Some(_) if radius > 0.0 => rounded_outline(&mut outline, r, radius, amount, &mut rng),
@@ -116,6 +129,9 @@ fn build(e: &Element, letters: bool) -> shapes::Element {
         outline = dashed(outline, style.dash, style.width);
     }
     items.push(Item { path: outline, paint: Paint::Stroke(style.width), color: style.stroke });
+    if let Some(path) = crate::note::date_path(e) {
+        items.push(Item { path, paint: Paint::Solid, color: e.ink() });
+    }
     if letters && (e.shape.is_box() || e.shape.is_line()) && !e.text.is_empty() {
         items.push(Item { path: crate::label::outline(e), paint: Paint::Solid, color: e.ink() });
     }
@@ -461,7 +477,7 @@ mod tests {
 
     fn made(shape: Shape, fill: Fill, look: Look) -> shapes::Element {
         let style = Style { fill, look, ..Style::default() };
-        element(&Element { id: 7, shape, from: Point::new(500.0, 400.0), to: Point::new(700.0, 520.0), mid: Vec::new(), angle: 0.0, style, seed: 7, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false })
+        element(&Element { id: 7, shape, from: Point::new(500.0, 400.0), to: Point::new(700.0, 520.0), mid: Vec::new(), angle: 0.0, style, seed: 7, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None })
     }
 
     #[test]
@@ -494,7 +510,7 @@ mod tests {
     fn corners_dashes_and_opacity() {
         let of = |round, dash, look, opacity| {
             let style = Style { round, dash, look, opacity, fill: Fill::Hatch, ..Style::default() };
-            element(&Element { id: 1, shape: Shape::Rectangle, from: Point::ZERO, to: Point::new(200.0, 120.0), mid: Vec::new(), angle: 0.0, style, seed: 1, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false })
+            element(&Element { id: 1, shape: Shape::Rectangle, from: Point::ZERO, to: Point::new(200.0, 120.0), mid: Vec::new(), angle: 0.0, style, seed: 1, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None })
         };
         let moves = |e: &shapes::Element| e.items()[1].path.elements().iter().filter(|p| matches!(p, kurbo::PathEl::MoveTo(_))).count();
         assert_eq!(moves(&of(false, Dash::Solid, Look::Clean, 100)), 1);
@@ -523,7 +539,7 @@ mod tests {
         use Head::*;
         let of = |shape, tail, head| {
             let style = Style { tail, head, ..Style::default() };
-            element(&Element { id: 1, shape, from: Point::ZERO, to: Point::new(200.0, 0.0), mid: Vec::new(), angle: 0.0, style, seed: 1, text: String::new(), bind: [Option::None; 2], pins: Vec::new(), picture: Option::None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false })
+            element(&Element { id: 1, shape, from: Point::ZERO, to: Point::new(200.0, 0.0), mid: Vec::new(), angle: 0.0, style, seed: 1, text: String::new(), bind: [Option::None; 2], pins: Vec::new(), picture: Option::None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None })
         };
         let bare = of(Shape::Arrow, None, None).items()[0].path.elements().len();
         for kind in [Open, Double, Half, Triangle, HollowTriangle, Diamond, HollowDiamond, Dot, HollowDot, Bar, Crow, Cross] {

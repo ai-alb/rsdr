@@ -106,6 +106,7 @@ fn blank(shape: Shape, from: Point, to: Point, style: Style) -> Element {
         link: String::new(),
         groups: Vec::new(),
         locked: false,
+        note: None,
     }
 }
 
@@ -245,6 +246,11 @@ impl<'a> Reading<'a> {
                 };
                 let mut e = blank(shape, origin, origin + size.to_vec2(), style);
                 e.angle = angle;
+                if kind == "stickynote" {
+                    let number = |key: &str| v.get(key).and_then(Value::as_f64);
+                    let base = number("baseHeight").filter(|h| *h > 0.0 && *h <= size.height).unwrap_or(size.height).max(1.0);
+                    e.note = Some(crate::note::Note { day: crate::note::day_of(number("created").unwrap_or(-1.0)), base });
+                }
                 e
             }
             "line" | "arrow" => {

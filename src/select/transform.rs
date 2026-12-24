@@ -80,6 +80,7 @@ pub(super) fn resized(e: &Element, scale: Scale) -> Element {
         let middle = new.extent().center();
         new = moved_by(&new, e.turn() * middle - middle);
     }
+    crate::note::resized(&mut new, scale.x, scale.y);
     new
 }
 
@@ -113,6 +114,7 @@ pub(super) fn scaled(e: &Element, scale: Scale) -> Element {
         }
     }
     mirror_crossed(&mut new, scale);
+    crate::note::resized(&mut new, scale.x, scale.y);
     new
 }
 

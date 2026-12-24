@@ -2,29 +2,50 @@
 
 use std::sync::Arc;
 
-use vello_common::kurbo::{Point, Vec2};
+use vello_common::kurbo::{Point, Rect, Vec2};
 
 use crate::app::App;
-use crate::doc::{Element, Fill, Look, Shape, Style};
+use crate::doc::{Element, Fill, Look, Style};
 use crate::links;
-use crate::tools::Tool;
+use crate::note;
+use crate::tools::{Draft, Tool};
 
-/// Side of a new note, in drawing units.
-const NOTE_SIDE: f64 = 200.0;
-const NOTE_PAPER: [u8; 3] = [255, 236, 153];
+/// The settings of a new note: yellow paper, ready for the chosen ink and font.
+pub(crate) fn paper(style: Style) -> Style {
+    Style { fill: Fill::Solid, fill_color: note::PAPER, width: 1.0, look: Look::Clean, round: true, ..style }
+}
 
 impl App {
-    /// A square of yellow paper with its middle at `at`, ready to be written on.
+    /// A click: a square of paper of the usual size with its middle at `at`.
     pub(crate) fn put_note(&mut self, at: Point) {
         if self.busy() || self.typing.is_some() {
             return;
         }
-        let before = self.drawing.elements.clone();
-        let id = self.next_seed;
+        let half = Vec2::new(note::SIDE, note::SIDE) / 2.0;
+        let mut element = Draft::note(self.style, self.next_seed, at - half).element().clone();
+        element.to = at + half;
         self.next_seed += 1;
-        let half = Vec2::new(NOTE_SIDE, NOTE_SIDE) / 2.0;
-        let style = Style { fill: Fill::Solid, fill_color: NOTE_PAPER, width: 1.0, look: Look::Clean, round: false, ..self.style };
-        let element = Element { id, shape: Shape::Rectangle, from: at - half, to: at + half, mid: Vec::new(), angle: 0.0, style, seed: id, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false };
+        self.add_note(element);
+    }
+
+    /// A drag ended: the note takes the size dragged out, from the corner the drag began at.
+    pub(crate) fn drag_note(&mut self, mut element: Element) {
+        let least = note::smallest(element.style.size);
+        let (from, to) = (element.from, element.to);
+        let side = |from: f64, to: f64, least: f64| from + (to - from).abs().max(least).copysign(to - from);
+        let end = Point::new(side(from.x, to.x, least.x), side(from.y, to.y, least.y));
+        let rect = Rect::from_points(from, end);
+        (element.from, element.to) = (rect.origin(), Point::new(rect.x1, rect.y1));
+        if let Some(n) = &mut element.note {
+            n.base = rect.height();
+        }
+        self.add_note(element);
+    }
+
+    /// Put the note on the drawing, ready to be written on.
+    fn add_note(&mut self, element: Element) {
+        let before = self.drawing.elements.clone();
+        let id = element.id;
         self.drawing.add(element);
         self.start_typing(id, before);
     }

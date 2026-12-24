@@ -1,6 +1,7 @@
 //! The `.rsdraw` file (JSON) for import and export, and the names elements are stored under.
 //! No `egui` here, so it can be tested on its own.
 
+use crate::note::Note;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -18,8 +19,9 @@ const APP: &str = "rsdraw";
 /// version 9 no mirrored pictures; version 10 no pen pressure; version 11 no fixed ends;
 /// version 12 no links; version 13 no groups; version 14 no picture names;
 /// version 15 no locked shapes;
-/// version 16 no text alignment; version 18 no label colour of its own.
-const VERSION: u64 = 19;
+/// version 16 no text alignment; version 18 no label colour of its own;
+/// version 19 no sticky notes.
+const VERSION: u64 = 20;
 /// The longest text of one element, in bytes.
 pub const MOST_TEXT: usize = 100_000;
 /// Coordinates further out than this are a damaged file.
@@ -140,7 +142,8 @@ pub fn sound(e: &Element) -> bool {
     let pins = e.pins.len() <= MOST_PINS && e.pins.iter().flatten().all(|p| [p.x, p.y].iter().all(|v| v.is_finite() && v.abs() <= FAR));
     let text = e.text.len() <= MOST_TEXT && (TEXT_SIZES.0..=TEXT_SIZES.1).contains(&e.style.size);
     let framed = e.picture.is_some() == (e.shape == Shape::Image);
-    framed && near && bends && pins && text && e.bind.iter().flatten().all(bind_sound) && e.id < MOST && e.seed < MOST && e.angle.is_finite() && e.style.width > 0.0 && e.style.width <= WIDEST && (1..=100).contains(&e.style.opacity)
+    let papered = e.note.map_or(true, |n| n.base > 0.0 && n.base <= FAR);
+    papered && framed && near && bends && pins && text && e.bind.iter().flatten().all(bind_sound) && e.id < MOST && e.seed < MOST && e.angle.is_finite() && e.style.width > 0.0 && e.style.width <= WIDEST && (1..=100).contains(&e.style.opacity)
 }
 
 pub fn write(elements: &[Arc<Element>]) -> String {
@@ -180,6 +183,7 @@ pub fn write(elements: &[Arc<Element>]) -> String {
                 "link": e.link,
                 "groups": e.groups,
                 "locked": e.locked,
+                "note": e.note.map(|n| json!([n.day, n.base])),
             })
         })
         .collect();
@@ -310,7 +314,15 @@ fn element(v: &Value, pictures: &HashMap<u64, Arc<Picture>>) -> Option<Element> 
     if groups.len() > MOST_GROUPS || groups.iter().any(|&g| g >= MOST) {
         return None;
     }
+    let note = match v.get("note") {
+        None | Some(Value::Null) => None,
+        Some(n) => match n.as_array()?.as_slice() {
+            [day, base] => Some(Note { day: u32::try_from(day.as_u64()?).ok()?, base: base.as_f64()? }),
+            _ => return None,
+        },
+    };
     let mut e = Element {
+        note,
         groups,
         locked: v.get("locked").and_then(Value::as_bool).unwrap_or(false),
         link,
@@ -374,7 +386,7 @@ mod tests {
     #[test]
     fn a_file_reads_back_as_written() {
         let style = Style { fill: Fill::Hatch, look: Look::Rough, round: true, dash: Dash::Dotted, opacity: 30, line: LineShape::Curved, tail: Head::Dot, head: Head::Crow, ..Style::default() };
-        let e = Element { id: 0, shape: Shape::Diamond, from: Point::new(-3.5, 0.1), to: Point::new(100.0, 40.0), mid: vec![Point::new(7.5, -2.0)], angle: 0.7, style, seed: 9, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false };
+        let e = Element { id: 0, shape: Shape::Diamond, from: Point::new(-3.5, 0.1), to: Point::new(100.0, 40.0), mid: vec![Point::new(7.5, -2.0)], angle: 0.7, style, seed: 9, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None };
         let text = write(&[Arc::new(e.clone())]);
         assert_eq!(read(&text), Ok(vec![e]));
         assert!(read(&text.replace("diamond", "star")).is_err());
@@ -390,7 +402,7 @@ mod tests {
 
     #[test]
     fn attached_ends_come_back() {
-        let mut e = Element { id: 4, shape: Shape::Arrow, from: Point::ZERO, to: Point::new(10.0, 0.0), mid: Vec::new(), angle: 0.0, style: Style::default(), seed: 4, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false };
+        let mut e = Element { id: 4, shape: Shape::Arrow, from: Point::ZERO, to: Point::new(10.0, 0.0), mid: Vec::new(), angle: 0.0, style: Style::default(), seed: 4, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None };
         e.bind = [None, Some(Bind { id: 2, fx: -1.0, fy: 0.25, inside: true, fixed: true })];
         let text = write(&[Arc::new(e.clone())]);
         assert_eq!(read(&text), Ok(vec![e]));
@@ -400,7 +412,7 @@ mod tests {
     #[test]
     fn text_comes_back_with_its_font_and_size() {
         let style = Style { face: Face::Code, size: 52.0, ..Style::default() };
-        let mut e = Element { id: 0, shape: Shape::Text, from: Point::new(5.0, 6.0), to: Point::new(5.0, 6.0), mid: Vec::new(), angle: 0.0, style, seed: 3, text: "one\ntwo \"three\"".into(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false };
+        let mut e = Element { id: 0, shape: Shape::Text, from: Point::new(5.0, 6.0), to: Point::new(5.0, 6.0), mid: Vec::new(), angle: 0.0, style, seed: 3, text: "one\ntwo \"three\"".into(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None };
         e.fit();
         assert_eq!(read(&write(&[Arc::new(e.clone())])).unwrap(), [e]);
     }
@@ -420,7 +432,7 @@ mod tests {
         let mut bytes = std::io::Cursor::new(Vec::new());
         image::RgbaImage::new(3, 2).write_to(&mut bytes, image::ImageFormat::Png).unwrap();
         let picture = Some(Arc::new(Picture::new(bytes.into_inner()).unwrap()));
-        let e = Element { id: 1, shape: Shape::Image, from: Point::ZERO, to: Point::new(3.0, 2.0), mid: Vec::new(), angle: 0.0, style: Style::default(), seed: 1, text: String::new(), bind: [None; 2], pins: Vec::new(), picture, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false };
+        let e = Element { id: 1, shape: Shape::Image, from: Point::ZERO, to: Point::new(3.0, 2.0), mid: Vec::new(), angle: 0.0, style: Style::default(), seed: 1, text: String::new(), bind: [None; 2], pins: Vec::new(), picture, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None };
         // two elements, one stored picture
         let text = write(&[Arc::new(e.clone()), Arc::new(e.clone())]);
         assert_eq!(text.matches("iVBOR").count(), 1);

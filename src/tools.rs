@@ -50,7 +50,14 @@ pub struct Draft {
 impl Draft {
     /// `number` is new for every shape: it is its id and fixes its wobble.
     pub fn new(shape: Shape, style: Style, number: u64, at: Point) -> Self {
-        Self { element: Element { id: number, shape, from: at, to: at, mid: Vec::new(), angle: 0.0, style, seed: number, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false }, targets: None, snapping: false, guides: Vec::new(), clicking: false }
+        Self { element: Element { id: number, shape, from: at, to: at, mid: Vec::new(), angle: 0.0, style, seed: number, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None }, targets: None, snapping: false, guides: Vec::new(), clicking: false }
+    }
+
+    /// A sticky note being dragged to its size.
+    pub fn note(style: Style, number: u64, at: Point) -> Self {
+        let mut draft = Self::new(Shape::Rectangle, crate::tool_extra::paper(style), number, at);
+        draft.element.note = Some(crate::note::Note { day: crate::note::today(), base: crate::note::SIDE });
+        draft
     }
 
     /// Give the shape things to snap to and pull its start onto them. The pen never snaps.
@@ -77,6 +84,8 @@ impl Draft {
         }
         self.guides.clear();
         let anchor = self.anchor();
+        // a note stays square unless Shift frees it, the other way round from a shape
+        let constrain = constrain != self.element.note.is_some();
         self.element.to = match &self.targets {
             // a line's step is taken from its last set point
             _ if constrain => constrained(self.element.shape, anchor, to),

@@ -312,6 +312,8 @@ pub struct Element {
     pub groups: Vec<u64>,
     /// Left where it is: cannot be picked, marked or erased.
     pub locked: bool,
+    /// A box shape that is a sticky note.
+    pub note: Option<crate::note::Note>,
 }
 
 /// Most groups one element can be in.
@@ -323,6 +325,7 @@ impl Element {
     /// Give a text element the box its letters take now, keeping its top left corner where it
     /// is. Other shapes are left alone.
     pub fn fit(&mut self) {
+        crate::note::fit(self);
         if self.shape == Shape::Text {
             let at = self.rect().origin();
             self.from = at;

@@ -24,12 +24,20 @@ pub fn room(e: &Element) -> f64 {
         return (length * PART).max(e.style.size * LEAST);
     }
     let width = e.rect().width();
+    if e.note.is_some() {
+        return (width - 2.0 * crate::note::PAD).max(16.0);
+    }
     let room = match e.shape {
         Shape::Ellipse => width * 0.75,
         Shape::Diamond => width * 0.55,
         _ => width - PAD,
     };
     room.max(e.style.size)
+}
+
+/// The size the label's letters are drawn at.
+pub fn size(e: &Element) -> f64 {
+    crate::note::size(e)
 }
 
 /// The top left corner of a label `height` high, in the shape's upright form.
@@ -39,6 +47,15 @@ pub fn corner(e: &Element, height: f64) -> Point {
         return Point::new(middle.x - room(e) / 2.0, middle.y - height / 2.0);
     }
     let rect = e.rect();
+    if e.note.is_some() {
+        let (first, last) = (rect.y0 + crate::note::PAD, rect.y1 - crate::note::PAD - crate::note::FOOTER - height);
+        let top = match e.style.valign {
+            VAlign::Top => first,
+            VAlign::Middle => (rect.center().y - height / 2.0).min(last).max(first),
+            VAlign::Bottom => last,
+        };
+        return Point::new(rect.center().x - room(e) / 2.0, top);
+    }
     // the outline of an ellipse or diamond is further in at the top and bottom
     let inset = match e.shape {
         Shape::Ellipse => rect.height() * 0.125,
@@ -55,7 +72,7 @@ pub fn corner(e: &Element, height: f64) -> Point {
 
 /// The outlines of the label's letters, in the shape's upright form.
 pub fn outline(e: &Element) -> BezPath {
-    let (face, size, width) = (e.style.face, e.style.size, room(e));
+    let (face, size, width) = (e.style.face, size(e), room(e));
     let corner = |height| corner(e, height);
     crate::text::outline_wrapped(&e.text, face, size, width, e.style.align.part(e.shape), corner)
 }
