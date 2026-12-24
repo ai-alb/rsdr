@@ -145,15 +145,15 @@ impl Outline {
     pub fn to_json(&self) -> Value {
         let mut steps = Vec::new();
         for step in &self.steps {
-            let (letter, points): (&str, &[[f32; 2]]) = match step {
-                Step::Move(p) => ("M", std::slice::from_ref(p)),
-                Step::Line(p) => ("L", std::slice::from_ref(p)),
-                Step::Quad(a, p) => ("Q", &[*a, *p]),
-                Step::Cubic(a, b, p) => ("C", &[*a, *b, *p]),
-                Step::Close => ("Z", &[]),
+            let (letter, points) = match *step {
+                Step::Move(p) => ("M", vec![p]),
+                Step::Line(p) => ("L", vec![p]),
+                Step::Quad(a, p) => ("Q", vec![a, p]),
+                Step::Cubic(a, b, p) => ("C", vec![a, b, p]),
+                Step::Close => ("Z", Vec::new()),
             };
             steps.push(json!(letter));
-            steps.extend(points.iter().flatten().map(|v| json!(v)));
+            steps.extend(points.into_iter().flatten().map(|v| json!(v)));
         }
         json!({ "d": steps, "fill": self.fill, "evenOdd": self.even_odd, "stroke": self.stroke })
     }
