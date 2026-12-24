@@ -4,6 +4,7 @@
 use eframe::egui::{self, vec2, Align2};
 
 use crate::app::App;
+use crate::bindings::Act;
 use crate::doc::{LineShape, Shape};
 use crate::select::any_locked;
 use crate::tools::Tool;
@@ -13,7 +14,21 @@ const DOWN: f32 = 72.0;
 /// A narrower window has the drawing tabs there.
 const NARROW: f32 = 900.0;
 
+/// The keys the texts below are written with, as far as they can be changed.
+const WRITTEN: [(&str, Act); 12] = [
+    ("{Enter}", Act::Edit), ("{Ctrl+K}", Act::Link), ("{W}", Act::Rotate), ("{Shift+O}", Act::FullSize), ("{Del}", Act::Delete), ("{Ctrl+D}", Act::Duplicate),
+    ("{S}", Act::Straighten), ("{A}", Act::Arrow), ("{Ctrl+F}", Act::Find), ("{Ctrl+G}", Act::Group), ("{Ctrl+Shift+G}", Act::Ungroup), ("{Shift+3}", Act::FillChosen),
+];
+
 impl App {
+    /// Each marked key replaced by the one in use now.
+    fn with_own_keys(&self, text: &str) -> String {
+        WRITTEN.iter().fold(text.to_string(), |text, &(mark, act)| {
+            let now = self.keymap.label(act);
+            text.replace(mark, &format!("{{{}}}", if now.is_empty() { "no key" } else { &now }))
+        })
+    }
+
     fn hint_text(&self) -> Option<&'static str> {
         if self.draft.as_ref().is_some_and(|d| d.clicking) {
             return Some("Click to set a point; double-click, {Enter} or {Esc} to finish");
@@ -62,6 +77,7 @@ impl App {
             return;
         }
         let Some(text) = self.hint_text() else { return };
+        let text = self.with_own_keys(text);
         // it never takes the pointer from the canvas
         egui::Area::new(egui::Id::unique("hint")).order(egui::Order::Background).interactable(false).anchor(Align2::CENTER_TOP, vec2(0.0, DOWN)).show(ctx, |ui| {
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);

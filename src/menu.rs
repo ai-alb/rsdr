@@ -1,6 +1,7 @@
 //! The right-click menu on the canvas: what can be done with what was clicked. A right drag
 //! still moves the view.
 
+use crate::bindings::Act;
 use eframe::egui;
 use vello_common::kurbo::Point;
 
@@ -68,7 +69,7 @@ impl App {
         if self.can_paste() && line(ui, "Paste", "Ctrl+V") {
             self.paste_copied(Some(at));
         }
-        if line(ui, "Select all", "Ctrl+A") {
+        if line(ui, "Select all", &self.keymap.label(Act::SelectAll)) {
             self.select_all();
         }
         if any_locked(&self.drawing) && line(ui, "Unlock all", "") {
@@ -83,56 +84,56 @@ impl App {
         if line(ui, "Copy", "Ctrl+C") {
             self.copy_chosen(false);
         }
-        if line(ui, "Copy as picture", "Shift+Alt+C") {
+        if line(ui, "Copy as picture", &self.keymap.label(Act::CopyPicture)) {
             self.copy_as_picture(ui.ctx());
         }
         if self.can_paste() && line(ui, "Paste", "Ctrl+V") {
             self.paste_copied(Some(at));
         }
-        if line(ui, "Duplicate", "Ctrl+D") {
+        if line(ui, "Duplicate", &self.keymap.label(Act::Duplicate)) {
             self.duplicate();
         }
-        if self.selection.elements(&self.drawing).any(|e| e.picture.is_some()) && line(ui, "Picture to 100 %", "Shift+O") {
+        if self.selection.elements(&self.drawing).any(|e| e.picture.is_some()) && line(ui, "Picture to 100 %", &self.keymap.label(Act::FullSize)) {
             self.original_size();
         }
         ui.separator();
-        if line(ui, "Copy style", "Ctrl+Alt+C") {
+        if line(ui, "Copy style", &self.keymap.label(Act::CopyStyle)) {
             self.copy_style();
         }
-        if self.copied.style.is_some() && line(ui, "Paste style", "Ctrl+Alt+V") {
+        if self.copied.style.is_some() && line(ui, "Paste style", &self.keymap.label(Act::PasteStyle)) {
             self.paste_style();
         }
         ui.separator();
-        if line(ui, "To front", "") {
+        if line(ui, "To front", &self.keymap.label(Act::ToFront)) {
             self.reorder(Order::Front);
         }
-        if line(ui, "Up one place", "]") {
+        if line(ui, "Up one place", &self.keymap.label(Act::Raise)) {
             self.reorder(Order::Forward);
         }
-        if line(ui, "Down one place", "[") {
+        if line(ui, "Down one place", &self.keymap.label(Act::Lower)) {
             self.reorder(Order::Backward);
         }
-        if line(ui, "To back", "") {
+        if line(ui, "To back", &self.keymap.label(Act::ToBack)) {
             self.reorder(Order::Back);
         }
         ui.separator();
-        if line(ui, "Mirror left to right", "Shift+H") {
+        if line(ui, "Mirror left to right", &self.keymap.label(Act::MirrorAcross)) {
             self.flip(true);
         }
-        if line(ui, "Mirror top to bottom", "Shift+V") {
+        if line(ui, "Mirror top to bottom", &self.keymap.label(Act::MirrorDown)) {
             self.flip(false);
         }
-        if self.selection.can_group(&self.drawing) && line(ui, "Group", "Ctrl+G") {
+        if self.selection.can_group(&self.drawing) && line(ui, "Group", &self.keymap.label(Act::Group)) {
             self.group();
         }
-        if self.selection.can_ungroup(&self.drawing) && line(ui, "Ungroup", "Ctrl+Shift+G") {
+        if self.selection.can_ungroup(&self.drawing) && line(ui, "Ungroup", &self.keymap.label(Act::Ungroup)) {
             self.ungroup();
         }
-        if line(ui, "Lock", "Ctrl+Shift+L") {
+        if line(ui, "Lock", &self.keymap.label(Act::Lock)) {
             self.lock();
         }
         ui.separator();
-        if line(ui, "Delete", "Del") {
+        if line(ui, "Delete", &self.keymap.label(Act::Delete)) {
             self.edit(|s, d| s.delete(d));
         }
     }

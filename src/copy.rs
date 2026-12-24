@@ -5,6 +5,7 @@ use std::sync::Arc;
 use eframe::egui;
 use vello_common::kurbo::{Point, Rect};
 
+use crate::bindings::Act;
 use crate::app::App;
 use crate::arrange;
 use crate::dnd::{self, out};
@@ -106,7 +107,7 @@ impl App {
     /// Ctrl+Alt+V: give the kept style to the selected shapes, as far as each has the setting.
     pub(crate) fn paste_style(&mut self) {
         let Some(style) = self.copied.style else {
-            self.files.note = "Paste style: copy one first (Ctrl+Alt+C)".into();
+            self.files.note = self.keymap.tip("Paste style: copy a style first", Act::CopyStyle);
             return;
         };
         self.edit(|s, d| {

@@ -1,6 +1,7 @@
 //! Inside the style card: the style of new and selected shapes, and what can be done to the
 //! selected ones. Order of the sections as in the html reference.
 
+use crate::bindings::Act;
 use eframe::egui;
 
 use crate::app::App;
@@ -381,10 +382,10 @@ impl App {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
                 let size = egui::vec2(0.0, BUTTON);
-                if join && widgets::chip(ui, "Group", 12.0, size, false, true, "Make the selected shapes one (Ctrl+G)").clicked() {
+                if join && widgets::chip(ui, "Group", 12.0, size, false, true, &self.keymap.tip("Make the selected shapes one", Act::Group)).clicked() {
                     self.group();
                 }
-                if part && widgets::chip(ui, "Ungroup", 12.0, size, false, true, "Take the group apart (Ctrl+Shift+G)").clicked() {
+                if part && widgets::chip(ui, "Ungroup", 12.0, size, false, true, &self.keymap.tip("Take the group apart", Act::Ungroup)).clicked() {
                     self.ungroup();
                 }
             });
@@ -392,9 +393,10 @@ impl App {
         let units = self.selection.unit_count(&self.drawing);
         if units >= 2 {
             heading(ui, "Align");
+            let [left, right, top, bottom] = [(Act::AlignLeft, "left sides"), (Act::AlignRight, "right sides"), (Act::AlignTop, "tops"), (Act::AlignBottom, "bottoms")].map(|(act, side)| self.keymap.tip(&format!("Line up the {side}"), act));
             let rows: [&[(Align, &str, &str)]; 3] = [
-                &[(Align::Left, "Left", "Line up the left sides (Ctrl+Shift+Left)"), (Align::Centre, "Centre", "Line up the middles, one above another"), (Align::Right, "Right", "Line up the right sides (Ctrl+Shift+Right)")],
-                &[(Align::Top, "Top", "Line up the tops (Ctrl+Shift+Up)"), (Align::Middle, "Middle", "Line up the middles, side by side"), (Align::Bottom, "Bottom", "Line up the bottoms (Ctrl+Shift+Down)")],
+                &[(Align::Left, "Left", &left), (Align::Centre, "Centre", "Line up the middles, one above another"), (Align::Right, "Right", &right)],
+                &[(Align::Top, "Top", &top), (Align::Middle, "Middle", "Line up the middles, side by side"), (Align::Bottom, "Bottom", &bottom)],
                 &[(Align::Across, "Space across", "Equal gaps from left to right"), (Align::Down, "Space down", "Equal gaps from top to bottom")],
             ];
             for row in rows {
@@ -417,7 +419,7 @@ impl App {
                 if oval && widgets::chip(ui, "Make circle", 12.0, size, false, true, "Make selected ellipses round").clicked() {
                     self.edit(|s, d| s.make_circle(d));
                 }
-                if bent && widgets::chip(ui, "Straighten", 12.0, size, false, true, "Remove every bend (S)").clicked() {
+                if bent && widgets::chip(ui, "Straighten", 12.0, size, false, true, &self.keymap.tip("Remove every bend", Act::Straighten)).clicked() {
                     self.edit(|s, d| s.straighten(d));
                 }
             });
@@ -440,14 +442,14 @@ impl App {
         heading(ui, "Actions");
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
-            if widgets::button(ui, Icon::Duplicate, false, "Copy the selected shapes (Ctrl+D)").clicked() {
+            if widgets::button(ui, Icon::Duplicate, false, &self.keymap.tip("Copy the selected shapes", Act::Duplicate)).clicked() {
                 self.duplicate();
             }
             if widgets::button(ui, Icon::Delete, false, "Delete the selected shapes (Del or Backspace)").clicked() {
                 self.edit(|s, d| s.delete(d));
             }
             if let Some(linked) = self.sole().map(|e| !e.link.is_empty()) {
-                if widgets::button(ui, Icon::Link, linked, "Link (Ctrl+K)").clicked() {
+                if widgets::button(ui, Icon::Link, linked, &self.keymap.tip("Link", Act::Link)).clicked() {
                     self.ask_link();
                     ui.ctx().request_repaint();
                 }
@@ -470,16 +472,16 @@ impl App {
             }
         }
         heading(ui, "Lock");
-        if widgets::chip(ui, "Lock", 12.0, egui::vec2(0.0, BUTTON), false, true, "Keep it where it is: it cannot be picked or erased (Ctrl+Shift+L). Right-click it to unlock").clicked() {
+        if widgets::chip(ui, "Lock", 12.0, egui::vec2(0.0, BUTTON), false, true, &format!("{}. Right-click it to unlock", self.keymap.tip("Keep it where it is: it cannot be picked or erased", Act::Lock))).clicked() {
             self.lock();
         }
         heading(ui, "Style");
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
-            if widgets::button(ui, Icon::CopyStyle, false, "Copy this shape\u{2019}s style (Ctrl+Alt+C)").clicked() {
+            if widgets::button(ui, Icon::CopyStyle, false, &self.keymap.tip("Copy this shape\u{2019}s style", Act::CopyStyle)).clicked() {
                 self.copy_style();
             }
-            if self.copied.style.is_some() && widgets::button(ui, Icon::PasteStyle, false, "Paste the style onto the selected shapes (Ctrl+Alt+V)").clicked() {
+            if self.copied.style.is_some() && widgets::button(ui, Icon::PasteStyle, false, &self.keymap.tip("Paste the style onto the selected shapes", Act::PasteStyle)).clicked() {
                 self.paste_style();
             }
         });

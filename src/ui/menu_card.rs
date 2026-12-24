@@ -6,6 +6,7 @@ use super::glyphs::Glyph;
 use super::sheet::{self, part, Part};
 use super::widgets;
 use crate::app::{App, Command};
+use crate::bindings::Act;
 use crate::files::Ask;
 use crate::select::any_locked;
 
@@ -16,14 +17,15 @@ impl App {
     pub(super) fn menu(&mut self, ui: &mut egui::Ui, command: &mut Option<Command>) {
         ui.spacing_mut().item_spacing.y = 0.0;
         let mut first = None;
-        for (ask, glyph, name, keys, tip) in [
-            (Some(Ask::Picture), Glyph::Picture, "Insert picture\u{2026}", "", "Add PNG, JPG, WebP, GIF, AVIF, JXL or SVG pictures; dragging files onto the window works too"),
-            (Some(Ask::Import), Glyph::Open, "Open / import\u{2026}", "Ctrl+O", "Add the shapes of a .rsdraw file"),
-            (Some(Ask::Export), Glyph::Save, "Save a copy\u{2026}", "Ctrl+S", "Save the drawing as a .rsdraw file"),
-            (None, Glyph::Export, "Export image\u{2026}", "Ctrl+Shift+E", "Save a PNG or SVG picture"),
-            (Some(Ask::Folder), Glyph::Folder, "Drawings folder\u{2026}", "", "Choose where the drawings are kept"),
+        for (ask, glyph, name, act, tip) in [
+            (Some(Ask::Picture), Glyph::Picture, "Insert picture\u{2026}", None, "Add PNG, JPG, WebP, GIF, AVIF, JXL or SVG pictures; dragging files onto the window works too"),
+            (Some(Ask::Import), Glyph::Open, "Open / import\u{2026}", Some(Act::Open), "Add the shapes of a .rsdraw file"),
+            (Some(Ask::Export), Glyph::Save, "Save a copy\u{2026}", Some(Act::Save), "Save the drawing as a .rsdraw file"),
+            (None, Glyph::Export, "Export image\u{2026}", Some(Act::Export), "Save a PNG or SVG picture"),
+            (Some(Ask::Folder), Glyph::Folder, "Drawings folder\u{2026}", None, "Choose where the drawings are kept"),
         ] {
-            let line = sheet::line(ui, glyph, name, keys, tip);
+            let keys = act.map_or_else(String::new, |a| self.keymap.label(a));
+            let line = sheet::line(ui, Some(glyph), name, &keys, tip);
             first.get_or_insert(line.rect);
             if line.clicked() {
                 self.chrome.menu = false;
@@ -47,7 +49,7 @@ impl App {
 
         widgets::divider(ui);
         sheet::section(ui, "VIEW");
-        if sheet::line(ui, Glyph::Fit, "Fit the drawing", "Shift+1", "Zoom so that the whole drawing shows").clicked() {
+        if sheet::line(ui, Some(Glyph::Fit), "Fit the drawing", &self.keymap.label(Act::Fit), "Zoom so that the whole drawing shows").clicked() {
             *command = Some(Command::Fit);
         }
         let theme = [
@@ -57,7 +59,8 @@ impl App {
         if let Some(i) = sheet::switch(ui, Some(Glyph::Sun), "Theme", usize::from(self.dark), theme) {
             self.set_dark(ui.ctx(), i == 1);
         }
-        let grid = [part("Show", "Show the grid (G)"), part("Hide", "Hide the grid (G)")];
+        let tips = [self.keymap.tip("Show the grid", Act::Grid), self.keymap.tip("Hide the grid", Act::Grid)];
+        let grid = [part("Show", &tips[0]), part("Hide", &tips[1])];
         if let Some(i) = sheet::switch(ui, Some(Glyph::Grid), "Grid", usize::from(!self.grid), grid) {
             self.grid = i == 0;
         }
@@ -65,14 +68,16 @@ impl App {
         if let Some(i) = sheet::switch(ui, Some(Glyph::Map), "Minimap", usize::from(!self.minimap), map) {
             self.minimap = i == 0;
         }
-        let cards = [part("Auto-hide", "Show cards only near the pointer (Tab)"), part("Always", "Keep all cards on screen (Tab)")];
+        let tips = [self.keymap.tip("Show cards only near the pointer", Act::Cards), self.keymap.tip("Keep all cards on screen", Act::Cards)];
+        let cards = [part("Auto-hide", &tips[0]), part("Always", &tips[1])];
         if let Some(i) = sheet::switch(ui, Some(Glyph::Cards), "Cards", usize::from(!self.autohide), cards) {
             self.autohide = i == 0;
         }
 
         widgets::divider(ui);
         sheet::section(ui, "DRAWING");
-        let then = [part("Select", "Go back to Select with the new shape selected (Q)"), part("Same", "Stay with the drawing tool (Q)")];
+        let tips = [self.keymap.tip("Go back to Select with the new shape selected", Act::KeepTool), self.keymap.tip("Stay with the drawing tool", Act::KeepTool)];
+        let then = [part("Select", &tips[0]), part("Same", &tips[1])];
         if let Some(i) = sheet::switch(ui, Some(Glyph::Pointer), "Then use", usize::from(self.keep_tool), then) {
             self.keep_tool = i == 1;
         }
@@ -82,17 +87,24 @@ impl App {
         }
 
         widgets::divider(ui);
-        if widgets::chip(ui, "Keyboard shortcuts  ?", 13.0, vec2(WIDTH, widgets::BUTTON), false, true, "Every key and drag (? or F1)").clicked() {
+        let tip = self.keymap.tip("See and change every key", Act::Help);
+        if sheet::line(ui, None, "Keyboard shortcuts", &self.keymap.label(Act::Help), &tip).clicked() {
             self.finish_gesture();
             self.chrome.menu = false;
             self.chrome.help = true;
         }
         widgets::divider(ui);
+        // saved or not at the left, how much there is at the right
         ui.horizontal(|ui| {
+            ui.set_height(24.0);
             ui.add_space(10.0);
             self.save_line(ui);
-            let times = format!("\u{b7} {} of {} \u{b7} {:.2} ms", self.canvas.times.shown, self.canvas.total(), self.canvas.times.cpu);
-            ui.weak(times).on_hover_text(format!("Shapes drawn, canvas CPU time. Frame interval {:.1} ms", self.chrome.interval));
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.add_space(10.0);
+                let total = self.canvas.total();
+                let count = format!("{total} {}", if total == 1 { "shape" } else { "shapes" });
+                ui.weak(count).on_hover_text(format!("{} on screen. Canvas CPU time {:.2} ms, frame interval {:.1} ms", self.canvas.times.shown, self.canvas.times.cpu, self.chrome.interval));
+            });
         });
         if self.canvas.fallback {
             ui.weak("Big drawing: drawn with vello_gpu");

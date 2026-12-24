@@ -1,6 +1,7 @@
 //! Links on shapes: the box over the selected shape, the mark on the canvas, opening in the
 //! browser. Laid out as Excalidraw does it (`Hyperlink.tsx`).
 
+use crate::bindings::Act;
 use std::sync::Arc;
 
 use eframe::egui::{self, pos2, vec2, Align2, Color32, Pos2, Rect, Stroke, StrokeKind};
@@ -112,7 +113,7 @@ impl App {
             self.link_box.focus = true;
             self.chrome.menu = false;
         } else {
-            self.files.note = "Ctrl+K: select one shape first".into();
+            self.files.note = "Link: select one shape first".into();
         }
     }
 
@@ -274,7 +275,7 @@ impl App {
                 self.set_tool(Tool::Select);
                 ui.ctx().request_repaint();
             }
-            if !self.link_box.editing && widgets::button(ui, Icon::Pen, false, "Change the link (Ctrl+K)").clicked() {
+            if !self.link_box.editing && widgets::button(ui, Icon::Pen, false, &self.keymap.tip("Change the link", Act::Link)).clicked() {
                 self.ask_link();
                 ui.ctx().request_repaint();
             }

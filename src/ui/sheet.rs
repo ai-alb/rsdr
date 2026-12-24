@@ -18,8 +18,8 @@ fn square(centre: egui::Pos2, side: f32) -> Rect {
     Rect::from_center_size(centre, Vec2::splat(side))
 }
 
-/// A line of the menu: icon, words, and the shortcut at the right.
-pub fn line(ui: &mut egui::Ui, glyph: Glyph, text: &str, keys: &str, tip: &str) -> egui::Response {
+/// A line of the menu: icon (`None`: a question mark), words, and the shortcut at the right.
+pub fn line(ui: &mut egui::Ui, glyph: Option<Glyph>, text: &str, keys: &str, tip: &str) -> egui::Response {
     let p = colors(ui.visuals().dark_mode);
     let width = ui.available_width();
     let (row, resp) = ui.allocate_exact_size(vec2(width, 36.0), Sense::click());
@@ -27,7 +27,12 @@ pub fn line(ui: &mut egui::Ui, glyph: Glyph, text: &str, keys: &str, tip: &str) 
         ui.painter().rect_filled(row, 8.0, p.hover);
     }
     let left = row.left_center();
-    glyphs::paint(ui.painter(), square(left + vec2(19.0, 0.0), 18.0), glyph, p.text);
+    match glyph {
+        Some(glyph) => glyphs::paint(ui.painter(), square(left + vec2(19.0, 0.0), 18.0), glyph, p.text),
+        None => {
+            ui.painter().text(left + vec2(19.0, 0.0), Align2::CENTER_CENTER, "?", FontId::proportional(16.0), p.text);
+        }
+    }
     ui.painter().text(left + vec2(40.0, 0.0), Align2::LEFT_CENTER, text, FontId::proportional(14.0), p.text);
     ui.painter().text(row.right_center() - vec2(10.0, 0.0), Align2::RIGHT_CENTER, keys, FontId::proportional(11.0), p.faint);
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, text));

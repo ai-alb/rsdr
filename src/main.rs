@@ -2,6 +2,7 @@
 
 mod app;
 mod arrange;
+mod bindings;
 mod book;
 mod canvas;
 mod clip;

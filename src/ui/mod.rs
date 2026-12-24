@@ -4,7 +4,7 @@ pub(crate) mod bars;
 mod export;
 mod font_list;
 mod glyphs;
-mod help;
+pub(crate) mod help;
 mod menu_card;
 mod sheet;
 mod hint;

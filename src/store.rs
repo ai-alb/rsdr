@@ -9,6 +9,7 @@ use std::time::Duration;
 use rusqlite::{params, Connection};
 use vello_common::kurbo::Point;
 
+use crate::bindings::Keymap;
 use crate::book::{Book, Sheet};
 use crate::doc::{Bind, Element, LineShape, Style, MOST_GROUPS, TEXT_SIZES};
 use crate::format;
@@ -34,13 +35,15 @@ pub struct Settings {
     pub autohide: bool,
     /// The minimap card is open.
     pub minimap: bool,
+    /// Which key does what.
+    pub keys: Keymap,
     /// Drags snap to other shapes.
     pub snap: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { grid: false, dark: true, style: Style::default(), keep_tool: false, autohide: true, minimap: false, snap: true }
+        Self { grid: false, dark: true, style: Style::default(), keep_tool: false, autohide: true, minimap: false, snap: true, keys: Keymap::default() }
     }
 }
 
@@ -386,6 +389,7 @@ impl Store {
             autohide: flag("autohide", d.autohide),
             minimap: flag("minimap", d.minimap),
             snap: flag("snap", d.snap),
+            keys: map.get("keys").map_or(d.keys, |v| Keymap::from_stored(v)),
         };
         Ok((settings, current))
     }
@@ -496,6 +500,7 @@ impl Store {
                 ("autohide", flag(s.autohide)),
                 ("minimap", flag(s.minimap)),
                 ("snap", flag(s.snap)),
+                ("keys", s.keys.stored()),
             ] {
                 set.execute(params![key, value])?;
             }

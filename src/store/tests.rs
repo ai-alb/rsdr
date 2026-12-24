@@ -12,7 +12,9 @@ fn saved_things_come_back_and_one_window_holds_the_drawings() {
     let style = Style { fill: Fill::Solid, look: Look::Sketch, round: true, dash: Dash::Dashed, opacity: 60, line: LineShape::Elbow, tail: crate::doc::Head::Bar, head: crate::doc::Head::HollowDot, ..Style::default() };
     let e = Element { id: 3, shape: Shape::Arrow, from: Point::new(1.5, -2.0), to: Point::new(30.0, 40.0), mid: vec![Point::new(5.5, -6.25), Point::new(0.1, 7.0)], angle: 0.0, style, seed: 8, text: String::new(), bind: [None; 2], pins: vec![[Point::new(5.5, -6.25), Point::new(0.1, -6.25)], [Point::new(0.1, 7.0), Point::new(0.1, 40.0)]], picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false };
     let new_shapes = Style { stroke: [9, 8, 7], fill: Fill::Hatch, look: Look::Rough, width: 2.0, ..style };
-    let s = Settings { grid: true, dark: false, style: new_shapes, keep_tool: true, autohide: false, minimap: true, snap: false };
+    let mut keys = crate::bindings::Keymap::default();
+    keys.remove(crate::bindings::Act::Grid, 0);
+    let s = Settings { grid: true, dark: false, style: new_shapes, keep_tool: true, autohide: false, minimap: true, snap: false, keys };
     let mut e = e;
     e.bind = [Some(Bind { id: 9, fx: 0.5, fy: -1.0, inside: true, fixed: false }), None];
     book.sheets[0].elements = Arc::new(vec![Arc::new(e.clone()), Arc::new(e.clone())]);

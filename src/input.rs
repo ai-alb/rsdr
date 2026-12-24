@@ -5,6 +5,7 @@ use std::sync::Arc;
 use eframe::egui;
 use vello_common::kurbo::{Point, Rect, Vec2};
 
+use crate::bindings::Act;
 use crate::app::App;
 use crate::arrange::{self, Order};
 use crate::doc::{Document, Element, Head, Prop, Shape};
@@ -341,9 +342,11 @@ impl App {
         self.draw_gesture(ui, resp, to_drawing, snapping);
 
         // W held: moving the mouse turns the selection, no button or handle needed
+        let keys = self.keymap.keys(Act::Rotate);
         let (turn_pressed, turn_down) = ui.input(|i| {
-            let first = i.events.iter().any(|e| matches!(e, egui::Event::Key { key: egui::Key::W, pressed: true, repeat: false, .. }));
-            (first && !i.modifiers.command && !i.modifiers.alt, i.key_down(egui::Key::W))
+            let ours = |key: egui::Key| keys.iter().flatten().any(|c| c.key == key);
+            let first = i.events.iter().any(|e| matches!(e, egui::Event::Key { key, pressed: true, repeat: false, .. } if ours(*key)));
+            (first && !i.modifiers.command && !i.modifiers.alt, keys.iter().flatten().any(|c| i.key_down(c.key)))
         });
         if turn_pressed && self.tool == Tool::Select && !self.busy() && self.typing.is_none() && !ui.ctx().text_edit_focused() && resp.contains_pointer() {
             if let Some(p) = at {

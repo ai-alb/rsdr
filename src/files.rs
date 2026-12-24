@@ -168,6 +168,7 @@ impl App {
         self.autohide = s.autohide;
         self.minimap = s.minimap;
         self.snap = s.snap;
+        self.keymap = s.keys;
         self.style = s.style;
         self.keep_tool = s.keep_tool;
     }
@@ -181,6 +182,7 @@ impl App {
             autohide: self.autohide,
             minimap: self.minimap,
             snap: self.snap,
+            keys: self.keymap,
         };
         State { book: self.book_now(), settings }
     }
@@ -376,6 +378,13 @@ impl App {
     /// The line in the menu saying whether the drawing is saved.
     pub(crate) fn save_line(&self, ui: &mut egui::Ui) {
         let place = format!("Kept in {}", self.files.folder.display());
+        let colour = match self.files.saver.as_ref().map(Saver::status) {
+            Some(Status::Saved) => egui::Color32::from_rgb(64, 192, 87),
+            Some(Status::Saving) => egui::Color32::from_rgb(250, 176, 5),
+            Some(Status::Failed(_)) | None => crate::ui::widgets::RED,
+        };
+        let (dot, _) = ui.allocate_exact_size(egui::vec2(8.0, 8.0), egui::Sense::hover());
+        ui.painter().circle_filled(dot.center(), 4.0, colour);
         let said = match self.files.saver.as_ref().map(Saver::status) {
             Some(Status::Saved) => ui.label("Saved"),
             Some(Status::Saving) => ui.label("Saving\u{2026}"),

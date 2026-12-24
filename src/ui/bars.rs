@@ -1,5 +1,6 @@
 //! The floating cards: where each sits, what it holds and when it shows.
 
+use crate::bindings::Act;
 use std::time::Duration;
 
 use eframe::egui::{self, vec2, Align2};
@@ -24,17 +25,17 @@ const APART: f32 = 10.0;
 /// How long a message stays.
 const NOTE_SECONDS: f64 = 1.5;
 
-const TOOLS: [(Tool, Icon, &str, &str); 10] = [
-    (Tool::Hand, Icon::Hand, "H", "Hand: drag to move the view (H)"),
-    (Tool::Select, Icon::Select, "1", "Select: click or drag around shapes, Shift to add (V or 1)"),
-    (Tool::Draw(Shape::Rectangle), Icon::Rectangle, "2", "Rectangle: drag to draw, Shift for a square (R or 2)"),
-    (Tool::Draw(Shape::Diamond), Icon::Diamond, "3", "Diamond: drag to draw, Shift for equal sides (D or 3)"),
-    (Tool::Draw(Shape::Ellipse), Icon::Ellipse, "4", "Ellipse: drag to draw, Shift for a circle (O or 4)"),
-    (Tool::Draw(Shape::Arrow), Icon::Arrow, "5", "Arrow: drag to draw, Shift for 15 degree steps (A or 5)"),
-    (Tool::Draw(Shape::Line), Icon::Line, "6", "Line: drag to draw, Shift for 15 degree steps (L or 6)"),
-    (Tool::Draw(Shape::Pen), Icon::Pen, "7", "Pen: drag to draw freehand (P or 7)"),
-    (Tool::Text, Icon::Text, "8", "Text: click to type; Esc or Ctrl+Enter ends (T or 8)"),
-    (Tool::Erase, Icon::Eraser, "0", "Eraser: drag over shapes, release to remove them; hold Alt to keep (E or 0)"),
+const TOOLS: [(Tool, Icon, Act, &str); 10] = [
+    (Tool::Hand, Icon::Hand, Act::Hand, "Hand: drag to move the view"),
+    (Tool::Select, Icon::Select, Act::Select, "Select: click or drag around shapes, Shift to add"),
+    (Tool::Draw(Shape::Rectangle), Icon::Rectangle, Act::Rectangle, "Rectangle: drag to draw, Shift for a square"),
+    (Tool::Draw(Shape::Diamond), Icon::Diamond, Act::Diamond, "Diamond: drag to draw, Shift for equal sides"),
+    (Tool::Draw(Shape::Ellipse), Icon::Ellipse, Act::Ellipse, "Ellipse: drag to draw, Shift for a circle"),
+    (Tool::Draw(Shape::Arrow), Icon::Arrow, Act::Arrow, "Arrow: drag to draw, Shift for 15 degree steps"),
+    (Tool::Draw(Shape::Line), Icon::Line, Act::Line, "Line: drag to draw, Shift for 15 degree steps"),
+    (Tool::Draw(Shape::Pen), Icon::Pen, Act::Pen, "Pen: drag to draw freehand"),
+    (Tool::Text, Icon::Text, Act::Text, "Text: click to type; Esc or Ctrl+Enter ends"),
+    (Tool::Erase, Icon::Eraser, Act::Eraser, "Eraser: drag over shapes, release to remove them; hold Alt to keep"),
 ];
 
 /// What the interface remembers from one frame to the next.
@@ -48,6 +49,7 @@ pub(crate) struct Chrome {
     pub menu: bool,
     /// The window with the keys is open.
     pub help: bool,
+    pub keys: super::help::KeysWindow,
     /// The window with every font, while it is open.
     pub fonts: Option<FontList>,
     /// The export window, while it is open.
@@ -81,10 +83,6 @@ fn card(ctx: &egui::Context, id: &str, anchor: Align2, offset: egui::Vec2, dark:
 impl App {
     /// Which sides are open this frame.
     fn reveal(&mut self, ctx: &egui::Context) {
-        if self.chrome.tab {
-            self.chrome.tab = false;
-            self.autohide = !self.autohide;
-        }
         if !self.autohide {
             self.chrome.sides = TOP | LEFT | RIGHT | BOTTOM;
             return;
@@ -123,8 +121,12 @@ impl App {
         if shows(TOP) {
             let at = card(ctx, "tools", Align2::CENTER_TOP, vec2(0.0, GAP), dark, 4.0, |ui| {
                 ui.horizontal(|ui| {
-                    for (tool, icon, key, tip) in TOOLS {
-                        if widgets::bar_button(ui, icon, self.tool == tool, key, tip).clicked() {
+                    for (tool, icon, act, tip) in TOOLS {
+                        // the corner shows the number key if there is one
+                        let keys: Vec<String> = self.keymap.keys(act).iter().flatten().map(|c| c.label()).collect();
+                        let corner = keys.last().map_or("", String::as_str);
+                        let tip = if keys.is_empty() { tip.to_string() } else { format!("{tip} ({})", keys.join(" or ")) };
+                        if widgets::bar_button(ui, icon, self.tool == tool, corner, &tip).clicked() {
                             self.set_tool(tool);
                         }
                     }
@@ -204,14 +206,14 @@ impl App {
         let zoom = card(ctx, "zoom", Align2::LEFT_BOTTOM, vec2(GAP, -GAP), dark, 0.0, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
-                if widgets::bar_button(ui, Icon::Minus, false, "", "Zoom out (-)").clicked() {
+                if widgets::bar_button(ui, Icon::Minus, false, "", &self.keymap.tip("Zoom out", Act::ZoomOut)).clicked() {
                     *command = Some(Command::ZoomOut);
                 }
                 let percent = egui::Button::new(format!("{:.0} %", self.view.zoom * 100.0)).frame(false).min_size(vec2(78.0, BAR));
-                if ui.add(percent).on_hover_text("Actual size (Z or Ctrl+0)").clicked() {
+                if ui.add(percent).on_hover_text(self.keymap.tip("Actual size", Act::Actual)).clicked() {
                     *command = Some(Command::Actual);
                 }
-                if widgets::bar_button(ui, Icon::Plus, false, "", "Zoom in (+)").clicked() {
+                if widgets::bar_button(ui, Icon::Plus, false, "", &self.keymap.tip("Zoom in", Act::ZoomIn)).clicked() {
                     *command = Some(Command::ZoomIn);
                 }
             });
@@ -221,12 +223,12 @@ impl App {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
                 ui.add_enabled_ui(self.history.can_undo(), |ui| {
-                    if widgets::bar_button(ui, Icon::Undo, false, "", "Undo: take back the last change (Ctrl+Z)").clicked() {
+                    if widgets::bar_button(ui, Icon::Undo, false, "", &self.keymap.tip("Undo: take back the last change", Act::Undo)).clicked() {
                         self.undo();
                     }
                 });
                 ui.add_enabled_ui(self.history.can_redo(), |ui| {
-                    if widgets::bar_button(ui, Icon::Redo, false, "", "Redo: do it again (Ctrl+Y or Ctrl+Shift+Z)").clicked() {
+                    if widgets::bar_button(ui, Icon::Redo, false, "", &self.keymap.tip("Redo: do it again", Act::Redo)).clicked() {
                         self.redo();
                     }
                 });
@@ -236,7 +238,7 @@ impl App {
         let view = card(ctx, "view", Align2::LEFT_BOTTOM, vec2(left, -GAP), dark, 0.0, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
-                if widgets::bar_button(ui, Icon::Fit, false, "", "Zoom to fit the drawing (Shift+1)").clicked() {
+                if widgets::bar_button(ui, Icon::Fit, false, "", &self.keymap.tip("Zoom to fit the drawing", Act::Fit)).clicked() {
                     *command = Some(Command::Fit);
                 }
                 if widgets::bar_button(ui, Icon::Map, self.minimap, "", "Minimap").clicked() {

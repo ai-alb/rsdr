@@ -5,6 +5,7 @@ use std::time::Instant;
 use eframe::egui;
 use vello_common::kurbo::{Affine, Point, Size, Vec2};
 
+use crate::bindings::Keymap;
 use crate::book::Book;
 use crate::canvas::Canvas;
 use crate::dnd::{self, Landed};
@@ -47,6 +48,8 @@ pub struct App {
     pub(crate) minimap: bool,
     /// Drags snap to other shapes.
     pub(crate) snap: bool,
+    /// Which key does what.
+    pub(crate) keymap: Keymap,
     pub(crate) chrome: Chrome,
     pub(crate) files: Files,
     /// What is dropped on the window arrives here; `None` if dropping could not be set up.
@@ -97,6 +100,7 @@ impl App {
             autohide: true,
             minimap: false,
             snap: true,
+            keymap: Keymap::default(),
             chrome: Chrome::default(),
             files: Files::default(),
             drops: None,
