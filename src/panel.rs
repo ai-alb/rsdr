@@ -238,9 +238,16 @@ impl App {
     }
 
     /// What the one selected picture is.
-    fn picture_section(&self, ui: &mut egui::Ui) {
-        let mut chosen = self.selection.elements(&self.drawing);
-        let (Some(e), None) = (chosen.next(), chosen.next()) else { return };
+    fn picture_section(&mut self, ui: &mut egui::Ui) {
+        let only = {
+            let mut chosen = self.selection.elements(&self.drawing);
+            let found = match (chosen.next(), chosen.next()) {
+                (Some(e), None) => Some(e.clone()),
+                _ => None,
+            };
+            found
+        };
+        let Some(e) = only else { return };
         let Some(picture) = &e.picture else { return };
         let (width, height) = (picture.width, picture.height);
         heading(ui, "Picture");
@@ -258,6 +265,11 @@ impl App {
             ui.label(format!("Scale: {across:.0} % \u{d7} {down:.0} %"));
         }
         ui.label(format!("Angle: {:.1}\u{b0}", e.angle.to_degrees()));
+        // it throws pixels away, so it is red
+        let red = egui::RichText::new("Delete hidden parts").color(egui::Color32::from_rgb(224, 49, 49));
+        if self.can_apply_crop() && ui.button(red).on_hover_text("Cut away for good what the crop hides").clicked() {
+            self.apply_crop();
+        }
     }
 
     fn style_sections(&mut self, ui: &mut egui::Ui, style: Style, kinds: &[Shape]) {

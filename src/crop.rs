@@ -23,10 +23,12 @@ const LEAST: f64 = 0.02;
 /// How near to an edge a press takes hold of it, in screen points.
 const REACH: f64 = 10.0;
 
-/// An edge or corner being dragged.
+/// An edge or corner being dragged, or with none of them, the whole kept part.
 pub(crate) struct Grab {
     /// Left, top, right, bottom.
     edges: [bool; 4],
+    /// Where the drag began.
+    from: Point,
     original: Element,
     before: Snapshot,
 }
@@ -65,12 +67,27 @@ pub(crate) fn ghost(e: &Element) -> Element {
     all
 }
 
-/// The element with the edges held dragged to `at`.
-fn dragged(e: &Element, edges: [bool; 4], at: Point) -> Element {
+/// Which edges a press at `q`, in the upright form, takes hold of.
+fn edges_at(r: Rect, q: Point, reach: f64) -> [bool; 4] {
+    let near = |v: f64, edge: f64| (v - edge).abs() <= reach;
+    let (left, top) = (near(q.x, r.x0), near(q.y, r.y0));
+    [left, top, !left && near(q.x, r.x1), !top && near(q.y, r.y1)]
+}
+
+/// The element with the edges held dragged to `at`; with no edge held, the kept part moved
+/// over the picture by as much as `at` is from `from`.
+fn dragged(e: &Element, edges: [bool; 4], from: Point, at: Point) -> Element {
     let whole = full(e);
     let q = e.turn().inverse() * at;
     let (x, y) = ((q.x - whole.x0) / whole.width(), (q.y - whole.y0) / whole.height());
     let mut s = mirrored(window(e), e.mirror);
+    if !edges.contains(&true) {
+        let by = q - e.turn().inverse() * from;
+        // no further than the picture goes
+        let dx = (by.x / whole.width()).max(-s[0]).min(1.0 - s[2]);
+        let dy = (by.y / whole.height()).max(-s[1]).min(1.0 - s[3]);
+        s = [s[0] + dx, s[1] + dy, s[2] + dx, s[3] + dy];
+    }
     if edges[0] {
         s[0] = x.min(s[2] - LEAST).max(0.0);
     }
@@ -120,17 +137,14 @@ impl App {
                     self.revision += 1;
                     return;
                 }
-                let near = |v: f64, edge: f64| (v - edge).abs() <= reach;
-                let (left, top) = (near(q.x, r.x0), near(q.y, r.y0));
-                let edges = [left, top, !left && near(q.x, r.x1), !top && near(q.y, r.y1)];
-                if edges.contains(&true) {
-                    self.crop_grab = Some(Grab { edges, original: Element::clone(e), before: self.drawing.elements.clone() });
-                }
+                // away from the edges the whole kept part is taken hold of
+                let edges = edges_at(r, q, reach);
+                self.crop_grab = Some(Grab { edges, from: to_drawing(p), original: Element::clone(e), before: self.drawing.elements.clone() });
             }
         }
         let Some(grab) = &self.crop_grab else { return };
         if let Some(p) = press.at {
-            let new = dragged(&grab.original, grab.edges, to_drawing(p));
+            let new = dragged(&grab.original, grab.edges, grab.from, to_drawing(p));
             if new != *self.drawing.elements[i] {
                 let elements = Arc::make_mut(&mut self.drawing.elements);
                 elements[i] = Arc::new(new);
@@ -140,6 +154,23 @@ impl App {
         }
         if !press.down {
             self.end_crop();
+        }
+    }
+
+    /// The pointer's look over `at` while the picture `id` is cropped.
+    pub(crate) fn crop_cursor(&self, id: u64, at: Point) -> egui::CursorIcon {
+        let Some(e) = self.drawing.elements.iter().find(|e| e.id == id) else { return egui::CursorIcon::Default };
+        let (r, reach) = (e.rect(), REACH / self.view.zoom);
+        let q = e.turn().inverse() * at;
+        if !r.inflate(reach, reach).contains(q) {
+            return egui::CursorIcon::Default;
+        }
+        match edges_at(r, q, reach) {
+            [true, true, _, _] | [_, _, true, true] => egui::CursorIcon::ResizeNwSe,
+            [true, _, _, true] | [_, true, true, _] => egui::CursorIcon::ResizeNeSw,
+            [true, ..] | [_, _, true, _] => egui::CursorIcon::ResizeHorizontal,
+            [_, true, ..] | [.., true] => egui::CursorIcon::ResizeVertical,
+            _ => egui::CursorIcon::Move,
         }
     }
 

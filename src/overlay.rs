@@ -135,13 +135,15 @@ pub fn crop(painter: &egui::Painter, origin: Pos2, view: View, e: &crate::doc::E
         origin + egui::vec2(q.x as f32, q.y as f32)
     };
     let corners = [screen(r.x0, r.y0), screen(r.x1, r.y0), screen(r.x1, r.y1), screen(r.x0, r.y1)];
-    painter.add(Shape::closed_line(corners.to_vec(), Stroke::new(1.5, SEL)));
-    let middle = r.center();
-    for x in [r.x0, middle.x, r.x1] {
-        for y in [r.y0, middle.y, r.y1] {
-            if x != middle.x || y != middle.y {
-                painter.rect_filled(egui::Rect::from_center_size(screen(x, y), egui::vec2(9.0, 9.0)), 2.0, SEL);
-            }
+    painter.add(Shape::closed_line(corners.to_vec(), Stroke::new(1.0, SEL)));
+    // thick corners just outside the kept part, as Excalidraw marks a crop
+    let zoom = view.zoom;
+    let (out, arm) = (1.5 / zoom, 20.0 / zoom);
+    let (wide, high) = (arm.min(r.width() / 2.0), arm.min(r.height() / 2.0));
+    for (x, across) in [(r.x0 - out, wide), (r.x1 + out, -wide)] {
+        for (y, down) in [(r.y0 - out, high), (r.y1 + out, -high)] {
+            let bracket = vec![screen(x + across, y), screen(x, y), screen(x, y + down)];
+            painter.add(Shape::line(bracket, Stroke::new(3.0, SEL)));
         }
     }
 }

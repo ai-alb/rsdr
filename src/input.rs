@@ -513,7 +513,7 @@ impl App {
                 // the ring is painted instead
                 Tool::Erase | Tool::Laser => egui::CursorIcon::None,
                 Tool::Text => egui::CursorIcon::Text,
-                Tool::Crop(_) => egui::CursorIcon::Default,
+                Tool::Crop(id) => at.map_or(egui::CursorIcon::Default, |p| self.crop_cursor(id, to_drawing(p))),
                 _ if at.is_some_and(|p| self.over_mark(p, origin)) => egui::CursorIcon::PointingHand,
                 _ => at.map_or(egui::CursorIcon::Default, |p| self.select_cursor(to_drawing(p))),
             };
