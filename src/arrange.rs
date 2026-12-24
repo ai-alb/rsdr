@@ -1,10 +1,10 @@
 //! Duplicate, layer order, flip and restyle, for the selected elements.
 //! No `egui` here, so it can be tested on its own.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
-use vello_common::kurbo::{Point, Vec2};
+use vello_common::kurbo::{Point, Rect, Vec2};
 
 use crate::doc::{Document, Element, LineShape, Prop, Shape};
 use crate::geom;
@@ -175,6 +175,60 @@ pub fn fit_size(selection: &Selection, drawing: &mut Document, room: Vec2) -> bo
         // a picture with no size is left alone
         if scale.is_finite() && scale > 0.0 { size * scale } else { size }
     })
+}
+
+/// `fit_size`, then two or more pictures are stood `gap` apart in the rows and the order they
+/// had: shrunk about their own middles, they would be left far from each other.
+pub fn fit_together(selection: &Selection, drawing: &mut Document, room: Vec2, gap: f64) -> bool {
+    let ids = chosen(selection, drawing);
+    let boxes = |d: &Document| d.elements.iter().filter(|e| e.picture.is_some() && ids.contains(&e.id)).map(|e| (e.id, geom::bounds(e))).collect::<Vec<(u64, Rect)>>();
+    let mut old = boxes(drawing);
+    let sized = fit_size(selection, drawing, room);
+    let Some(all) = old.iter().map(|b| b.1).reduce(|a, b| a.union(b)) else { return sized };
+    if old.len() < 2 {
+        return sized;
+    }
+    let new: HashMap<u64, Rect> = boxes(drawing).into_iter().collect();
+    // a row: the pictures whose middles are level with the first one of it
+    old.sort_by(|a, b| a.1.center().y.total_cmp(&b.1.center().y));
+    let mut rows: Vec<Vec<(u64, Rect)>> = Vec::new();
+    for item in old {
+        match rows.last_mut() {
+            Some(row) if item.1.center().y < row[0].1.y1 => row.push(item),
+            _ => rows.push(vec![item]),
+        }
+    }
+    // where each one's box starts, from the corner of the whole block
+    let mut places = HashMap::new();
+    let (mut wide, mut down) = (0.0_f64, 0.0_f64);
+    for row in &mut rows {
+        row.sort_by(|a, b| a.1.center().x.total_cmp(&b.1.center().x));
+        let high = row.iter().filter_map(|(id, _)| new.get(id)).map(|r| r.height()).fold(0.0, f64::max);
+        let mut across = 0.0;
+        for (id, _) in row.iter() {
+            let Some(r) = new.get(id) else { continue };
+            places.insert(*id, Vec2::new(across, down + (high - r.height()) / 2.0));
+            across += r.width() + gap;
+        }
+        wide = wide.max(across - gap);
+        down += high + gap;
+    }
+    let corner = all.center() - Vec2::new(wide, down - gap) / 2.0;
+    let mut moved = false;
+    for slot in Arc::make_mut(&mut drawing.elements).iter_mut() {
+        let (Some(&place), Some(r)) = (places.get(&slot.id), new.get(&slot.id)) else { continue };
+        let by = corner + place - r.origin();
+        if by.hypot() > 1e-6 {
+            let mut shifted = Element::clone(slot);
+            (shifted.from, shifted.to) = (shifted.from + by, shifted.to + by);
+            *slot = Arc::new(shifted);
+            moved = true;
+        }
+    }
+    if moved {
+        links::update(Arc::make_mut(&mut drawing.elements).as_mut_slice());
+    }
+    sized || moved
 }
 
 /// Give each selected picture the size `wanted` says, about its middle.

@@ -280,6 +280,8 @@ impl App {
     /// Selected pictures to at most this share of the window, at the zoom in use.
     pub(crate) fn window_share_size(&mut self) {
         const SHARE: f64 = 0.3;
+        // between pictures, in screen points
+        const GAP: f64 = 16.0;
         if self.busy() {
             return;
         }
@@ -290,7 +292,7 @@ impl App {
         let zoom = self.view.zoom;
         let room = Vec2::new(self.canvas_size.width, self.canvas_size.height) * SHARE / zoom;
         let before = self.revision;
-        self.edit(|s, d| arrange::fit_size(s, d, room));
+        self.edit(|s, d| arrange::fit_together(s, d, room, GAP / zoom));
         self.centre_pictures();
         self.files.note = if self.revision == before { "Picture is already at 30 %" } else { "Picture set to 30 % of the window" }.into();
     }
