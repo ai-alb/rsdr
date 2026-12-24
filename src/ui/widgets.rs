@@ -261,26 +261,35 @@ pub fn popup(ui: &mut egui::Ui, anchor: &egui::Response, add: impl FnOnce(&mut e
     }
 }
 
-/// The opacity bar with its ends named. Returns true when the value changed.
+/// The opacity slider: a round knob on a bar, the value under the knob, as in Excalidraw.
+/// Returns true when the value changed.
 pub fn opacity(ui: &mut egui::Ui, value: &mut u8) -> bool {
+    const KNOB: f32 = 8.0;
     let p = paint_of(ui);
     heading(ui, "Opacity");
     let width = ui.available_width();
-    let (rect, resp) = ui.allocate_exact_size(vec2(width, 16.0), Sense::click_and_drag());
+    let (rect, resp) = ui.allocate_exact_size(vec2(width, 2.0 * KNOB + 2.0), Sense::click_and_drag());
+    // where the middle of the knob can be
+    let (left, span) = (rect.left() + KNOB, rect.width() - 2.0 * KNOB);
     let mut new = *value;
     if let Some(at) = resp.interact_pointer_pos() {
-        let part = ((at.x - rect.left()) / rect.width()).clamp(0.0, 1.0);
+        let part = ((at.x - left) / span).clamp(0.0, 1.0);
         // steps of 10, never fully clear
         new = ((part * 10.0).round() as u8 * 10).clamp(10, 100);
     }
+    let knob = left + span * f32::from(new) / 100.0;
     let bar = Rect::from_center_size(rect.center(), vec2(rect.width(), 4.0));
     ui.painter().rect_filled(bar, 2.0, p.button);
-    let filled = Rect::from_min_size(bar.min, vec2(bar.width() * f32::from(new) / 100.0, 4.0));
+    let filled = Rect::from_min_size(bar.min, vec2(knob - bar.left(), 4.0));
     ui.painter().rect_filled(filled, 2.0, p.accent);
-    let ends = FontId::proportional(11.0);
-    let (under, _) = ui.allocate_exact_size(vec2(width, 13.0), Sense::hover());
-    ui.painter().text(under.left_center(), Align2::LEFT_CENTER, "0", ends.clone(), p.faint);
-    ui.painter().text(under.right_center(), Align2::RIGHT_CENTER, "100", ends, p.faint);
+    ui.painter().circle_filled(pos2(knob, rect.center().y), KNOB, p.accent);
+    let font = FontId::proportional(12.0);
+    let (under, _) = ui.allocate_exact_size(vec2(width, 14.0), Sense::hover());
+    // near the left end the value would be written over the 0
+    if new > 10 {
+        ui.painter().text(under.left_center() + vec2(4.0, 0.0), Align2::LEFT_CENTER, "0", font.clone(), p.faint);
+    }
+    ui.painter().text(pos2(knob, under.center().y), Align2::CENTER_CENTER, new.to_string(), font, p.text);
     let changed = new != *value;
     *value = new;
     resp.on_hover_text(format!("How solid the shape is: {new} %"));

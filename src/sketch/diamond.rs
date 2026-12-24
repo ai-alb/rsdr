@@ -27,6 +27,21 @@ pub(super) fn polygon(r: Rect) -> Vec<Point> {
     points
 }
 
+/// The clean outline, with true curves.
+pub(super) fn true_curves(r: Rect) -> BezPath {
+    let mut path = BezPath::new();
+    for (k, (from, sharp, to)) in corners(r).into_iter().enumerate() {
+        if k == 0 {
+            path.move_to(from);
+        } else {
+            path.line_to(from);
+        }
+        path.curve_to(sharp, sharp, to);
+    }
+    path.close_path();
+    path
+}
+
 /// The hand-drawn outline: two passes round each corner and bowed sides.
 pub(super) fn outline(path: &mut BezPath, r: Rect, amount: f64, rng: &mut Rng) {
     let all = corners(r);

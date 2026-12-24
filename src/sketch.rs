@@ -11,8 +11,9 @@ use crate::shapes::{self, Item, Paint, Rng};
 
 /// How far a flattened curve may stray, in drawing units.
 const TOLERANCE: f64 = 0.001;
-/// Steps of one rounded corner in the outline that fill and hachure are cut to.
-const CORNER_STEPS: usize = 6;
+/// Steps of one rounded corner in the polygon that hachure and the hand-drawn look use. A clean
+/// outline and a solid fill are true curves, or the steps show when zoomed in.
+const CORNER_STEPS: usize = 24;
 /// Angle between an open arrowhead's side and the shaft, in radians.
 const HEAD_ANGLE: f64 = 0.45;
 /// The same for a triangle.
@@ -96,10 +97,12 @@ fn build(e: &Element, letters: bool) -> shapes::Element {
         let radius = if style.round && e.shape == Shape::Rectangle { corner_radius(r) } else { 0.0 };
         let soft = style.round && e.shape == Shape::Diamond;
         let corners = polygon(e.shape, r).map(|c| if radius > 0.0 { rounded(r, radius) } else if soft { diamond::polygon(r) } else { c.to_vec() });
+        let curves = if radius > 0.0 { Some(true_curves(r, radius)) } else if soft { Some(diamond::true_curves(r)) } else { None };
         if style.fill != Fill::None {
-            items.push(fill(e, r, corners.as_deref(), &mut fill_rng));
+            items.push(fill(e, r, corners.as_deref(), curves.as_ref(), &mut fill_rng));
         }
         match &corners {
+            Some(_) if amount == 0.0 && curves.is_some() => outline.extend(curves.iter().flat_map(|c| c.elements().iter().copied())),
             Some(c) if amount == 0.0 => polyline(&mut outline, c),
             Some(_) if radius > 0.0 => rounded_outline(&mut outline, r, radius, amount, &mut rng),
             Some(_) if soft => diamond::outline(&mut outline, r, amount, &mut rng),
@@ -157,6 +160,23 @@ fn rounded(r: Rect, radius: f64) -> Vec<Point> {
         }
     }
     points
+}
+
+/// A rounded rectangle with true quarter circles.
+fn true_curves(r: Rect, radius: f64) -> BezPath {
+    let mut path = BezPath::new();
+    for (k, (middle, from)) in quarters(r, radius).into_iter().enumerate() {
+        let start = middle + Vec2::from_angle(from) * radius;
+        if k == 0 {
+            path.move_to(start);
+        } else {
+            path.line_to(start);
+        }
+        let arc = kurbo::Arc::new(middle, (radius, radius), from, std::f64::consts::FRAC_PI_2, 0.0);
+        arc.to_cubic_beziers(TOLERANCE, |a, b, c| path.curve_to(a, b, c));
+    }
+    path.close_path();
+    path
 }
 
 /// The hand-drawn outline of a rounded rectangle: bowed sides and two passes round each corner.
@@ -217,13 +237,14 @@ fn round(r: Rect) -> Ellipse {
     Ellipse::new(r.center(), (r.width().max(0.02) / 2.0, r.height().max(0.02) / 2.0), 0.0)
 }
 
-fn fill(e: &Element, r: Rect, corners: Option<&[Point]>, rng: &mut Rng) -> Item {
+fn fill(e: &Element, r: Rect, corners: Option<&[Point]>, curves: Option<&BezPath>, rng: &mut Rng) -> Item {
     let style = e.style;
     if style.fill == Fill::Solid {
         let mut path = BezPath::new();
-        match corners {
-            Some(c) => polyline(&mut path, c),
-            None => path = round(r).to_path(TOLERANCE),
+        match (curves, corners) {
+            (Some(c), _) => path = c.clone(),
+            (None, Some(c)) => polyline(&mut path, c),
+            (None, None) => path = round(r).to_path(TOLERANCE),
         }
         return Item { path, paint: Paint::Fill, color: style.fill_color };
     }
