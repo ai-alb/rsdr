@@ -118,7 +118,7 @@ impl App {
             match event {
                 egui::Event::Paste(text) => {
                     self.copied.pasted = true;
-                    self.paste_text(&text);
+                    self.paste_text(ctx, &text);
                 }
                 egui::Event::PasteImage(image) => {
                     self.copied.pasted = true;

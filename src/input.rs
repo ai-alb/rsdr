@@ -130,7 +130,7 @@ impl App {
             return;
         }
         let Some(source) = self.one_chosen() else { return };
-        let Some(pending) = flowchart::grow(&self.drawing, source, way, self.grown.as_ref(), &mut self.next_seed) else { return };
+        let Some(pending) = flowchart::grow(&self.drawing, source, way, self.style.head, self.grown.as_ref(), &mut self.next_seed) else { return };
         let area = pending.area();
         self.grown = Some(pending);
         self.revision += 1;

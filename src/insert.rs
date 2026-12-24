@@ -226,7 +226,7 @@ impl App {
                 Dropped::Picture(bytes) => vec![Source::Raw(bytes)],
                 // a web address stays text: the app never downloads
                 Dropped::Text(text) => {
-                    self.text_at(&text, place);
+                    self.text_at(ctx, &text, place);
                     continue;
                 }
             };
@@ -242,12 +242,18 @@ impl App {
     }
 
     /// Add pasted plain text as a text element in the middle of the view, wrapped to fit it.
-    pub(crate) fn paste_text(&mut self, pasted: &str) {
-        self.text_at(pasted, self.place());
+    /// SVG code comes in as the picture it draws.
+    pub(crate) fn paste_text(&mut self, ctx: &egui::Context, pasted: &str) {
+        self.text_at(ctx, pasted, self.place());
     }
 
-    fn text_at(&mut self, pasted: &str, place: Place) {
+    fn text_at(&mut self, ctx: &egui::Context, pasted: &str, place: Place) {
         if self.busy() {
+            return;
+        }
+        if picture::svg::is_svg(pasted.as_bytes()) {
+            let source = Source::Bytes("pasted.svg".into(), pasted.as_bytes().to_vec());
+            self.arrive(ctx, place, move |place| read(vec![source], place));
             return;
         }
         let clean: String = pasted.replace('\t', "    ").chars().filter(|&c| c == '\n' || !c.is_control()).collect();

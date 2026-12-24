@@ -51,10 +51,10 @@ fn around(e: &Element) -> Rect {
     e.turn().transform_rect_bbox(e.rect())
 }
 
-/// The ids of the shapes a line or arrow joins.
+/// The ids of the shapes an arrow joins.
 fn joined(e: &Element) -> Option<(u64, u64)> {
     match e.bind {
-        [Some(a), Some(b)] if e.shape.is_line() => Some((a.id, b.id)),
+        [Some(a), Some(b)] if e.shape == Shape::Arrow => Some((a.id, b.id)),
         _ => None,
     }
 }
@@ -103,7 +103,7 @@ fn free_start(ideal: f64, size: f64, taken: &[(f64, f64)]) -> f64 {
 /// Boxes like box `id` next to it in the direction `way` (one step along an axis), each with an
 /// elbow arrow from the one to the other. Asking the same way again, with what was pending, adds
 /// one more to the row. The drawing is not changed.
-pub fn grow(drawing: &Document, id: u64, way: Vec2, before: Option<&Pending>, next: &mut u64) -> Option<Pending> {
+pub fn grow(drawing: &Document, id: u64, way: Vec2, head: Head, before: Option<&Pending>, next: &mut u64) -> Option<Pending> {
     let source = drawing.elements.iter().find(|e| e.id == id && e.shape.is_box() && !e.locked)?;
     let before = before.filter(|p| p.source == id && p.way == way);
     let count = before.map_or(0, |p| p.made.len() / 2) + 1;
@@ -163,14 +163,15 @@ pub fn grow(drawing: &Document, id: u64, way: Vec2, before: Option<&Pending>, ne
         added.text = String::new();
         added.link = String::new();
         added.groups = Vec::new();
+        // upright, whatever the source is
+        added.angle = 0.0;
         added.map_points(|p| p + by);
 
         let mut line = added.clone();
         (line.id, line.seed) = (new_line, new_line);
         line.shape = Shape::Arrow;
         (line.from, line.to) = (source.rect().center(), added.rect().center());
-        line.angle = 0.0;
-        (line.style.line, line.style.tail, line.style.head) = (LineShape::Elbow, Head::None, Head::Open);
+        (line.style.line, line.style.tail, line.style.head) = (LineShape::Elbow, Head::None, head);
         line.bind = [side(id, way), side(new_box, -way)];
 
         made.push(Arc::new(added));
