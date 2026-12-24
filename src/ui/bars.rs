@@ -227,6 +227,7 @@ impl App {
             (Ask::Picture, Icon::Import, "Insert picture\u{2026}", "Add PNG, JPG, WebP, GIF or AVIF pictures; dragging files onto the window works too"),
             (Ask::Import, Icon::Import, "Import\u{2026}", "Add the shapes of a .rsdraw file (Ctrl+O)"),
             (Ask::Export, Icon::Export, "Export\u{2026}", "Save a copy as a .rsdraw file (Ctrl+S)"),
+            (Ask::Svg, Icon::Export, "Export SVG\u{2026}", "Save the whole drawing as an SVG picture"),
             (Ask::Folder, Icon::Folder, "Drawings folder\u{2026}", "Choose where the drawings are kept"),
         ] {
             let line = widgets::item(ui, icon, name, tip);

@@ -1,0 +1,122 @@
+//! The drawing as an SVG file: the same paths as on the canvas, text as outlines, on white, in
+//! the stored (light) colours. Pictures go inside as PNG or JPEG, which Word draws too.
+
+use std::fmt::Write as _;
+
+use vello_common::kurbo::{Affine, BezPath, PathEl, Point, Rect};
+
+use crate::doc::Element;
+use crate::picture::Picture;
+use crate::shapes::{Item, Paint, Rgb};
+use crate::sketch;
+
+/// White space around the drawing, in drawing units.
+const MARGIN: f64 = 16.0;
+
+pub fn write(elements: &[std::sync::Arc<Element>]) -> Result<String, String> {
+    let made: Vec<_> = elements.iter().map(|e| sketch::element(e)).collect();
+    let around = made.iter().map(|e| e.bounds()).reduce(|a, b| a.union(b));
+    let around = around.ok_or("there is nothing to export")?.inflate(MARGIN, MARGIN);
+    let (w, h) = (number(around.width()), number(around.height()));
+    let mut out = format!("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\">\n<rect width=\"{w}\" height=\"{h}\" fill=\"#ffffff\"/>\n");
+    for element in &made {
+        // from the paths' own coordinates to the page, whose corner is that of `around`
+        let place = element.transform(Affine::translate(-around.origin().to_vec2()));
+        if element.alpha < 1.0 {
+            let _ = writeln!(out, "<g opacity=\"{}\">", number(f64::from(element.alpha)));
+        }
+        if let Some((picture, frame)) = &element.picture {
+            image(&mut out, picture, place * *frame)?;
+        }
+        for item in element.items() {
+            path(&mut out, item, place);
+        }
+        if element.alpha < 1.0 {
+            out.push_str("</g>\n");
+        }
+    }
+    out.push_str("</svg>\n");
+    Ok(out)
+}
+
+/// Three decimals are finer than anything seen, and keep the file small.
+fn number(v: f64) -> String {
+    let text = format!("{v:.3}");
+    let text = text.trim_end_matches('0').trim_end_matches('.');
+    if text == "-0" { "0".into() } else { text.into() }
+}
+
+fn hex([r, g, b]: Rgb) -> String {
+    format!("#{r:02x}{g:02x}{b:02x}")
+}
+
+fn data(path: &BezPath) -> String {
+    let at = |p: Point| format!("{} {}", number(p.x), number(p.y));
+    let mut d = String::new();
+    for step in path.elements() {
+        let _ = match *step {
+            PathEl::MoveTo(p) => write!(d, "M{}", at(p)),
+            PathEl::LineTo(p) => write!(d, "L{}", at(p)),
+            PathEl::QuadTo(a, p) => write!(d, "Q{} {}", at(a), at(p)),
+            PathEl::CurveTo(a, b, p) => write!(d, "C{} {} {}", at(a), at(b), at(p)),
+            PathEl::ClosePath => write!(d, "Z"),
+        };
+    }
+    d
+}
+
+fn path(out: &mut String, item: &Item, place: Affine) {
+    if item.path.elements().is_empty() {
+        return;
+    }
+    let mut placed = item.path.clone();
+    placed.apply_affine(place);
+    let (d, color) = (data(&placed), hex(item.color));
+    let _ = match item.paint {
+        Paint::Fill | Paint::Solid => writeln!(out, "<path d=\"{d}\" fill=\"{color}\"/>"),
+        // round ends and joins, as the canvas draws them
+        Paint::Stroke(width) => writeln!(out, "<path d=\"{d}\" fill=\"none\" stroke=\"{color}\" stroke-width=\"{}\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>", number(width)),
+    };
+}
+
+/// `unit`: from the unit square to the page.
+fn image(out: &mut String, picture: &Picture, unit: Affine) -> Result<(), String> {
+    let (kind, bytes) = picture.for_export()?;
+    let (w, h) = (f64::from(picture.width), f64::from(picture.height));
+    let [a, b, c, d, e, f] = (unit * Affine::scale_non_uniform(1.0 / w, 1.0 / h)).as_coeffs();
+    // the four factors are tiny for a large picture: more decimals than for a point
+    let _ = write!(out, "<image width=\"{w}\" height=\"{h}\" preserveAspectRatio=\"none\" transform=\"matrix({a:.9} {b:.9} {c:.9} {d:.9} {} {})\" href=\"data:image/{kind};base64,", number(e), number(f));
+    base64(out, &bytes);
+    out.push_str("\"/>\n");
+    Ok(())
+}
+
+fn base64(out: &mut String, bytes: &[u8]) {
+    const SET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    out.reserve(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let byte = |i: usize| u32::from(chunk.get(i).copied().unwrap_or(0));
+        let three = byte(0) << 16 | byte(1) << 8 | byte(2);
+        for i in 0..4 {
+            // a short last group is padded
+            out.push(if i <= chunk.len() { char::from(SET[(three >> (18 - 6 * i) & 63) as usize]) } else { '=' });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn base64_pads() {
+        let mut out = String::new();
+        base64(&mut out, b"Ma");
+        assert_eq!(out, "TWE=");
+    }
+
+    #[test]
+    fn numbers_are_short() {
+        assert_eq!((number(10.0), number(-0.0001), number(1.5)), ("10".into(), "0".into(), "1.5".into()));
+    }
+}

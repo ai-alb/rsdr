@@ -103,6 +103,23 @@ impl Picture {
         }
     }
 
+    /// The bytes to put in an exported file, and their image type: PNG and JPEG that need no
+    /// turning go as they are, everything else becomes PNG.
+    pub fn for_export(&self) -> Result<(&'static str, std::borrow::Cow<'_, [u8]>), String> {
+        let upright = || matches!(decoder(&self.bytes), Ok((_, Orientation::NoTransforms)));
+        match self.kind() {
+            "PNG" if upright() => Ok(("png", self.bytes.as_slice().into())),
+            "JPG" if upright() => Ok(("jpeg", self.bytes.as_slice().into())),
+            _ => {
+                let (w, h, pixels) = self.pixels(u32::MAX)?;
+                let image = image::RgbaImage::from_raw(w, h, pixels).ok_or("a picture could not be read")?;
+                let mut png = Cursor::new(Vec::new());
+                image.write_to(&mut png, ImageFormat::Png).map_err(|e| e.to_string())?;
+                Ok(("png", png.into_inner().into()))
+            }
+        }
+    }
+
     /// The pixels as drawn: turned as the file says, neither side over `side`, four bytes
     /// each. A GIF gives its first frame.
     pub fn pixels(&self, side: u32) -> Result<(u32, u32, Vec<u8>), String> {

@@ -23,6 +23,7 @@ const POINTER: &str = "folder.txt";
 pub(crate) enum Ask {
     Import,
     Export,
+    Svg,
     Folder,
     Picture,
 }
@@ -217,7 +218,8 @@ impl App {
         match ask {
             Ask::Import => self.import(ctx, window),
             Ask::Picture => self.pick_pictures(ctx, window),
-            Ask::Export => self.export(ctx, window),
+            Ask::Export => self.export(ctx, window, false),
+            Ask::Svg => self.export(ctx, window, true),
             Ask::Folder => self.change_folder(ctx, window),
         }
         ctx.request_repaint();
@@ -234,14 +236,18 @@ impl App {
         self.bring_in(ctx, paths);
     }
 
-    fn export(&mut self, ctx: &egui::Context, window: &eframe::Frame) {
+    /// A copy as a `.rsdraw` file, or as SVG.
+    fn export(&mut self, ctx: &egui::Context, window: &eframe::Frame, svg: bool) {
         let name = self.book.sheet(self.book.current).map_or_else(String::new, |s| file_name(&s.name));
-        let Some(path) = drawing_dialog().set_parent(window).set_file_name(name).save_file() else { return };
+        let dialog = if svg { rfd::FileDialog::new().add_filter("SVG picture", &["svg"]) } else { drawing_dialog() };
+        let name = if svg { name.replace(".rsdraw", ".svg") } else { name };
+        let Some(path) = dialog.set_parent(window).set_file_name(name).save_file() else { return };
         let elements = self.drawing.elements.clone();
         let (done, outcome) = mpsc::channel();
         let ctx = ctx.clone();
         std::thread::spawn(move || {
-            let said = match write_file(&path, &format::write(&elements)) {
+            let text = if svg { crate::svg::write(&elements) } else { Ok(format::write(&elements)) };
+            let said = match text.and_then(|text| write_file(&path, &text).map_err(|e| e.to_string())) {
                 Ok(()) => format!("Exported to {}", path.display()),
                 Err(e) => format!("Export failed: {e}"),
             };

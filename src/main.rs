@@ -28,6 +28,7 @@ mod shapes;
 mod sketch;
 mod snap;
 mod store;
+mod svg;
 mod tabs;
 mod text;
 mod theme;
