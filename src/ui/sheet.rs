@@ -117,8 +117,8 @@ pub fn switch<const N: usize>(ui: &mut egui::Ui, glyph: Option<Glyph>, title: &s
     picked
 }
 
-/// A wide button with a download arrow. `filled`: the main one.
-pub fn big(ui: &mut egui::Ui, text: &str, filled: bool, tip: &str) -> egui::Response {
+/// A wide button with an icon. `filled`: the main one.
+pub fn big(ui: &mut egui::Ui, glyph: Glyph, text: &str, filled: bool, tip: &str) -> egui::Response {
     let p = colors(ui.visuals().dark_mode);
     let width = ui.available_width();
     let (rect, resp) = ui.allocate_exact_size(vec2(width, 40.0), Sense::click());
@@ -140,7 +140,7 @@ pub fn big(ui: &mut egui::Ui, text: &str, filled: bool, tip: &str) -> egui::Resp
     }
     let galley = ui.painter().layout_no_wrap(text.to_owned(), FontId::proportional(14.0), ink);
     let from = rect.center().x - (galley.size().x + 24.0) / 2.0;
-    glyphs::paint(ui.painter(), square(pos2(from + 8.0, rect.center().y), 16.0), Glyph::Open, ink);
+    glyphs::paint(ui.painter(), square(pos2(from + 8.0, rect.center().y), 16.0), glyph, ink);
     ui.painter().galley(pos2(from + 24.0, rect.center().y - galley.size().y / 2.0), galley, ink);
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, text));
     resp.on_hover_text(tip)

@@ -42,11 +42,15 @@ pub(crate) struct Choice {
     pub dark: bool,
     /// PNG pixels for each drawing unit: 1, 2 or 3.
     pub scale: u8,
+    /// The kind of file the export window saves: 0 PNG, 1 SVG, 2 SVG for Word.
+    pub file: u8,
+    /// The shapes go into the picture, to be edited again from it.
+    pub embed: bool,
 }
 
 impl Default for Choice {
     fn default() -> Self {
-        Self { selected: false, clear: false, dark: false, scale: 2 }
+        Self { selected: false, clear: false, dark: false, scale: 2, file: 0, embed: false }
     }
 }
 
@@ -301,6 +305,17 @@ impl App {
                     .map(|(bytes, w, h)| (bytes, format!(" ({w} x {h})"))),
                 _ => Ok((format::write(&elements).into_bytes(), String::new())),
             };
+            let made = made.and_then(|(bytes, more)| {
+                if !choice.embed || !matches!(kind, Ask::Svg | Ask::Word | Ask::Png) {
+                    return Ok((bytes, more));
+                }
+                let scene = format::write(&elements);
+                let bytes = match kind {
+                    Ask::Png => crate::embed::png(bytes, &scene)?,
+                    _ => crate::embed::svg(String::from_utf8(bytes).map_err(|e| e.to_string())?, &scene).into_bytes(),
+                };
+                Ok((bytes, more))
+            });
             let said = match made.and_then(|(bytes, more)| write_file(&path, &bytes).map(|()| more).map_err(|e| e.to_string())) {
                 Ok(more) => format!("Exported to {}{more}", path.display()),
                 Err(e) => format!("Export failed: {e}"),

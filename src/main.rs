@@ -13,6 +13,7 @@ mod doc;
 mod draw;
 mod editor;
 mod elbow;
+mod embed;
 mod eraser;
 mod excalidraw;
 mod files;

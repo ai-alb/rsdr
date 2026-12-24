@@ -128,6 +128,15 @@ fn shapes_of(text: &str, place: Place, more: &mut Vec<String>) -> Result<Vec<Ele
     Ok(scene.elements)
 }
 
+/// The shapes moved so that their middle is at the middle of `place`.
+fn centred(mut shapes: Vec<Element>, place: Place) -> Vec<Element> {
+    if let Some(all) = shapes.iter().map(Element::extent).reduce(|a, b| a.union(b)) {
+        let shift = place.middle - all.center();
+        shapes.iter_mut().for_each(|e| e.map_points(|p| p + shift));
+    }
+    shapes
+}
+
 /// One thing to read: a file, the bytes and name of one that exists only in a drag, or the
 /// bytes of a picture that is no file.
 enum Source {
@@ -162,6 +171,15 @@ fn read(sources: Vec<Source>, place: Place) -> Read {
                 }
             }
             Source::Raw(bytes) => ("picture".into(), None, Some(Picture::new(bytes))),
+        };
+        // an exported picture that carries its shapes comes in as them, where it was put
+        let scene = match &picture {
+            Some(Ok(picture)) => crate::embed::find(&picture.bytes),
+            _ => None,
+        };
+        let (drawing, picture) = match scene {
+            Some(scene) => (Some(format::read(&scene).map(|shapes| centred(shapes, place))), None),
+            None => (drawing, picture),
         };
         let read = match (drawing, picture) {
             (Some(shapes), _) => shapes.map(|mut shapes| {

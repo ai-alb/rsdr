@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use eframe::egui::{self, pos2, vec2, Color32, Rect, Sense, Stroke, StrokeKind};
 
+use super::glyphs::Glyph;
 use super::sheet::{self, part};
 use super::widgets::{self, colors};
 use crate::app::App;
@@ -44,6 +45,8 @@ impl App {
         }
         self.finish_gesture();
         self.chrome.menu = false;
+        // as in Excalidraw: with something selected, that is what is exported at first
+        self.files.choice.selected = !self.selection.is_empty();
         self.chrome.export = Some(Window::default());
     }
 
@@ -93,6 +96,7 @@ impl App {
         let high = (screen.height() - 160.0).clamp(160.0, VIEW.y);
         let mut close = false;
         let mut ask = None;
+        let mut copy = false;
         let frame = sheet::frame(dark, egui::Margin::symmetric(24, 20));
         let modal = egui::Modal::new(egui::Id::unique("export")).frame(frame).show(ctx, |ui| {
             let p = colors(dark);
@@ -104,7 +108,7 @@ impl App {
             let cross = Rect::from_min_size(pos2(top.right() - 32.0, top.top()), vec2(32.0, 32.0));
             ui.painter().rect_filled(cross, 8.0, p.button);
             close |= widgets::cross_at(ui, cross, "Close (Esc)").clicked();
-            let (body, _) = ui.allocate_exact_size(vec2(width, high + 26.0), Sense::hover());
+            let (body, _) = ui.allocate_exact_size(vec2(width, (high + 26.0).max(376.0)), Sense::hover());
 
             let left = Rect::from_min_size(body.min, vec2(wide, high));
             let caption = self.preview_box(ui, left, &window);
@@ -115,45 +119,82 @@ impl App {
                 ui.set_width(SIDE);
                 ui.spacing_mut().item_spacing = vec2(0.0, 8.0);
                 let out = &mut self.files.choice;
-                let which = [part("All", "The whole drawing"), part("Selected", "Only the selected shapes; one frame alone: what is inside its edges")];
-                if let Some(i) = sheet::switch(ui, None, "Export", usize::from(out.selected), which) {
-                    out.selected = i == 1;
+                let files = [part("PNG", "A picture of pixels"), part("SVG", "A vector picture that looks the same everywhere"), part("Word", "A small SVG with real text, to insert into Word")];
+                if let Some(i) = sheet::switch(ui, None, "File type", usize::from(out.file.min(2)), files) {
+                    out.file = i as u8;
                 }
-                let behind = [part("Solid", "On a background"), part("None", "See-through background")];
-                if let Some(i) = sheet::switch(ui, None, "Background", usize::from(out.clear), behind) {
-                    out.clear = i == 1;
+                if !self.selection.is_empty() {
+                    let which = [part("Off", "The whole drawing"), part("On", "Only the selected shapes; one frame alone: what is inside its edges")];
+                    if let Some(i) = sheet::switch(ui, None, "Only selected", usize::from(out.selected), which) {
+                        out.selected = i == 1;
+                    }
                 }
-                let colours = [part("Light", "Colours on white"), part("Dark", "Colours as on the dark canvas")];
-                if let Some(i) = sheet::switch(ui, None, "Colours", usize::from(out.dark), colours) {
+                let behind = [part("Off", "See-through background"), part("On", "On a background")];
+                if let Some(i) = sheet::switch(ui, None, "Background", usize::from(!out.clear), behind) {
+                    out.clear = i == 0;
+                }
+                let colours = [part("Off", "Colours on white"), part("On", "Colours as on the dark canvas")];
+                if let Some(i) = sheet::switch(ui, None, "Dark mode", usize::from(out.dark), colours) {
                     out.dark = i == 1;
                 }
-                let sizes = [part("1x", "PNG at the drawing's size"), part("2x", "PNG at twice the drawing's size"), part("3x", "PNG at three times the drawing's size")];
-                if let Some(i) = sheet::switch(ui, None, "PNG size", usize::from(out.scale.clamp(1, 3)) - 1, sizes) {
-                    out.scale = i as u8 + 1;
+                let inside = [part("Off", "A picture only"), part("On", "The shapes go inside the file: drop or open it here to edit them again")];
+                if let Some(i) = sheet::switch(ui, None, "Embed drawing", usize::from(out.embed), inside) {
+                    out.embed = i == 1;
                 }
+                if out.file == 0 {
+                    let sizes = [part("1x", "At the drawing's size"), part("2x", "At twice the drawing's size"), part("3x", "At three times the drawing's size")];
+                    if let Some(i) = sheet::switch(ui, None, "Scale", usize::from(out.scale.clamp(1, 3)) - 1, sizes) {
+                        out.scale = i as u8 + 1;
+                    }
+                }
+                let (kind, save, clip) = match out.file {
+                    0 => (Ask::Png, "Save PNG", "Put the picture on the clipboard (without the drawing inside)"),
+                    1 => (Ask::Svg, "Save SVG", "Put the SVG code on the clipboard"),
+                    _ => (Ask::Word, "Save SVG for Word", "Put the SVG code on the clipboard"),
+                };
                 // the buttons stand at the bottom of the column
-                ui.add_space((ui.available_height() - 3.0 * 40.0 - 2.0 * 8.0).max(0.0));
+                ui.add_space((ui.available_height() - 2.0 * 40.0 - 8.0).max(0.0));
                 let any = !self.files.choice.selected || !self.selection.is_empty();
                 ui.add_enabled_ui(any, |ui| {
-                    for (kind, name, filled, tip) in [
-                        (Ask::Png, "PNG", true, "Save a PNG picture"),
-                        (Ask::Svg, "SVG", false, "Save an SVG picture that looks the same everywhere"),
-                        (Ask::Word, "SVG for Word", false, "Save a small SVG with real text, to insert into Word"),
-                    ] {
-                        if sheet::big(ui, name, filled, tip).clicked() {
-                            ask = Some(kind);
-                        }
+                    if sheet::big(ui, Glyph::Open, save, true, "Save to a file").clicked() {
+                        ask = Some(kind);
                     }
+                    copy = sheet::big(ui, Glyph::Picture, "Copy to clipboard", false, clip).clicked();
                 });
             });
         });
         close |= modal.should_close();
-        if let Some(kind) = ask {
+        if copy {
+            self.copy_export(ctx);
+        } else if let Some(kind) = ask {
             // the window goes, so that the outcome can be seen
             self.files.ask = Some(kind);
             ctx.request_repaint();
         } else if !close {
             self.chrome.export = Some(window);
+        }
+    }
+
+    /// What the window shows, on the clipboard: a picture, or the code of an SVG.
+    fn copy_export(&mut self, ctx: &egui::Context) {
+        let choice = self.files.choice;
+        if choice.file == 0 {
+            self.copy_picture(ctx, !choice.selected);
+            return;
+        }
+        let (elements, area) = if choice.selected {
+            let (chosen, area) = self.selection.to_export(&self.drawing);
+            (Arc::new(chosen), area)
+        } else {
+            (self.drawing.elements.clone(), None)
+        };
+        match crate::svg::write(&elements, area, choice.file == 2, choice.clear, choice.dark) {
+            Ok(text) => {
+                let text = if choice.embed { crate::embed::svg(text, &crate::format::write(&elements)) } else { text };
+                ctx.copy_text(text);
+                self.files.note = "SVG code copied".into();
+            }
+            Err(e) => self.files.note = format!("Not copied: {e}"),
         }
     }
 

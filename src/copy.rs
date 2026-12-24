@@ -123,10 +123,16 @@ impl App {
     /// Shift+Alt+C: the selected shapes, or all, on the clipboard as a picture, with the
     /// export window's background, colours and size. Drawn off the UI thread.
     pub(crate) fn copy_as_picture(&mut self, ctx: &egui::Context) {
+        let whole = self.selection.is_empty();
+        self.copy_picture(ctx, whole);
+    }
+
+    /// `whole`: all of the drawing, whatever is selected.
+    pub(crate) fn copy_picture(&mut self, ctx: &egui::Context, whole: bool) {
         if self.busy() {
             return;
         }
-        let (elements, area) = if self.selection.is_empty() {
+        let (elements, area) = if whole {
             (self.drawing.elements.to_vec(), None)
         } else {
             self.selection.to_export(&self.drawing)
