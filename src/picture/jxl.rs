@@ -1,0 +1,45 @@
+//! JPEG XL pictures, read with `jxl-oxide`.
+
+use image::{DynamicImage, GrayAlphaImage, GrayImage, RgbImage, RgbaImage};
+use jxl_oxide::{AllocTracker, EnumColourEncoding, JxlImage, RenderingIntent};
+
+/// The most the decoder may hold: the largest picture that is taken in, with room to work.
+const MOST_MEMORY: usize = 2 * 1024 * 1024 * 1024;
+
+/// A bare codestream or the boxed file.
+pub fn is_jxl(start: &[u8]) -> bool {
+    start.starts_with(&[0xFF, 0x0A]) || start.starts_with(&[0, 0, 0, 0x0C, b'J', b'X', b'L', b' ', 0x0D, 0x0A, 0x87, 0x0A])
+}
+
+fn open(bytes: &[u8]) -> Result<JxlImage, String> {
+    let builder = JxlImage::builder().alloc_tracker(AllocTracker::with_limit(MOST_MEMORY));
+    builder.read(bytes).map_err(|e| format!("the JXL cannot be read: {e}"))
+}
+
+/// Width and height as shown: the turn the file asks for is already made.
+pub fn size(bytes: &[u8]) -> Result<(u32, u32), String> {
+    let image = open(bytes)?;
+    Ok((image.width(), image.height()))
+}
+
+/// The first frame, eight bits for each channel, in the colours of the screen.
+pub fn decode(bytes: &[u8]) -> Result<DynamicImage, String> {
+    let mut image = open(bytes)?;
+    if !image.pixel_format().is_grayscale() {
+        image.request_color_encoding(EnumColourEncoding::srgb(RenderingIntent::Relative));
+    }
+    let render = image.render_frame(0).map_err(|e| format!("the JXL cannot be drawn: {e}"))?;
+    let mut stream = render.stream();
+    let (width, height, channels) = (stream.width(), stream.height(), stream.channels());
+    let length = width as usize * height as usize * channels as usize;
+    let mut pixels = vec![0u8; length];
+    stream.write_to_buffer(&mut pixels);
+    let made = match channels {
+        1 => GrayImage::from_raw(width, height, pixels).map(DynamicImage::ImageLuma8),
+        2 => GrayAlphaImage::from_raw(width, height, pixels).map(DynamicImage::ImageLumaA8),
+        3 => RgbImage::from_raw(width, height, pixels).map(DynamicImage::ImageRgb8),
+        4 => RgbaImage::from_raw(width, height, pixels).map(DynamicImage::ImageRgba8),
+        _ => return Err("this kind of JXL colour is not supported".into()),
+    };
+    made.ok_or_else(|| "the decoded JXL is incomplete".into())
+}

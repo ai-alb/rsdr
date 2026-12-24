@@ -17,7 +17,7 @@ impl App {
         ui.spacing_mut().item_spacing.y = 0.0;
         let mut first = None;
         for (ask, glyph, name, keys, tip) in [
-            (Some(Ask::Picture), Glyph::Picture, "Insert picture\u{2026}", "", "Add PNG, JPG, WebP, GIF, AVIF or SVG pictures; dragging files onto the window works too"),
+            (Some(Ask::Picture), Glyph::Picture, "Insert picture\u{2026}", "", "Add PNG, JPG, WebP, GIF, AVIF, JXL or SVG pictures; dragging files onto the window works too"),
             (Some(Ask::Import), Glyph::Open, "Open / import\u{2026}", "Ctrl+O", "Add the shapes of a .rsdraw file"),
             (Some(Ask::Export), Glyph::Save, "Save a copy\u{2026}", "Ctrl+S", "Save the drawing as a .rsdraw file"),
             (None, Glyph::Export, "Export image\u{2026}", "Ctrl+Shift+E", "Save a PNG or SVG picture"),

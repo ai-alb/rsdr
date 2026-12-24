@@ -7,6 +7,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
 
 mod avif;
+mod jxl;
 pub mod origin;
 pub mod svg;
 
@@ -52,7 +53,7 @@ impl std::fmt::Debug for Picture {
 
 /// Whether the first bytes of a file are those of a kind of picture that can be read.
 pub fn known(start: &[u8]) -> bool {
-    avif::is_avif(start) || svg::is_svg(start) || matches!(image::guess_format(start), Ok(ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::WebP | ImageFormat::Gif))
+    avif::is_avif(start) || jxl::is_jxl(start) || svg::is_svg(start) || matches!(image::guess_format(start), Ok(ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::WebP | ImageFormat::Gif))
 }
 
 /// A number for the bytes (FNV-1a), the same on every run, below 2^53 as other ids are.
@@ -81,7 +82,7 @@ impl Picture {
             return Err("the picture is over 500 MB".into());
         }
         if !known(&bytes) {
-            return Err("not a PNG, JPG, WebP, GIF, AVIF or SVG picture".into());
+            return Err("not a PNG, JPG, WebP, GIF, AVIF, JXL or SVG picture".into());
         }
         let vector = svg::is_svg(&bytes);
         let (w, h, turn) = if vector {
@@ -89,6 +90,9 @@ impl Picture {
             (w, h, Orientation::NoTransforms)
         } else if avif::is_avif(&bytes) {
             avif::header(&bytes)?
+        } else if jxl::is_jxl(&bytes) {
+            let (w, h) = jxl::size(&bytes)?;
+            (w, h, Orientation::NoTransforms)
         } else {
             let (decoder, turn) = decoder(&bytes)?;
             let (w, h) = decoder.dimensions();
@@ -122,6 +126,9 @@ impl Picture {
         }
         if avif::is_avif(&self.bytes) {
             return "AVIF";
+        }
+        if jxl::is_jxl(&self.bytes) {
+            return "JXL";
         }
         match image::guess_format(&self.bytes) {
             Ok(ImageFormat::Png) => "PNG",
@@ -169,6 +176,8 @@ impl Picture {
         let (mut image, turn) = if avif::is_avif(&self.bytes) {
             let (_, _, turn) = avif::header(&self.bytes)?;
             (avif::decode(&self.bytes)?, turn)
+        } else if jxl::is_jxl(&self.bytes) {
+            (jxl::decode(&self.bytes)?, Orientation::NoTransforms)
         } else {
             let (decoder, turn) = decoder(&self.bytes)?;
             (DynamicImage::from_decoder(decoder).map_err(|e| e.to_string())?, turn)
