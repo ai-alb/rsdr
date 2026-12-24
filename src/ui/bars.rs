@@ -45,6 +45,8 @@ pub(crate) struct Chrome {
     cards: Vec<(u8, Area)>,
     /// The menu card is open.
     pub menu: bool,
+    /// The window with the keys is open.
+    pub help: bool,
     /// The export window, while it is open.
     pub export: Option<Window>,
     /// `Tab` was pressed: switch auto-hide.

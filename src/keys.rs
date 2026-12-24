@@ -82,7 +82,7 @@ impl App {
             return None;
         }
         // `Esc` closes the search, also after `egui` has taken the cursor out of its box
-        if self.search.is_some() && self.typing.is_none() && self.chrome.export.is_none() && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        if self.search.is_some() && self.typing.is_none() && self.chrome.export.is_none() && !self.chrome.help && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.search = None;
             return None;
         }
@@ -91,7 +91,13 @@ impl App {
             return None;
         }
         // the export window takes `Esc` itself, and nothing reaches the drawing behind it
-        if self.chrome.export.is_some() {
+        if self.chrome.export.is_some() || self.chrome.help {
+            return None;
+        }
+        if self.typing.is_none() && ctx.input(|i| i.key_pressed(egui::Key::F1) || i.key_pressed(egui::Key::Questionmark)) {
+            self.finish_gesture();
+            self.chrome.menu = false;
+            self.chrome.help = true;
             return None;
         }
         // copy, cut and paste come as events of their own

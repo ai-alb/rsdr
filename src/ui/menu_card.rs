@@ -82,6 +82,12 @@ impl App {
         }
 
         widgets::divider(ui);
+        if widgets::chip(ui, "Keyboard shortcuts  ?", 13.0, vec2(WIDTH, widgets::BUTTON), false, true, "Every key and drag (? or F1)").clicked() {
+            self.finish_gesture();
+            self.chrome.menu = false;
+            self.chrome.help = true;
+        }
+        widgets::divider(ui);
         ui.horizontal(|ui| {
             ui.add_space(10.0);
             self.save_line(ui);

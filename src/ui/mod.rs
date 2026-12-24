@@ -3,6 +3,7 @@
 pub(crate) mod bars;
 mod export;
 mod glyphs;
+mod help;
 mod menu_card;
 mod sheet;
 mod hint;
