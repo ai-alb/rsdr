@@ -215,7 +215,7 @@ fn to_srgb(image: &DynamicImage, icc: &[u8]) -> Option<DynamicImage> {
 }
 
 /// An `acTL` chunk before the picture data.
-fn animated_png(bytes: &[u8]) -> bool {
+pub(super) fn animated_png(bytes: &[u8]) -> bool {
     let mut at = 8;
     while let Some(head) = bytes.get(at..at + 8) {
         match &head[4..] {
@@ -230,6 +230,6 @@ fn animated_png(bytes: &[u8]) -> bool {
 }
 
 /// The animation flag of the extended header.
-fn animated_webp(bytes: &[u8]) -> bool {
+pub(super) fn animated_webp(bytes: &[u8]) -> bool {
     bytes.get(12..16) == Some(b"VP8X") && bytes.get(20).is_some_and(|flags| flags & 0x02 != 0)
 }

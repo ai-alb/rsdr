@@ -20,6 +20,11 @@ fn hundredths(numerator: u32, denominator: u32) -> u32 {
     if time <= 1 { 10 } else { time }
 }
 
+/// Whether a GIF has more than one frame.
+pub fn moves(bytes: &[u8]) -> bool {
+    GifDecoder::new(Cursor::new(bytes)).is_ok_and(|d| d.into_frames().take(2).filter(Result::is_ok).count() == 2)
+}
+
 /// The animated JXL of an animated GIF, only if it is smaller and every frame reads back the
 /// same. `None` for a GIF of one frame, which is converted as a still picture.
 pub fn from_gif(bytes: &[u8], limits: &Limits, would: &mut usize) -> Result<Option<Vec<u8>>, &'static str> {

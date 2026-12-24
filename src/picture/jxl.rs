@@ -68,20 +68,26 @@ pub fn stored(bytes: &[u8]) -> Result<DynamicImage, String> {
 
 /// The first frame in the colours it is stored in, sixteen bits for each channel.
 pub fn stored_deep(bytes: &[u8]) -> Result<DynamicImage, String> {
-    let image = open(bytes)?;
-    let render = image.render_frame(0).map_err(|e| format!("the JXL cannot be drawn: {e}"))?;
-    let mut stream = render.stream();
-    let (width, height, channels) = (stream.width(), stream.height(), stream.channels());
-    let mut pixels = vec![0u16; width as usize * height as usize * channels as usize];
-    stream.write_to_buffer(&mut pixels);
-    let made = match channels {
-        1 => ImageBuffer::from_raw(width, height, pixels).map(DynamicImage::ImageLuma16),
-        2 => ImageBuffer::from_raw(width, height, pixels).map(DynamicImage::ImageLumaA16),
-        3 => ImageBuffer::from_raw(width, height, pixels).map(DynamicImage::ImageRgb16),
-        4 => ImageBuffer::from_raw(width, height, pixels).map(DynamicImage::ImageRgba16),
-        _ => return Err("this kind of JXL colour is not supported".into()),
-    };
-    made.ok_or_else(|| "the decoded JXL is incomplete".into())
+    draw(&open(bytes)?, true)
+}
+
+/// The first frame at the depth of the source, and the profile that says what its samples
+/// mean. Without a profile of its own or wide primaries it comes in sRGB, as it is shown.
+pub fn full(bytes: &[u8]) -> Result<(DynamicImage, Option<Vec<u8>>), String> {
+    let mut image = open(bytes)?;
+    let deep = image.image_header().metadata.bit_depth.bits_per_sample() > 8;
+    // CICP primaries 1 are those of sRGB
+    let own = image.original_icc().is_some() || image.rendered_cicp().is_some_and(|c| c[0] != 1);
+    if !own && !image.pixel_format().is_grayscale() {
+        image.request_color_encoding(EnumColourEncoding::srgb(RenderingIntent::Relative));
+    }
+    let profile = own.then(|| image.rendered_icc());
+    Ok((draw(&image, deep)?, profile))
+}
+
+/// Whether there is more than one frame.
+pub fn moves(bytes: &[u8]) -> bool {
+    open(bytes).is_ok_and(|image| image.num_loaded_keyframes() > 1)
 }
 
 fn render(bytes: &[u8], screen: bool) -> Result<DynamicImage, String> {
@@ -89,18 +95,34 @@ fn render(bytes: &[u8], screen: bool) -> Result<DynamicImage, String> {
     if screen && !image.pixel_format().is_grayscale() {
         image.request_color_encoding(EnumColourEncoding::srgb(RenderingIntent::Relative));
     }
+    draw(&image, false)
+}
+
+fn draw(image: &JxlImage, deep: bool) -> Result<DynamicImage, String> {
     let render = image.render_frame(0).map_err(|e| format!("the JXL cannot be drawn: {e}"))?;
     let mut stream = render.stream();
     let (width, height, channels) = (stream.width(), stream.height(), stream.channels());
     let length = width as usize * height as usize * channels as usize;
-    let mut pixels = vec![0u8; length];
-    stream.write_to_buffer(&mut pixels);
-    let made = match channels {
-        1 => GrayImage::from_raw(width, height, pixels).map(DynamicImage::ImageLuma8),
-        2 => GrayAlphaImage::from_raw(width, height, pixels).map(DynamicImage::ImageLumaA8),
-        3 => RgbImage::from_raw(width, height, pixels).map(DynamicImage::ImageRgb8),
-        4 => RgbaImage::from_raw(width, height, pixels).map(DynamicImage::ImageRgba8),
-        _ => return Err("this kind of JXL colour is not supported".into()),
+    let made = if deep {
+        let mut pixels = vec![0u16; length];
+        stream.write_to_buffer(&mut pixels);
+        match channels {
+            1 => ImageBuffer::from_raw(width, height, pixels).map(DynamicImage::ImageLuma16),
+            2 => ImageBuffer::from_raw(width, height, pixels).map(DynamicImage::ImageLumaA16),
+            3 => ImageBuffer::from_raw(width, height, pixels).map(DynamicImage::ImageRgb16),
+            4 => ImageBuffer::from_raw(width, height, pixels).map(DynamicImage::ImageRgba16),
+            _ => return Err("this kind of JXL colour is not supported".into()),
+        }
+    } else {
+        let mut pixels = vec![0u8; length];
+        stream.write_to_buffer(&mut pixels);
+        match channels {
+            1 => GrayImage::from_raw(width, height, pixels).map(DynamicImage::ImageLuma8),
+            2 => GrayAlphaImage::from_raw(width, height, pixels).map(DynamicImage::ImageLumaA8),
+            3 => RgbImage::from_raw(width, height, pixels).map(DynamicImage::ImageRgb8),
+            4 => RgbaImage::from_raw(width, height, pixels).map(DynamicImage::ImageRgba8),
+            _ => return Err("this kind of JXL colour is not supported".into()),
+        }
     };
     made.ok_or_else(|| "the decoded JXL is incomplete".into())
 }

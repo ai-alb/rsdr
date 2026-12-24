@@ -28,17 +28,33 @@ pub fn header(bytes: &[u8]) -> Result<(u32, u32, Orientation), String> {
 
 /// The pixels as stored, eight bits for each channel.
 pub fn decode(bytes: &[u8]) -> Result<DynamicImage, String> {
+    read(bytes, false)
+}
+
+/// The pixels as stored; with `deep`, a picture of 10 or 12 bits stays at sixteen.
+pub fn read(bytes: &[u8], deep: bool) -> Result<DynamicImage, String> {
     use avif_decode::Image;
 
     let image = avif_decode::Decoder::from_avif(bytes).and_then(avif_decode::Decoder::to_image).map_err(|e| e.to_string())?;
     match image {
         Image::Rgb8(i) => flat(i.width(), i.height(), i.pixels().flat_map(|p| [p.r, p.g, p.b])).map(DynamicImage::ImageRgb8),
+        Image::Rgb16(i) if deep => flat(i.width(), i.height(), i.pixels().flat_map(|p| [p.r, p.g, p.b])).map(DynamicImage::ImageRgb16),
         Image::Rgb16(i) => flat(i.width(), i.height(), i.pixels().flat_map(|p| [high(p.r), high(p.g), high(p.b)])).map(DynamicImage::ImageRgb8),
         Image::Rgba8(i) => flat(i.width(), i.height(), i.pixels().flat_map(|p| [p.r, p.g, p.b, p.a])).map(DynamicImage::ImageRgba8),
+        Image::Rgba16(i) if deep => flat(i.width(), i.height(), i.pixels().flat_map(|p| [p.r, p.g, p.b, p.a])).map(DynamicImage::ImageRgba16),
         Image::Rgba16(i) => flat(i.width(), i.height(), i.pixels().flat_map(|p| [high(p.r), high(p.g), high(p.b), high(p.a)])).map(DynamicImage::ImageRgba8),
         Image::Gray8(i) => flat(i.width(), i.height(), i.pixels().map(|p| p.value())).map(DynamicImage::ImageLuma8),
+        Image::Gray16(i) if deep => flat(i.width(), i.height(), i.pixels().map(|p| p.value())).map(DynamicImage::ImageLuma16),
         Image::Gray16(i) => flat(i.width(), i.height(), i.pixels().map(|p| high(p.value()))).map(DynamicImage::ImageLuma8),
     }
+}
+
+/// The colour profile of the main picture (`colr` of type `prof` or `rICC`), if it has one.
+pub fn profile(bytes: &[u8]) -> Option<Vec<u8>> {
+    main_properties(bytes)?.into_iter().find_map(|(name, content)| {
+        let profile = name == b"colr" && matches!(content.get(..4), Some(b"prof" | b"rICC"));
+        profile.then(|| content[4..].to_vec())
+    })
 }
 
 /// The upper eight of sixteen bits.
@@ -46,8 +62,8 @@ fn high(v: u16) -> u8 {
     (v >> 8) as u8
 }
 
-fn flat<P: image::Pixel<Subpixel = u8>>(width: usize, height: usize, bytes: impl Iterator<Item = u8>) -> Result<ImageBuffer<P, Vec<u8>>, String> {
-    ImageBuffer::from_raw(width as u32, height as u32, bytes.collect()).ok_or_else(|| "the decoded AVIF is incomplete".into())
+fn flat<P: image::Pixel>(width: usize, height: usize, samples: impl Iterator<Item = P::Subpixel>) -> Result<ImageBuffer<P, Vec<P::Subpixel>>, String> {
+    ImageBuffer::from_raw(width as u32, height as u32, samples.collect()).ok_or_else(|| "the decoded AVIF is incomplete".into())
 }
 
 /// The boxes in `data`: name and content. Stops at the first one that does not fit.
@@ -83,13 +99,26 @@ fn turn(bytes: &[u8]) -> Orientation {
 }
 
 fn transforms(bytes: &[u8]) -> Option<(u8, Option<u8>)> {
+    let (mut angle, mut axis) = (0, None);
+    for (name, content) in main_properties(bytes)? {
+        match name {
+            b"irot" => angle = content.first()? & 3,
+            b"imir" => axis = Some(content.first()? & 1),
+            _ => {}
+        }
+    }
+    Some((angle, axis))
+}
+
+/// The property boxes of the main picture, name and content.
+fn main_properties(bytes: &[u8]) -> Option<Vec<(&[u8], &[u8])>> {
     // `meta` starts with four bytes of version and flags
     let meta = child(bytes, b"meta")?.get(4..)?;
     let pitm = child(meta, b"pitm")?;
     let main = number(pitm, 4, if *pitm.first()? == 0 { 2 } else { 4 })?;
     let iprp = child(meta, b"iprp")?;
     let properties: Vec<_> = boxes(child(iprp, b"ipco")?).collect();
-    let (mut angle, mut axis) = (0, None);
+    let mut own = Vec::new();
     for (_, ipma) in boxes(iprp).filter(|(name, _)| *name == b"ipma") {
         let id_bytes = if *ipma.first()? == 0 { 2 } else { 4 };
         let index_bytes = if ipma.get(3)? & 1 == 0 { 1 } else { 2 };
@@ -105,15 +134,13 @@ fn transforms(bytes: &[u8]) -> Option<(u8, Option<u8>)> {
                 if id != main || index == 0 {
                     continue;
                 }
-                match properties.get(index - 1) {
-                    Some((b"irot", content)) => angle = content.first()? & 3,
-                    Some((b"imir", content)) => axis = Some(content.first()? & 1),
-                    _ => {}
+                if let Some(&property) = properties.get(index - 1) {
+                    own.push(property);
                 }
             }
         }
     }
-    Some((angle, axis))
+    Some(own)
 }
 
 /// `angle` quarter turns against the clock, then the mirroring: axis 0 exchanges top and
