@@ -49,7 +49,7 @@ fn copies_follow_the_size_on_screen() {
 fn copies_on_screen_fit_the_atlas() {
     let mut copies: Copies<u32> = Copies::default();
     for n in [1, 2, 3, 9, 100, 600] {
-        let shown: Vec<_> = (0..n).map(|i| (Arc::new(Picture { id: i + 1, bytes: Vec::new(), width: 6000, height: 6000, origin: None }), 6000.0)).collect();
+        let shown: Vec<_> = (0..n).map(|i| (Arc::new(Picture { id: i + 1, bytes: Vec::new(), width: 6000, height: 6000, origin: None, vector: false }), 6000.0)).collect();
         let sides = copies.sides(&shown);
         let pixels: u64 = shown.iter().map(|(p, _)| area(p, sides[&p.id])).sum();
         assert!(pixels <= ATLAS_ROOM, "{n} pictures: {pixels}");

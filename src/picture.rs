@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 mod avif;
 pub mod origin;
+pub mod svg;
 
 use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader};
@@ -33,6 +34,8 @@ pub struct Picture {
     pub height: u32,
     /// The file it came from, if it came from one.
     pub origin: Option<Origin>,
+    /// An SVG: copies can be larger than its stated size.
+    vector: bool,
 }
 
 impl PartialEq for Picture {
@@ -49,7 +52,7 @@ impl std::fmt::Debug for Picture {
 
 /// Whether the first bytes of a file are those of a kind of picture that can be read.
 pub fn known(start: &[u8]) -> bool {
-    avif::is_avif(start) || matches!(image::guess_format(start), Ok(ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::WebP | ImageFormat::Gif))
+    avif::is_avif(start) || svg::is_svg(start) || matches!(image::guess_format(start), Ok(ImageFormat::Png | ImageFormat::Jpeg | ImageFormat::WebP | ImageFormat::Gif))
 }
 
 /// A number for the bytes (FNV-1a), the same on every run, below 2^53 as other ids are.
@@ -78,9 +81,13 @@ impl Picture {
             return Err("the picture is over 500 MB".into());
         }
         if !known(&bytes) {
-            return Err("not a PNG, JPG, WebP, GIF or AVIF picture".into());
+            return Err("not a PNG, JPG, WebP, GIF, AVIF or SVG picture".into());
         }
-        let (w, h, turn) = if avif::is_avif(&bytes) {
+        let vector = svg::is_svg(&bytes);
+        let (w, h, turn) = if vector {
+            let (w, h) = svg::size(&bytes)?;
+            (w, h, Orientation::NoTransforms)
+        } else if avif::is_avif(&bytes) {
             avif::header(&bytes)?
         } else {
             let (decoder, turn) = decoder(&bytes)?;
@@ -91,7 +98,7 @@ impl Picture {
         if width == 0 || height == 0 || u64::from(width) * u64::from(height) > MOST_PIXELS {
             return Err(format!("the picture is {width} x {height} pixels, which cannot be shown"));
         }
-        Ok(Self { id: number(&bytes), bytes, width, height, origin: None })
+        Ok(Self { id: number(&bytes), bytes, width, height, origin: None, vector })
     }
 
     /// The same picture, remembered as coming from this file. An empty name is no origin.
@@ -110,6 +117,9 @@ impl Picture {
 
     /// The kind of file the bytes are.
     pub fn kind(&self) -> &'static str {
+        if self.vector {
+            return "SVG";
+        }
         if avif::is_avif(&self.bytes) {
             return "AVIF";
         }
@@ -122,15 +132,24 @@ impl Picture {
         }
     }
 
+    /// The longest side a copy can have: an SVG is not held to its stated size.
+    fn longest_copy(&self) -> u32 {
+        if self.vector { svg::LARGEST } else { self.width.max(self.height) }
+    }
+
     /// The bytes to put in an exported file, and their image type: PNG and JPEG that need no
-    /// turning go as they are, everything else becomes PNG.
-    pub fn for_export(&self) -> Result<(&'static str, std::borrow::Cow<'_, [u8]>), String> {
+    /// turning go as they are, and so does an SVG unless the file is for `word`, which shows
+    /// nothing for an SVG inside an image. Everything else becomes PNG.
+    pub fn for_export(&self, word: bool) -> Result<(&'static str, std::borrow::Cow<'_, [u8]>), String> {
         let upright = || matches!(decoder(&self.bytes), Ok((_, Orientation::NoTransforms)));
+        // twice the stated size, and enough for a small icon to stay sharp
+        let side = if self.vector { (self.width.max(self.height) * 2).clamp(1024, svg::LARGEST) } else { u32::MAX };
         match self.kind() {
+            "SVG" if !word => Ok(("svg+xml", self.bytes.as_slice().into())),
             "PNG" if upright() => Ok(("png", self.bytes.as_slice().into())),
             "JPG" if upright() => Ok(("jpeg", self.bytes.as_slice().into())),
             _ => {
-                let (w, h, pixels) = self.pixels(u32::MAX)?;
+                let (w, h, pixels) = self.pixels(side)?;
                 let image = image::RgbaImage::from_raw(w, h, pixels).ok_or("a picture could not be read")?;
                 let mut png = Cursor::new(Vec::new());
                 image.write_to(&mut png, ImageFormat::Png).map_err(|e| e.to_string())?;
@@ -140,8 +159,11 @@ impl Picture {
     }
 
     /// The pixels as drawn: turned as the file says, neither side over `side`, four bytes
-    /// each. A GIF gives its first frame.
+    /// each. A GIF gives its first frame. An SVG is drawn with its longest side at `side`.
     pub fn pixels(&self, side: u32) -> Result<(u32, u32, Vec<u8>), String> {
+        if self.vector {
+            return svg::pixels(&self.bytes, self.width, self.height, side);
+        }
         let (mut image, turn) = if avif::is_avif(&self.bytes) {
             let (_, _, turn) = avif::header(&self.bytes)?;
             (avif::decode(&self.bytes)?, turn)
@@ -193,7 +215,7 @@ fn step_for(screen: f64, held: u32) -> u32 {
 /// Pixels of a copy of `picture` with neither side over `side`.
 fn area(picture: &Picture, side: u32) -> u64 {
     let long = u64::from(picture.width.max(picture.height));
-    let side = u64::from(side).min(long);
+    let side = u64::from(side.min(picture.longest_copy()));
     let short = (u64::from(picture.width.min(picture.height)) * side).div_ceil(long);
     side * short
 }
@@ -263,8 +285,8 @@ impl<T: Clone> Copies<T> {
         while cap > 32 && wanted.iter().map(|&(p, step)| area(p, step.min(cap))).sum::<u64>() > ATLAS_ROOM {
             cap /= 2;
         }
-        // never above the original
-        wanted.into_iter().map(|(p, step)| (p.id, step.min(cap).min(p.width.max(p.height)))).collect()
+        // never above the original; an SVG has none
+        wanted.into_iter().map(|(p, step)| (p.id, step.min(cap).min(p.longest_copy()))).collect()
     }
 
     /// While the copies take more than `most` bytes, drop those not `shown`, the longest

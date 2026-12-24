@@ -30,7 +30,7 @@ pub fn write(elements: &[std::sync::Arc<Element>], word: bool) -> Result<String,
             let _ = writeln!(out, "<g opacity=\"{}\">", number(f64::from(element.alpha)));
         }
         if let Some((picture, frame)) = &element.picture {
-            image(&mut out, picture, place * *frame)?;
+            image(&mut out, picture, place * *frame, word)?;
         }
         if word && !source.text.is_empty() && (source.shape == Shape::Text || source.shape.is_box()) {
             // drawn without its text, which follows as text; the same seed gives the same wobble
@@ -136,8 +136,8 @@ fn escaped(text: &str) -> String {
 }
 
 /// `unit`: from the unit square to the page.
-fn image(out: &mut String, picture: &Picture, unit: Affine) -> Result<(), String> {
-    let (kind, bytes) = picture.for_export()?;
+fn image(out: &mut String, picture: &Picture, unit: Affine, word: bool) -> Result<(), String> {
+    let (kind, bytes) = picture.for_export(word)?;
     let (w, h) = (f64::from(picture.width), f64::from(picture.height));
     let [a, b, c, d, e, f] = (unit * Affine::scale_non_uniform(1.0 / w, 1.0 / h)).as_coeffs();
     // the four factors are tiny for a large picture: more decimals than for a point

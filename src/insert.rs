@@ -18,7 +18,7 @@ use crate::picture::{self, origin, Picture};
 use crate::text;
 
 /// File name endings offered in the picture dialog.
-pub const PICTURES: [&str; 6] = ["png", "jpg", "jpeg", "webp", "gif", "avif"];
+pub const PICTURES: [&str; 7] = ["png", "jpg", "jpeg", "webp", "gif", "avif", "svg"];
 /// A larger drawing file is not one of ours.
 const LARGEST_DRAWING: u64 = 1024 * 1024 * 1024;
 /// Room a picture leaves around it when it is made to fit the window.
@@ -80,8 +80,8 @@ fn read_picture(path: &Path) -> Result<Picture, String> {
     // the start tells whether it is a picture, before a large file is read for nothing
     let mut bytes = Vec::new();
     (&mut file).take(64).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
-    if !picture::known(&bytes) {
-        return Err("not a PNG, JPG, WebP, GIF or AVIF picture".into());
+    if !picture::known(&bytes) && !picture::svg::may_be(&bytes) {
+        return Err("not a PNG, JPG, WebP, GIF, AVIF or SVG picture".into());
     }
     let most = picture::MOST_BYTES as u64;
     // before the file is consumed; a date that cannot be read is left out
@@ -113,15 +113,6 @@ enum Source {
     Path(PathBuf),
     Bytes(String, Vec<u8>),
     Raw(Vec<u8>),
-}
-
-/// Why a file called `name` was not taken in: SVG gets its own words.
-fn refused(name: &str, why: String) -> String {
-    if name.to_ascii_lowercase().ends_with(".svg") {
-        "SVG is not supported yet".into()
-    } else {
-        why
-    }
 }
 
 fn read(sources: Vec<Source>, place: Place) -> Read {
@@ -156,7 +147,7 @@ fn read(sources: Vec<Source>, place: Place) -> Read {
                 links::renumber(&mut shapes, &mut next);
                 elements.extend(shapes);
             }),
-            (None, Some(picture)) => picture.map_err(|e| refused(&name, e)).map(|picture| {
+            (None, Some(picture)) => picture.map(|picture| {
                 let mut element = framed(picture, place, pictures);
                 (element.id, element.seed) = (next, next);
                 next += 1;

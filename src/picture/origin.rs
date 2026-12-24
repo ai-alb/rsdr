@@ -36,6 +36,7 @@ pub fn file_name(name: &str, kind: &str) -> Option<String> {
         "WebP" => &["webp"],
         "GIF" => &["gif"],
         "AVIF" => &["avif"],
+        "SVG" => &["svg"],
         _ => return None,
     };
     // no path, and nothing that Windows refuses or that hides what the name is
