@@ -259,6 +259,12 @@ impl App {
             let before = self.revision;
             let zoom = self.view.zoom;
             self.edit(|s, d| arrange::original_size(s, d, zoom));
+            // bring it to the middle of the window: resized about its own middle, it can be out of view
+            let pictures = self.selection.elements(&self.drawing).filter(|e| e.picture.is_some());
+            if let Some(area) = pictures.map(|e| geom::bounds(e)).reduce(|a, b| a.union(b)) {
+                let middle = Vec2::new(self.canvas_size.width / 2.0, self.canvas_size.height / 2.0);
+                self.view.offset = middle - area.center().to_vec2() * zoom;
+            }
             if self.revision == before { "Picture is already at 100 %" } else { "Picture set to 100 %" }
         } else {
             "Shift+O: select a picture first"
