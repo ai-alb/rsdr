@@ -10,6 +10,9 @@ use crate::files::Ask;
 use crate::select::Align;
 use crate::tools::Tool;
 
+/// The arrow keys, with the direction of each.
+const ARROWS: [(egui::Key, f64, f64); 4] = [(egui::Key::ArrowLeft, -1.0, 0.0), (egui::Key::ArrowRight, 1.0, 0.0), (egui::Key::ArrowUp, 0.0, -1.0), (egui::Key::ArrowDown, 0.0, 1.0)];
+
 impl App {
     /// Del: the chosen points in point mode, otherwise the selected shapes.
     fn delete_key(&mut self) {
@@ -75,6 +78,22 @@ impl App {
         ctx.input(|i| {
             let ctrl = i.modifiers.command;
             let shift = i.modifiers.shift;
+            let alt = i.modifiers.alt;
+            if !ctrl {
+                self.finish_growing();
+            }
+            // Ctrl+arrows add linked boxes, Alt+arrows walk the links
+            if !shift && ctrl != alt {
+                for (key, x, y) in ARROWS {
+                    if i.key_pressed(key) {
+                        if ctrl {
+                            self.grow(Vec2::new(x, y));
+                        } else {
+                            self.walk(Vec2::new(x, y));
+                        }
+                    }
+                }
+            }
             if i.key_pressed(egui::Key::Escape) {
                 self.escape();
             }
@@ -158,13 +177,8 @@ impl App {
                     self.original_size();
                 }
                 let step = if shift { 10.0 } else { 1.0 };
-                for (key, x, y) in [
-                    (egui::Key::ArrowLeft, -1.0, 0.0),
-                    (egui::Key::ArrowRight, 1.0, 0.0),
-                    (egui::Key::ArrowUp, 0.0, -1.0),
-                    (egui::Key::ArrowDown, 0.0, 1.0),
-                ] {
-                    if i.key_pressed(key) {
+                for (key, x, y) in ARROWS {
+                    if !alt && i.key_pressed(key) {
                         self.nudge(Vec2::new(x, y) * step, i.time);
                     }
                 }

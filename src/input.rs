@@ -12,8 +12,12 @@ use crate::doc::{Dash, Document, Prop, Shape};
 use crate::eraser::Eraser;
 use crate::links;
 use crate::select::{Align, Handle, Selection};
+use crate::flowchart;
 use crate::snap::Targets;
 use crate::tools::{Draft, Tool};
+
+/// Screen points kept between the window's edge and a shape brought into view.
+const REVEAL_ROOM: f64 = 80.0;
 
 impl App {
     /// A shape is being drawn, dragged or erased, so no other edit may start.
@@ -73,6 +77,67 @@ impl App {
             self.history.record_nudge(before, &self.drawing.elements, now);
             self.revision += 1;
         }
+    }
+
+    /// The one selected element, if exactly one is.
+    fn one_chosen(&self) -> Option<u64> {
+        let mut chosen = self.selection.elements(&self.drawing);
+        match (chosen.next(), chosen.next()) {
+            (Some(e), None) => Some(e.id),
+            _ => None,
+        }
+    }
+
+    /// Ctrl+arrow: a linked box next to the selected one. The selection stays, so that the
+    /// next press adds another beside it, until Ctrl is let go.
+    pub(crate) fn grow(&mut self, way: Vec2) {
+        let Some(source) = self.one_chosen() else { return };
+        let mut next = self.next_seed;
+        let mut added = None;
+        self.edit(|_, d| {
+            added = flowchart::grow(d, source, way, &mut next);
+            added.is_some()
+        });
+        self.next_seed = next;
+        if let Some(added) = added {
+            self.grown = Some((source, added));
+            self.bring_into_view(added);
+        }
+    }
+
+    /// Ctrl was let go: the last box added is selected, unless something else was since.
+    pub(crate) fn finish_growing(&mut self) {
+        let Some((source, added)) = self.grown.take() else { return };
+        if self.one_chosen() == Some(source) && self.drawing.elements.iter().any(|e| e.id == added) {
+            self.selection.only(added);
+        }
+    }
+
+    /// Alt+arrow: select the linked shape in that direction.
+    pub(crate) fn walk(&mut self, way: Vec2) {
+        if self.busy() {
+            return;
+        }
+        let Some(found) = self.one_chosen().and_then(|id| flowchart::walk(&self.drawing, id, way)) else { return };
+        self.selection.only(found);
+        self.bring_into_view(found);
+    }
+
+    /// Move the view as little as needed to have element `id` in it.
+    fn bring_into_view(&mut self, id: u64) {
+        let Some(element) = self.drawing.elements.iter().find(|e| e.id == id) else { return };
+        let shown = self.view.affine().transform_rect_bbox(element.rect());
+        // past the near edge wins over past the far one, for a shape larger than the window
+        let shift = |from: f64, to: f64, room: f64| {
+            if from < REVEAL_ROOM {
+                REVEAL_ROOM - from
+            } else if to > room - REVEAL_ROOM {
+                (room - REVEAL_ROOM - to).max(REVEAL_ROOM - from)
+            } else {
+                0.0
+            }
+        };
+        self.view.pan(Vec2::new(shift(shown.x0, shown.x1, self.canvas_size.width), shift(shown.y0, shown.y1, self.canvas_size.height)));
     }
 
     pub(crate) fn duplicate(&mut self) {

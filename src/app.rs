@@ -72,6 +72,8 @@ pub struct App {
     /// The draft as it is shown; replaced only when the draft changes.
     pub(crate) shown_draft: Option<Arc<doc::Element>>,
     pub(crate) next_seed: u64,
+    /// Flowchart boxes being added with Ctrl held: the box they grow from, and the last one.
+    pub(crate) grown: Option<(u64, u64)>,
     last_frame: Instant,
     /// The canvas in screen points, as last shown.
     pub(crate) canvas_size: Size,
@@ -110,6 +112,7 @@ impl App {
             erasing: None,
             shown_draft: None,
             next_seed: 1,
+            grown: None,
             last_frame: Instant::now(),
             canvas_size: Size::new(1280.0, 800.0),
         };
