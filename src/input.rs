@@ -8,7 +8,7 @@ use vello_common::kurbo::{Point, Vec2};
 
 use crate::app::{App, Command};
 use crate::arrange::{self, Order};
-use crate::doc::{Dash, Document, Prop, Shape};
+use crate::doc::{Dash, Document, LineShape, Prop, Shape};
 use crate::eraser::Eraser;
 use crate::files::Ask;
 use crate::links;
@@ -454,6 +454,14 @@ impl App {
                     (egui::Key::E, Some(egui::Key::Num0), Tool::Erase),
                 ] {
                     if i.key_pressed(key) || number.is_some_and(|n| i.key_pressed(n)) {
+                        // the arrow's key again: the next kind of line
+                        if tool == Tool::Draw(Shape::Arrow) && self.tool == tool {
+                            self.style.line = match self.style.line {
+                                LineShape::Straight => LineShape::Curved,
+                                LineShape::Curved => LineShape::Elbow,
+                                LineShape::Elbow => LineShape::Straight,
+                            };
+                        }
                         self.set_tool(tool);
                     }
                 }

@@ -21,7 +21,7 @@ impl App {
             Tool::Text => Some("Click to type; with Select, double-click does the same"),
             Tool::Erase => Some("Hold Alt to unmark"),
             Tool::Draw(Shape::Pen) => Some("Drag to draw, release to finish"),
-            Tool::Draw(Shape::Arrow) => Some("Drag to draw; hold Ctrl or Alt to keep the ends unattached"),
+            Tool::Draw(Shape::Arrow) => Some("Drag to draw, A again for the next arrow type; hold Ctrl or Alt to keep the ends unattached"),
             Tool::Draw(Shape::Line) => Some("Drag to draw; hold Shift for 15\u{b0} steps"),
             Tool::Draw(_) => Some("Drag to draw; hold Shift for equal sides"),
             Tool::Select => {
