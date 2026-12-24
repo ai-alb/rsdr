@@ -50,13 +50,15 @@ const RIGHT: &[Section] = &[
     Section::Acts("Files", &[Open, Save, Export, Help]),
 ];
 
-const COLUMN: f32 = 420.0;
-const GAP: f32 = 20.0;
-const ROW: f32 = 32.0;
-const CAP: f32 = 22.0;
+const COLUMN: f32 = 460.0;
+/// Columns narrower than this stand one under the other.
+const NARROW: f32 = 400.0;
+const GAP: f32 = 24.0;
+const ROW: f32 = 36.0;
+const CAP: f32 = 24.0;
 
 fn cap_width(painter: &egui::Painter, word: &str) -> f32 {
-    (painter.layout_no_wrap(word.to_owned(), FontId::proportional(11.0), Color32::WHITE).size().x + 12.0).max(CAP)
+    (painter.layout_no_wrap(word.to_owned(), FontId::proportional(12.0), Color32::WHITE).size().x + 12.0).max(CAP)
 }
 
 /// The caps of one key, ending at `right`. Returns their left edge.
@@ -66,7 +68,7 @@ fn caps(painter: &egui::Painter, words: &[&str], right: f32, y: f32, fill: Color
         let width = cap_width(painter, word);
         let at = Rect::from_min_max(pos2(x - width, y - CAP / 2.0), pos2(x, y + CAP / 2.0));
         painter.rect_filled(at, 6.0, fill);
-        painter.text(at.center(), Align2::CENTER_CENTER, *word, FontId::proportional(11.0), ink);
+        painter.text(at.center(), Align2::CENTER_CENTER, *word, FontId::proportional(12.0), ink);
         x -= width + 3.0;
     }
     x + 3.0
@@ -88,7 +90,7 @@ fn act_row(ui: &mut egui::Ui, p: &Paint, map: &Keymap, waiting: Option<(Act, usi
     let y = row.center().y;
     let id = ui.scope_id().with(("key", act as usize));
     let mut right = row.right() - 10.0;
-    ui.painter().text(row.left_center() + vec2(12.0, 0.0), Align2::LEFT_CENTER, bindings::ACTS[act as usize].2, FontId::proportional(13.0), p.text);
+    ui.painter().text(row.left_center() + vec2(12.0, 0.0), Align2::LEFT_CENTER, bindings::ACTS[act as usize].2, FontId::proportional(14.0), p.text);
     if let Some((_, slot)) = waiting.filter(|w| w.0 == act) {
         let (left, cancel) = small(ui, p, id.with("cancel"), "Cancel", right, y, "Leave it as it was (Esc)");
         let (left, remove) = small(ui, p, id.with("remove"), "Remove", left - 4.0, y, "No key here");
@@ -142,7 +144,7 @@ fn section(ui: &mut egui::Ui, p: &Paint, map: &Keymap, waiting: Option<(Act, usi
         Section::Fixed(name, fixed) => (*name, fixed.len()),
     };
     let (head, _) = ui.allocate_exact_size(vec2(width, 28.0), Sense::hover());
-    ui.painter().text(head.left_center(), Align2::LEFT_CENTER, name, FontId::proportional(15.0), p.text);
+    ui.painter().text(head.left_center(), Align2::LEFT_CENTER, name, FontId::proportional(17.0), p.text);
     let (card, _) = ui.allocate_exact_size(vec2(width, ROW * rows as f32), Sense::hover());
     ui.painter().rect_stroke(card, 8.0, Stroke::new(1.0, p.line), StrokeKind::Outside);
     for i in 0..rows {
@@ -162,7 +164,7 @@ fn section(ui: &mut egui::Ui, p: &Paint, map: &Keymap, waiting: Option<(Act, usi
             }
             Section::Fixed(_, fixed) => {
                 let (what, words) = fixed[i];
-                ui.painter().text(row.left_center() + vec2(12.0, 0.0), Align2::LEFT_CENTER, what, FontId::proportional(13.0), p.text);
+                ui.painter().text(row.left_center() + vec2(12.0, 0.0), Align2::LEFT_CENTER, what, FontId::proportional(14.0), p.text);
                 caps(ui.painter(), words, row.right() - 10.0, row.center().y, p.button, p.faint);
             }
         }
@@ -220,11 +222,12 @@ impl App {
         let modal = egui::Modal::new(egui::Id::unique("help")).frame(frame).show(ctx, |ui| {
             let p = colors(dark);
             let room = screen.width() - 96.0;
-            let two = room >= 2.0 * COLUMN + GAP + 16.0;
-            let width = if two { 2.0 * COLUMN + GAP + 16.0 } else { room.min(COLUMN + 16.0) };
+            let two = room >= 2.0 * NARROW + GAP + 16.0;
+            let side = if two { COLUMN.min((room - GAP - 16.0) / 2.0) } else { COLUMN.min(room - 16.0) };
+            let width = if two { 2.0 * side + GAP + 16.0 } else { side + 16.0 };
             ui.set_width(width);
             let (top, _) = ui.allocate_exact_size(vec2(width, 32.0), Sense::hover());
-            ui.painter().text(top.left_center(), Align2::LEFT_CENTER, "Keyboard shortcuts", FontId::proportional(20.0), p.accent);
+            ui.painter().text(top.left_center(), Align2::LEFT_CENTER, "Keyboard shortcuts", FontId::proportional(22.0), p.accent);
             let cross = Rect::from_min_size(pos2(top.right() - 32.0, top.top()), vec2(32.0, 32.0));
             ui.painter().rect_filled(cross, 8.0, p.button);
             close |= widgets::cross_at(ui, cross, "Close (Esc)").clicked();
@@ -254,7 +257,7 @@ impl App {
                 ui.spacing_mut().item_spacing = vec2(GAP, 0.0);
                 let waiting = self.chrome.keys.waiting;
                 let map = self.keymap;
-                let column = if two { COLUMN } else { width - 16.0 };
+                let column = side;
                 if two {
                     ui.horizontal_top(|ui| {
                         for side in [LEFT, RIGHT] {

@@ -187,13 +187,23 @@ impl App {
         // the keys window, alone in the bottom right corner
         if shows(RIGHT | BOTTOM) {
             let tip = self.keymap.tip("Keyboard shortcuts", Act::Help);
-            let at = card(ctx, "keys-button", Align2::RIGHT_BOTTOM, vec2(-GAP, -GAP), dark, 0.0, |ui| {
-                if widgets::chip(ui, "?", 18.0, vec2(BAR, BAR), false, false, &tip).clicked() {
+            // as Excalidraw's: a small flat square with a question mark in a ring
+            let area = egui::Area::new(egui::Id::unique("keys-button")).order(egui::Order::Middle).anchor(Align2::RIGHT_BOTTOM, vec2(-GAP, -GAP)).show(ctx, |ui| {
+                let p = widgets::colors(dark);
+                let (rect, resp) = ui.allocate_exact_size(egui::Vec2::splat(36.0), egui::Sense::click());
+                let (rest, ink) = if dark { (p.card, p.text) } else { (egui::Color32::from_rgb(236, 236, 244), p.text) };
+                ui.painter().rect_filled(rect, 8.0, if resp.hovered() { p.hover } else { rest });
+                let mark = egui::Rect::from_center_size(rect.center(), egui::Vec2::splat(18.0));
+                super::tool_icons::paint(ui.painter(), mark, super::tool_icons::HELP, ink);
+                resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Keyboard shortcuts"));
+                if resp.on_hover_text(&tip).clicked() {
                     self.finish_gesture();
                     self.chrome.menu = false;
                     self.chrome.help = true;
                 }
             });
+            let r = area.response.rect;
+            let at = [r.min.x, r.min.y, r.max.x, r.max.y];
             placed.push((RIGHT | BOTTOM, at));
         }
         self.status_card(ctx);
