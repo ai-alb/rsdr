@@ -441,7 +441,7 @@ impl App {
             }
         }
         heading(ui, "Lock");
-        if widgets::chip(ui, "Lock", 12.0, egui::vec2(0.0, BUTTON), false, true, "Keep it where it is: it cannot be picked or erased (Ctrl+Shift+L). Unlock all is in the menu").clicked() {
+        if widgets::chip(ui, "Lock", 12.0, egui::vec2(0.0, BUTTON), false, true, "Keep it where it is: it cannot be picked or erased (Ctrl+Shift+L). Right-click it to unlock").clicked() {
             self.lock();
         }
         heading(ui, "Style");

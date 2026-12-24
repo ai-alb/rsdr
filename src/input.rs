@@ -188,6 +188,7 @@ impl App {
         });
 
         self.file_drag(ui.ctx(), down, at);
+        self.context_menu(resp, to_drawing);
 
         if let Tool::Draw(shape) = self.tool {
             // the pen starts on the press, so that a tap leaves a dot

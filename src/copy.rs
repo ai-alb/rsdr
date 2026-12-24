@@ -23,6 +23,8 @@ pub(crate) struct Copied {
     v_down: bool,
     /// The style taken with `Copy style`.
     pub(crate) style: Option<Style>,
+    /// Where the right-click menu was opened, in drawing units.
+    pub(crate) menu_at: Point,
     /// Pictures about to be dragged out as files.
     leaving: Option<Leaving>,
 }
@@ -117,7 +119,7 @@ impl App {
                 egui::Event::Key { pressed: true, .. } => self.copied.v_down = true,
                 egui::Event::Key { pressed: false, .. } => {
                     if !std::mem::take(&mut self.copied.v_down) {
-                        self.paste_copied();
+                        self.paste_copied(None);
                     }
                 }
                 _ => {}
@@ -127,7 +129,7 @@ impl App {
 
     /// The selected pictures go to the clipboard as files; all selected shapes are kept to be
     /// pasted back here.
-    fn copy_chosen(&mut self, cut: bool) {
+    pub(crate) fn copy_chosen(&mut self, cut: bool) {
         let shapes = self.chosen();
         if self.busy() || shapes.is_empty() {
             return;
@@ -143,15 +145,21 @@ impl App {
         }
     }
 
-    /// Put what was copied here in the middle of the view, unless the clipboard has moved on.
-    fn paste_copied(&mut self) {
-        if self.busy() || self.copied.shapes.is_empty() || self.copied.number != out::number() {
+    /// Whether what was copied here is still what the clipboard holds.
+    pub(crate) fn can_paste(&self) -> bool {
+        !self.copied.shapes.is_empty() && self.copied.number == out::number()
+    }
+
+    /// Put what was copied here around `at`, else in the middle of the view, unless the
+    /// clipboard has moved on.
+    pub(crate) fn paste_copied(&mut self, at: Option<Point>) {
+        if self.busy() || !self.can_paste() {
             return;
         }
         let mut copies = self.copied.shapes.clone();
         let Some(all) = copies.iter().map(geom::bounds).reduce(|a: Rect, b| a.union(b)) else { return };
         let centre = Point::new(self.canvas_size.width / 2.0, self.canvas_size.height / 2.0);
-        let by = self.view.affine().inverse() * centre - all.center();
+        let by = at.unwrap_or_else(|| self.view.affine().inverse() * centre) - all.center();
         for e in &mut copies {
             e.map_points(|p| p + by);
         }

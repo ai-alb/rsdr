@@ -43,7 +43,7 @@ impl App {
                     } else {
                         "Drag a dot to move or add a point, double-click a point to remove it, {S} to straighten, {Enter} edits points"
                     }),
-                    (None, _) if any_locked(&self.drawing) => Some("{Space}+drag to move the view; locked shapes are unlocked from the menu"),
+                    (None, _) if any_locked(&self.drawing) => Some("{Space}+drag to move the view; right-click a locked shape to unlock it"),
                     (None, _) => Some("{Space}+drag to move the view"),
                     _ => Some("Hold {W} and move to rotate; {Ctrl+G} group, {Ctrl+Shift+G} ungroup"),
                 }

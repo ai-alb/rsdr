@@ -483,7 +483,7 @@ pub use align::Align;
 mod edits;
 mod groups;
 mod lock;
-pub use lock::any_locked;
+pub use lock::{any_locked, locked_at};
 pub use groups::members;
 mod nodes;
 use nodes::node_moved;

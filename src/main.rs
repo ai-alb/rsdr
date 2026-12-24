@@ -21,6 +21,7 @@ mod insert;
 mod label;
 mod link;
 mod links;
+mod menu;
 mod minimap;
 mod overlay;
 mod panel;
