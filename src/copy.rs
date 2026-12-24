@@ -56,9 +56,10 @@ enum Leaving {
 }
 
 /// Every setting of `s`. The background comes before the fill, which it would otherwise set.
-fn settings(s: Style) -> [Prop; 15] {
+fn settings(s: Style) -> [Prop; 16] {
     [
         Prop::Stroke(s.stroke),
+        Prop::Ink(s.ink),
         Prop::Background(s.fill_color),
         Prop::Fill(s.fill),
         Prop::Round(s.round),

@@ -52,7 +52,7 @@ pub fn write(elements: &[std::sync::Arc<Element>], word: bool, clear: bool, dark
                     path(&mut out, item, place);
                 }
             }
-            let ink = theme::shown(source.style.stroke, Role::Stroke, dark);
+            let ink = theme::shown(source.ink(), Role::Stroke, dark);
             words(&mut out, source, Affine::translate(-around.origin().to_vec2()) * source.turn(), ink);
         } else {
             for item in element.items() {

@@ -1,5 +1,6 @@
 //! Inside the style card: the style of new and selected shapes, and what can be done to the
 //! selected ones. Order of the sections as in the html reference.
+//! Over 500 lines: one card, its sections kept together.
 
 use crate::bindings::Act;
 use eframe::egui;
@@ -125,14 +126,14 @@ enum Pick {
 
 /// The quick colours, then the current colour, which opens every colour and a picker.
 /// `clear`: the row starts with "no colour", and holds true when that is chosen.
-fn colours(ui: &mut egui::Ui, title: &str, now: Rgb, quick: &[Rgb], all: &[Rgb], clear: Option<bool>, role: Role, dark: bool) -> Option<Pick> {
+fn colours(ui: &mut egui::Ui, title: &str, now: Rgb, quick: &[Rgb], all: &[Rgb], clear: Option<(bool, &str)>, role: Role, dark: bool) -> Option<Pick> {
     let mut picked = None;
-    let none = clear == Some(true);
+    let none = clear.is_some_and(|(chosen, _)| chosen);
     heading(ui, title);
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 5.0;
-        if let Some(chosen) = clear {
-            if widgets::swatch(ui, None, chosen, "No background").clicked() {
+        if let Some((chosen, tip)) = clear {
+            if widgets::swatch(ui, None, chosen, tip).clicked() {
                 picked = Some(Pick::Clear);
             }
         }
@@ -197,6 +198,7 @@ impl App {
             if let Some(typed) = selected.iter().find(|e| is_lettered(e)) {
                 (style.face, style.size) = (typed.style.face, typed.style.size);
                 (style.align, style.valign) = (typed.style.align, typed.style.valign);
+                style.ink = typed.style.ink;
             }
             return (style, selected.iter().map(|e| e.shape).collect());
         }
@@ -257,7 +259,7 @@ impl App {
             }
         }
         if fits(Prop::Fill(Fill::None)) {
-            let clear = Some(style.fill == Fill::None);
+            let clear = Some((style.fill == Fill::None, "No background"));
             match colours(ui, "Background", style.fill_color, &QUICK_BACKGROUNDS, &BACKGROUNDS, clear, Role::Fill, dark) {
                 Some(Pick::Clear) => self.set_prop(Prop::Fill(Fill::None), None),
                 Some(Pick::Colour(colour, drag)) => self.set_prop(Prop::Background(colour), drag.then_some(now)),
@@ -300,6 +302,14 @@ impl App {
         // boxes take a font for their label, so these show only once there are letters to set
         let lettered = kinds.contains(&Shape::Text) || self.selection.elements(&self.drawing).any(|e| is_lettered(e));
         if lettered {
+            if fits(Prop::Ink(None)) {
+                let follow = Some((style.ink.is_none(), "Same as the outline"));
+                match colours(ui, "Text colour", style.ink.unwrap_or(style.stroke), &QUICK_STROKES, &STROKES, follow, Role::Stroke, dark) {
+                    Some(Pick::Clear) => self.set_prop(Prop::Ink(None), None),
+                    Some(Pick::Colour(colour, drag)) => self.set_prop(Prop::Ink(Some(colour)), drag.then_some(now)),
+                    None => {}
+                }
+            }
             let faces = [(Face::Hand, Icon::FontHand, "Hand: Segoe Print"), (Face::Sans, Icon::FontSans, "Sans: Segoe UI"), (Face::Serif, Icon::FontSerif, "Serif: Georgia"), (Face::Code, Icon::FontCode, "Code: Consolas")];
             if let Some(v) = widgets::choices(ui, "Font", style.face, &faces) {
                 self.set_prop(Prop::Face(v), None);

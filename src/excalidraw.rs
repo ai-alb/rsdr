@@ -352,6 +352,7 @@ impl<'a> Reading<'a> {
         let label = self.labels.get(string(v, "id")).copied();
         if let Some(label) = label {
             lettering(label, &mut e.style);
+            e.style.ink = colour(string(label, "strokeColor"));
             e.text = typed(label);
         }
         // no transparent outline here: make it too thin to see, or give it the fill's colour
@@ -361,9 +362,6 @@ impl<'a> Reading<'a> {
                 _ => {
                     e.style.width = UNSEEN;
                     e.style.dash = Dash::Solid;
-                    if let Some(ink) = label.and_then(|l| colour(string(l, "strokeColor"))) {
-                        e.style.stroke = ink;
-                    }
                 }
             }
         }

@@ -116,6 +116,8 @@ pub enum LineShape {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Style {
     pub stroke: Rgb,
+    /// Labels only: the colour of the letters; `None`: that of the outline.
+    pub ink: Option<Rgb>,
     pub fill_color: Rgb,
     pub fill: Fill,
     /// Outline width in drawing units.
@@ -181,7 +183,7 @@ pub enum VAlign {
 
 impl Default for Style {
     fn default() -> Self {
-        Self { stroke: [30, 30, 30], fill_color: [165, 216, 255], fill: Fill::None, width: 4.0, look: Look::Clean, round: false, pressure: true, dash: Dash::Solid, opacity: 100, tail: Head::None, head: Head::Open, line: LineShape::Straight, face: Face::Hand, size: 36.0, align: TextAlign::Auto, valign: VAlign::Middle }
+        Self { stroke: [30, 30, 30], ink: None, fill_color: [165, 216, 255], fill: Fill::None, width: 4.0, look: Look::Clean, round: false, pressure: true, dash: Dash::Solid, opacity: 100, tail: Head::None, head: Head::Open, line: LineShape::Straight, face: Face::Hand, size: 36.0, align: TextAlign::Auto, valign: VAlign::Middle }
     }
 }
 
@@ -189,6 +191,8 @@ impl Default for Style {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Prop {
     Stroke(Rgb),
+    /// The colour of a label; `None`: follow the outline.
+    Ink(Option<Rgb>),
     Background(Rgb),
     Fill(Fill),
     Round(bool),
@@ -212,6 +216,8 @@ impl Prop {
         match self {
             // a picture has nothing but its opacity to set
             _ if shape == Shape::Image => matches!(self, Prop::Opacity(_)),
+            // a text's colour is its stroke
+            Prop::Ink(_) => shape.is_box() || shape.is_line(),
             Prop::Background(_) | Prop::Fill(_) => shape.is_box(),
             // a freehand stroke is hand-drawn already
             Prop::Look(_) => shape != Shape::Pen && shape != Shape::Text,
@@ -231,6 +237,7 @@ impl Prop {
     pub fn apply(self, style: &mut Style) {
         match self {
             Prop::Stroke(c) => style.stroke = c,
+            Prop::Ink(c) => style.ink = c,
             Prop::Background(c) => {
                 style.fill_color = c;
                 // a colour chosen for an unfilled shape must show
@@ -320,6 +327,14 @@ impl Element {
             let at = self.rect().origin();
             self.from = at;
             self.to = at + crate::text::measure(&self.text, self.style.face, self.style.size);
+        }
+    }
+
+    /// The colour of its letters.
+    pub fn ink(&self) -> Rgb {
+        match self.shape {
+            Shape::Text => self.style.stroke,
+            _ => self.style.ink.unwrap_or(self.style.stroke),
         }
     }
 

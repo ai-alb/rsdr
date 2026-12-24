@@ -18,8 +18,8 @@ const APP: &str = "rsdraw";
 /// version 9 no mirrored pictures; version 10 no pen pressure; version 11 no fixed ends;
 /// version 12 no links; version 13 no groups; version 14 no picture names;
 /// version 15 no locked shapes;
-/// version 16 no text alignment.
-const VERSION: u64 = 18;
+/// version 16 no text alignment; version 18 no label colour of its own.
+const VERSION: u64 = 19;
 /// The longest text of one element, in bytes.
 pub const MOST_TEXT: usize = 100_000;
 /// Coordinates further out than this are a damaged file.
@@ -158,6 +158,7 @@ pub fn write(elements: &[Arc<Element>]) -> String {
                 "curved": e.style.line == LineShape::Curved,
                 "elbow": e.style.line == LineShape::Elbow,
                 "stroke": e.style.stroke,
+                "ink": e.style.ink,
                 "fillColor": e.style.fill_color,
                 "fill": fill_name(e.style.fill),
                 "width": e.style.width,
@@ -247,6 +248,10 @@ fn element(v: &Value, pictures: &HashMap<u64, Arc<Picture>>) -> Option<Element> 
     let head = |key: &str, missing: Head| v.get(key).map_or(Some(missing), |h| h.as_str().and_then(head_named));
     let style = Style {
         stroke: color("stroke")?,
+        ink: match v.get("ink") {
+            None | Some(Value::Null) => None,
+            Some(_) => Some(color("ink")?),
+        },
         fill_color: color("fillColor")?,
         fill: fill_named(text("fill")?)?,
         width: number("width")?,

@@ -221,7 +221,7 @@ impl App {
         };
         let at = self.view.affine() * origin;
         let size = ((element.style.size * zoom) as f32).clamp(SIZES.0, SIZES.1);
-        let [r, g, b] = theme::shown(element.style.stroke, Role::Stroke, self.dark);
+        let [r, g, b] = theme::shown(element.ink(), Role::Stroke, self.dark);
         let color = egui::Color32::from_rgb(r, g, b);
         let width = wrap.map_or_else(|| (rect.width() * zoom) as f32 + size, |room| (room * zoom) as f32);
         let across = match element.style.align.on(element.shape) {
