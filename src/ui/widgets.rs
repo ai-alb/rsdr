@@ -63,6 +63,17 @@ pub fn colors(dark: bool) -> Paint {
     }
 }
 
+/// The fill and text colour of a message. The text is light on dark in the dark theme: `egui`
+/// thickens the edges of all letters there for that case, so dark letters look jagged.
+pub fn notice(dark: bool) -> (Color32, Color32) {
+    if dark {
+        (Color32::from_rgb(91, 87, 209), Color32::WHITE)
+    } else {
+        let other = colors(true);
+        (other.card, other.text)
+    }
+}
+
 fn paint_of(ui: &egui::Ui) -> Paint {
     colors(ui.visuals().dark_mode)
 }
