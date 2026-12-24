@@ -20,7 +20,7 @@ jobs:
       - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: v1
+          key: v2
       - name: Toolchain
         shell: bash
         run: rustup update stable --no-self-update
@@ -35,7 +35,8 @@ jobs:
           CARGO_TERM_COLOR: never
         run: |
           rustc -V | tee build.log
-          cargo build --release --locked --target x86_64-pc-windows-msvc 2>&1 | tee -a build.log
+          # `whereat` (under jxl-encoder) compiles the commit id in: with it set, that crate and all on it rebuild every time
+          env -u GITHUB_SHA cargo build --release --locked --target x86_64-pc-windows-msvc 2>&1 | tee -a build.log
           rc=${PIPESTATUS[0]}
           echo "Crates compiled: $(grep -c '^ *Compiling' build.log)" >> "$GITHUB_STEP_SUMMARY"
           exit $rc
