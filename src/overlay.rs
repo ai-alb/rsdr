@@ -47,11 +47,14 @@ pub fn paint(painter: &egui::Painter, origin: Pos2, view: View, selection: &Sele
     if let Some(frame) = frame {
         painter.add(Shape::closed_line(frame.corners(pad).map(screen).to_vec(), line));
     }
+    // bigger handles on a frame that is big on screen
+    let grow = frame.map_or(1.0, |f| f.grow(view.zoom)) as f32;
+    let size = KNOB * grow;
     for (handle, at) in selection.handles(drawing, view.zoom) {
         let at = screen(at);
         match handle {
             Handle::Corner(_) => {
-                let knob = egui::Rect::from_center_size(at, egui::Vec2::splat(KNOB * 2.0));
+                let knob = egui::Rect::from_center_size(at, egui::Vec2::splat(size * 2.0));
                 painter.rect_filled(knob, 1.0, Color32::WHITE);
                 painter.rect_stroke(knob, 1.0, line, StrokeKind::Middle);
             }
@@ -59,9 +62,9 @@ pub fn paint(painter: &egui::Painter, origin: Pos2, view: View, selection: &Sele
                 if let Some(frame) = frame {
                     // a stalk from the handle towards the middle
                     let middle = screen(frame.rect.center());
-                    painter.line_segment([at + (middle - at).normalized() * TURN_GAP as f32, at], line);
+                    painter.line_segment([at + (middle - at).normalized() * TURN_GAP as f32 * grow, at], line);
                 }
-                painter.circle(at, KNOB, Color32::WHITE, line);
+                painter.circle(at, size, Color32::WHITE, line);
             }
             Handle::Node(_) => {
                 painter.circle(at, KNOB, Color32::WHITE, line);

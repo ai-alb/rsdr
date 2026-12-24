@@ -269,3 +269,15 @@ fn a_key_turns_without_the_handle() {
     assert!((d.elements[0].angle - PI / 2.0).abs() < 1e-9);
     assert!(s.release().is_some() && !s.keyed());
 }
+
+#[test]
+fn handles_grow_with_a_frame_that_is_big_on_screen() {
+    let d = drawing(&[(Shape::Rectangle, [0.0, 0.0, 100.0, 50.0], 0.0)]);
+    let mut s = Selection::default();
+    s.only(1);
+    let f = s.frame(&d).unwrap();
+    assert!(f.grow(1.0) == 1.0 && f.grow(100.0) == 2.0);
+    // the handle stands twice as far off the edge, in screen points
+    let top = s.handles(&d, 100.0)[0].1;
+    assert!((top.y - (-Style::default().width / 2.0 - (PAD + 2.0 * TURN_GAP) / 100.0)).abs() < 1e-9, "{top:?}");
+}

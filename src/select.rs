@@ -187,7 +187,7 @@ impl Selection {
         // at the top of the frame, except while it is being turned: then it goes round
         let knob = match self.gesture.as_ref().map(|g| &g.action) {
             Some(&Action::Turn { centre, knob, by, .. }) => Affine::rotate_about(by, centre) * knob,
-            _ => top_knob(frame, pad, TURN_GAP / zoom),
+            _ => top_knob(frame, pad, TURN_GAP * frame.grow(zoom) / zoom),
         };
         let mut handles = vec![(Handle::Turn, knob)];
         handles.extend(frame.corners(pad).into_iter().enumerate().map(|(i, p)| (Handle::Corner(i), p)));
@@ -195,7 +195,8 @@ impl Selection {
     }
 
     pub fn handle_at(&self, drawing: &Document, at: Point, zoom: f64) -> Option<Handle> {
-        self.handles(drawing, zoom).into_iter().find(|(_, p)| (at - *p).hypot() * zoom <= HANDLE_REACH).map(|(h, _)| h)
+        let reach = HANDLE_REACH * self.frame(drawing).map_or(1.0, |f| f.grow(zoom));
+        self.handles(drawing, zoom).into_iter().find(|(_, p)| (at - *p).hypot() * zoom <= reach).map(|(h, _)| h)
     }
 
     /// Whether a press at `at` would pick up a shape.
@@ -218,7 +219,7 @@ impl Selection {
                 Handle::Turn => {
                     let Some(f) = self.frame(drawing) else { return };
                     let centre = f.rect.center();
-                    Action::Turn { centre, from: Some((at - centre).atan2()), knob: top_knob(f, PAD / zoom, TURN_GAP / zoom), by: 0.0, keyed: false }
+                    Action::Turn { centre, from: Some((at - centre).atan2()), knob: top_knob(f, PAD / zoom, TURN_GAP * f.grow(zoom) / zoom), by: 0.0, keyed: false }
                 }
                 Handle::Corner(corner) => match self.frame(drawing) {
                     // the frame of the geometry itself, so the opposite corner stays exactly put
