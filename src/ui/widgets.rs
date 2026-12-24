@@ -282,7 +282,8 @@ pub fn opacity(ui: &mut egui::Ui, value: &mut u8) -> bool {
     ui.painter().rect_filled(bar, 2.0, p.button);
     let filled = Rect::from_min_size(bar.min, vec2(knob - bar.left(), 4.0));
     ui.painter().rect_filled(filled, 2.0, p.accent);
-    ui.painter().circle_filled(pos2(knob, rect.center().y), KNOB, p.accent);
+    // the colour of text, to stand out from the filled part of the bar
+    ui.painter().circle_filled(pos2(knob, rect.center().y), KNOB, p.text);
     let font = FontId::proportional(12.0);
     let (under, _) = ui.allocate_exact_size(vec2(width, 14.0), Sense::hover());
     // near the left end the value would be written over the 0

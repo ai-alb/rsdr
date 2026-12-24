@@ -72,8 +72,8 @@ pub struct App {
     /// The draft as it is shown; replaced only when the draft changes.
     pub(crate) shown_draft: Option<Arc<doc::Element>>,
     pub(crate) next_seed: u64,
-    /// Flowchart boxes being added with Ctrl held: the box they grow from, and the last one.
-    pub(crate) grown: Option<(u64, u64)>,
+    /// Flowchart boxes being added with Ctrl held.
+    pub(crate) grown: Option<crate::flowchart::Pending>,
     last_frame: Instant,
     /// The canvas in screen points, as last shown.
     pub(crate) canvas_size: Size,

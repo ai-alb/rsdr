@@ -168,6 +168,12 @@ impl App {
                 Arc::make_mut(&mut shown.elements)[i] = typing.blank.clone();
             }
         }
+        // flowchart boxes not yet put in
+        if let Some(pending) = &self.grown {
+            if shown.elements.iter().any(|e| e.id == pending.source) {
+                Arc::make_mut(&mut shown.elements).extend(pending.made.iter().cloned());
+            }
+        }
         // what the eraser has marked shows faded
         if let Some(eraser) = self.erasing.as_ref().filter(|e| !e.is_empty()) {
             for e in Arc::make_mut(&mut shown.elements) {

@@ -46,7 +46,8 @@ impl App {
     }
 
     fn escape(&mut self) {
-        if self.typing.is_some() {
+        if self.drop_growing() {
+        } else if self.typing.is_some() {
             self.finish_typing();
         } else if self.finish_line() {
         } else if self.draft.take().is_some() {

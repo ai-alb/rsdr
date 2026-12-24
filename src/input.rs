@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use eframe::egui;
-use vello_common::kurbo::{Point, Vec2};
+use vello_common::kurbo::{Point, Rect, Vec2};
 
 use crate::app::App;
 use crate::arrange::{self, Order};
@@ -122,29 +122,51 @@ impl App {
         }
     }
 
-    /// Ctrl+arrow: a linked box next to the selected one. The selection stays, so that the
-    /// next press adds another beside it, until Ctrl is let go.
+    /// Ctrl+arrow: a linked box next to the selected one, shown until Ctrl is let go. The same
+    /// way again adds another beside it.
     pub(crate) fn grow(&mut self, way: Vec2) {
+        if self.busy() {
+            return;
+        }
         let Some(source) = self.one_chosen() else { return };
-        let mut next = self.next_seed;
-        let mut added = None;
-        self.edit(|_, d| {
-            added = flowchart::grow(d, source, way, &mut next);
-            added.is_some()
-        });
-        self.next_seed = next;
-        if let Some(added) = added {
-            self.grown = Some((source, added));
-            self.bring_into_view(added);
+        let Some(pending) = flowchart::grow(&self.drawing, source, way, self.grown.as_ref(), &mut self.next_seed) else { return };
+        let area = pending.area();
+        self.grown = Some(pending);
+        self.revision += 1;
+        if let Some(area) = area {
+            self.bring_into_view(area);
         }
     }
 
-    /// Ctrl was let go: the last box added is selected, unless something else was since.
+    /// Ctrl was let go: the boxes shown go into the drawing and the first is selected.
     pub(crate) fn finish_growing(&mut self) {
-        let Some((source, added)) = self.grown.take() else { return };
-        if self.one_chosen() == Some(source) && self.drawing.elements.iter().any(|e| e.id == added) {
-            self.selection.only(added);
+        let Some(pending) = self.grown.take() else { return };
+        self.revision += 1;
+        // another drawing may be open by now, or the box deleted
+        if !self.drawing.elements.iter().any(|e| e.id == pending.source) {
+            return;
         }
+        let first = pending.first();
+        let mut added = false;
+        self.edit(|_, d| {
+            for e in &pending.made {
+                d.add((**e).clone());
+            }
+            added = true;
+            added
+        });
+        if let Some(first) = first.filter(|_| added) {
+            self.selection.only(first);
+        }
+    }
+
+    /// `Esc` while boxes are shown: none is added.
+    pub(crate) fn drop_growing(&mut self) -> bool {
+        let dropped = self.grown.take().is_some();
+        if dropped {
+            self.revision += 1;
+        }
+        dropped
     }
 
     /// Alt+arrow: select the linked shape in that direction.
@@ -154,13 +176,14 @@ impl App {
         }
         let Some(found) = self.one_chosen().and_then(|id| flowchart::walk(&self.drawing, id, way)) else { return };
         self.selection.only(found);
-        self.bring_into_view(found);
+        if let Some(area) = self.drawing.elements.iter().find(|e| e.id == found).map(|e| e.rect()) {
+            self.bring_into_view(area);
+        }
     }
 
-    /// Move the view as little as needed to have element `id` in it.
-    fn bring_into_view(&mut self, id: u64) {
-        let Some(element) = self.drawing.elements.iter().find(|e| e.id == id) else { return };
-        let shown = self.view.affine().transform_rect_bbox(element.rect());
+    /// Move the view as little as needed to have `area` of the drawing in it.
+    fn bring_into_view(&mut self, area: Rect) {
+        let shown = self.view.affine().transform_rect_bbox(area);
         // past the near edge wins over past the far one, for a shape larger than the window
         let shift = |from: f64, to: f64, room: f64| {
             if from < REVEAL_ROOM {
