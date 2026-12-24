@@ -229,6 +229,10 @@ impl App {
             return;
         }
         let chosen: Vec<u64> = self.selection.elements(&self.drawing).filter(|e| !e.locked && e.crop.is_some()).map(|e| e.id).collect();
+        let moving = self.selection.elements(&self.drawing).filter(|e| !e.locked && e.crop.is_some()).filter_map(|e| e.picture.as_deref()).any(Picture::moves);
+        if moving && !crate::files::yes("An animated picture keeps only its first frame when the hidden parts are deleted. Delete them?".into()) {
+            return;
+        }
         self.tool = Tool::Select;
         self.revision += 1;
         let before = self.drawing.elements.clone();

@@ -149,7 +149,7 @@ fn open_store(folder: &Path) -> Result<(Store, Book, Settings), String> {
     Store::open(folder)
 }
 
-fn yes(text: String) -> bool {
+pub(crate) fn yes(text: String) -> bool {
     rfd::MessageDialog::new()
         .set_level(rfd::MessageLevel::Warning)
         .set_title("rsdraw")
