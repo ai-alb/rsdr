@@ -78,6 +78,8 @@ pub enum Face {
     Sans,
     Serif,
     Code,
+    /// A font of this computer, picked by name: the key `fonts` keeps for it.
+    Named(&'static str),
 }
 
 /// The smallest and largest text size.

@@ -5,6 +5,7 @@ use std::time::Duration;
 use eframe::egui::{self, vec2, Align2};
 
 use super::export::Window;
+use super::font_list::FontList;
 use super::icons::Icon;
 use super::minimap_card::MiniMap;
 use super::reveal::{self, Area, BOTTOM, LEFT, RIGHT, TOP};
@@ -47,6 +48,8 @@ pub(crate) struct Chrome {
     pub menu: bool,
     /// The window with the keys is open.
     pub help: bool,
+    /// The window with every font, while it is open.
+    pub fonts: Option<FontList>,
     /// The export window, while it is open.
     pub export: Option<Window>,
     /// `Tab` was pressed: switch auto-hide.
@@ -54,6 +57,13 @@ pub(crate) struct Chrome {
     /// Time since the last frame, for the menu.
     pub interval: f32,
     pub(super) map: MiniMap,
+}
+
+impl Chrome {
+    /// A window lies over the drawing: keys and clicks are its own.
+    pub(crate) fn covered(&self) -> bool {
+        self.export.is_some() || self.help || self.fonts.is_some()
+    }
 }
 
 /// One card at a fixed place. Returns where it ended up.

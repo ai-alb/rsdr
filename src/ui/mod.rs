@@ -2,6 +2,7 @@
 
 pub(crate) mod bars;
 mod export;
+mod font_list;
 mod glyphs;
 mod help;
 mod menu_card;

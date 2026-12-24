@@ -6,6 +6,7 @@ use eframe::egui;
 use crate::app::App;
 use crate::arrange::Order;
 use crate::doc::{Dash, Element, Face, Fill, Head, LineShape, Look, Prop, Shape, Style, TextAlign, VAlign, TEXT_SIZES};
+use crate::fonts;
 use crate::picture::size_text;
 use crate::select::Align;
 use crate::shapes::Rgb;
@@ -171,7 +172,7 @@ fn is_lettered(e: &Element) -> bool {
 
 impl App {
     /// The style shown and the kinds of shape it is for: the selection, else the drawing tool.
-    fn shown_style(&self) -> (Style, Vec<Shape>) {
+    pub(crate) fn shown_style(&self) -> (Style, Vec<Shape>) {
         let selected: Vec<_> = self.selection.elements(&self.drawing).collect();
         if let Some(first) = selected.first() {
             // each setting is read from the first selected shape it means something for
@@ -297,6 +298,16 @@ impl App {
             let faces = [(Face::Hand, Icon::FontHand, "Hand: Segoe Print"), (Face::Sans, Icon::FontSans, "Sans: Segoe UI"), (Face::Serif, Icon::FontSerif, "Serif: Georgia"), (Face::Code, Icon::FontCode, "Code: Consolas")];
             if let Some(v) = widgets::choices(ui, "Font", style.face, &faces) {
                 self.set_prop(Prop::Face(v), None);
+            }
+            let picked = match style.face {
+                Face::Named(key) => Some(fonts::family_of(key)),
+                _ => None,
+            };
+            // a long name must not widen the card
+            let words = picked.map_or_else(|| "More fonts\u{2026}".to_string(), |name| if name.chars().count() > 24 { name.chars().take(23).chain(['\u{2026}']).collect() } else { name.to_string() });
+            let more = egui::vec2(widgets::PANEL_WIDTH, widgets::BUTTON);
+            if widgets::chip(ui, &words, 13.0, more, picked.is_some(), true, picked.unwrap_or("Every font of this computer")).clicked() {
+                self.open_font_list();
             }
             let sizes = [(20.0, "S", "20"), (28.0, "M", "28"), (36.0, "L", "36"), (52.0, "XL", "52")];
             if let Some(v) = words(ui, "Text size", style.size, &sizes) {

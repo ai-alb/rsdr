@@ -121,7 +121,7 @@ impl App {
             last_frame: Instant::now(),
             canvas_size: Size::new(1280.0, 800.0),
         };
-        editor::add_fonts(&cc.egui_ctx);
+        editor::add_fonts(&cc.egui_ctx, None);
         let ctx = cc.egui_ctx.clone();
         app.canvas.pictures.wake_with(move || ctx.request_repaint());
         app.open_at_start(&cc.egui_ctx);
@@ -141,7 +141,7 @@ impl eframe::App for App {
 
     /// `Tab` switches auto-hide. It is taken before `egui` sees it and moves the keyboard focus.
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
-        if ctx.text_edit_focused() || self.chrome.export.is_some() || self.chrome.help {
+        if ctx.text_edit_focused() || self.chrome.covered() {
             return;
         }
         raw.events.retain(|event| match event {
@@ -229,6 +229,7 @@ impl eframe::App for App {
         self.take_copied_picture(ui.ctx());
         self.export_window(ui.ctx());
         self.help_window(ui.ctx());
+        self.font_window(ui.ctx());
         self.autosave();
         self.file_dialogs(ui.ctx(), frame);
         // an overflow answer is read by drawing one more frame

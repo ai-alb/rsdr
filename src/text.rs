@@ -1,15 +1,17 @@
 //! Lays text out with the system's fonts and turns its letters into outlines, so text is drawn
 //! like any other shape. No `egui` here, so it can be tested on its own.
 
+use std::borrow::Cow;
 use std::cell::RefCell;
 
-use parley::{FontContext, FontData, FontFamily, Layout, LayoutContext, LineHeight, OverflowWrap, PositionedLayoutItem, StyleProperty};
+use parley::{FontContext, FontData, FontFamily, FontFamilyName, GenericFamily, Layout, LayoutContext, LineHeight, OverflowWrap, PositionedLayoutItem, StyleProperty};
 use skrifa::instance::{LocationRef, NormalizedCoord, Size};
 use skrifa::outline::{DrawSettings, OutlinePen};
 use skrifa::{FontRef, GlyphId, MetadataProvider as _};
 use vello_common::kurbo::{BezPath, Point, Vec2};
 
 use crate::doc::Face;
+use crate::fonts;
 
 /// Height of a line, as a share of the text size.
 const LINE: f32 = 1.25;
@@ -20,13 +22,19 @@ thread_local! {
 }
 
 /// The fonts asked for, best first. Letters they do not have come from other system fonts.
-fn family(face: Face) -> &'static str {
-    match face {
+fn family(face: Face) -> FontFamily<'static> {
+    let list = match face {
         Face::Hand => "'Segoe Print', 'Comic Sans MS', cursive",
         Face::Sans => "'Segoe UI', Arial, sans-serif",
         Face::Serif => "Georgia, 'Times New Roman', serif",
         Face::Code => "Consolas, 'Courier New', monospace",
-    }
+        // by name, not as a list to parse: a name may hold quotes or commas
+        Face::Named(key) => {
+            let names = vec![FontFamilyName::named(fonts::family_of(key)), FontFamilyName::named("Segoe UI"), FontFamilyName::Generic(GenericFamily::SansSerif)];
+            return FontFamily::List(Cow::Owned(names));
+        }
+    };
+    FontFamily::Source(list.into())
 }
 
 /// `wrap`: the widest a line may be; `None`: lines end only where typed.
@@ -39,7 +47,7 @@ fn build(text: &str, face: Face, size: f64, wrap: Option<f64>, long: OverflowWra
     FONTS.with(|fonts| {
         let (fonts, layouts) = &mut *fonts.borrow_mut();
         let mut builder = layouts.ranged_builder(fonts, text, 1.0, false);
-        builder.push_default(StyleProperty::FontFamily(FontFamily::Source(family(face).into())));
+        builder.push_default(StyleProperty::FontFamily(family(face)));
         builder.push_default(StyleProperty::FontSize(size as f32));
         builder.push_default(StyleProperty::LineHeight(LineHeight::FontSizeRelative(LINE)));
         builder.push_default(StyleProperty::OverflowWrap(long));
@@ -113,6 +121,7 @@ pub fn name(face: Face) -> &'static str {
         Face::Sans => "Segoe UI",
         Face::Serif => "Georgia",
         Face::Code => "Consolas",
+        Face::Named(key) => fonts::family_of(key),
     }
 }
 

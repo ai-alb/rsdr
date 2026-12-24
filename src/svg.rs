@@ -122,7 +122,7 @@ fn words(out: &mut String, e: &Element, place: Affine, ink: Rgb) {
         _ => "",
     };
     let [a, b, c, d, x, y] = place.as_coeffs();
-    let _ = writeln!(out, "<g transform=\"matrix({a:.9} {b:.9} {c:.9} {d:.9} {} {})\" font-family=\"{}\" font-size=\"{}\" fill=\"{}\"{}>", number(x), number(y), text::name(face), number(size), hex(ink), anchor);
+    let _ = writeln!(out, "<g transform=\"matrix({a:.9} {b:.9} {c:.9} {d:.9} {} {})\" font-family=\"{}\" font-size=\"{}\" fill=\"{}\"{}>", number(x), number(y), escaped(text::name(face)), number(size), hex(ink), anchor);
     for (line, baseline) in lines {
         let _ = writeln!(out, "<text x=\"{}\" y=\"{}\" xml:space=\"preserve\">{}</text>", number(at.x), number(at.y + baseline), escaped(&line));
     }

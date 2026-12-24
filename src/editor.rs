@@ -41,19 +41,36 @@ fn family(face: Face) -> egui::FontFamily {
     egui::FontFamily::Name(name.into())
 }
 
-/// Give the interface the same fonts the drawing uses, for the text box.
-pub(crate) fn add_fonts(ctx: &egui::Context) {
+/// The interface's font for a box typed in `face`. A font picked by name is handed over when
+/// first typed in; `egui` has it from the next frame, and panics if asked for it before.
+fn ready_family(ctx: &egui::Context, face: Face) -> egui::FontFamily {
+    let Face::Named(key) = face else { return family(face) };
+    let wanted = egui::FontFamily::Name(key.into());
+    if ctx.fonts(|f| f.definitions().families.contains_key(&wanted)) {
+        return wanted;
+    }
+    add_fonts(ctx, Some(key));
+    ctx.request_repaint();
+    family(Face::Sans)
+}
+
+/// Give the interface the same fonts the drawing uses, for the text box. `picked`: the key of
+/// the one font picked by name that is needed too.
+pub(crate) fn add_fonts(ctx: &egui::Context, picked: Option<&'static str>) {
     let mut fonts = egui::FontDefinitions::default();
     let usual = fonts.families.get(&egui::FontFamily::Proportional).cloned().unwrap_or_default();
-    for (face, name) in FACES {
+    let picked = picked.map(|key| (Face::Named(key), egui::FontFamily::Name(key.into()), key));
+    for (face, wanted, name) in FACES.map(|(face, name)| (face, family(face), name)).into_iter().chain(picked) {
         let mut list = usual.clone();
-        if let Some(found) = text::font_of(face) {
+        // a font `egui` cannot read would end the app
+        let found = text::font_of(face).filter(|f| skrifa::FontRef::from_index(f.data.as_ref(), f.index).is_ok());
+        if let Some(found) = found {
             let mut data = egui::FontData::from_owned(found.data.as_ref().to_vec());
             data.index = found.index;
             fonts.font_data.insert(name.to_owned(), Arc::new(data));
             list.insert(0, name.to_owned());
         }
-        fonts.families.insert(family(face), list);
+        fonts.families.insert(wanted, list);
     }
     ctx.set_fonts(fonts);
 }
@@ -215,7 +232,7 @@ impl App {
         // a text's box has room to spare for the caret: it is shared out as the lines stand
         let spare = if wrap.is_some() { 0.0 } else { size * element.style.align.part(element.shape) as f32 };
         let format = egui::text::TextFormat {
-            font_id: egui::FontId::new(size, family(element.style.face)),
+            font_id: egui::FontId::new(size, ready_family(ctx, element.style.face)),
             color,
             line_height: Some(size * 1.25),
             ..Default::default()

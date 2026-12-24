@@ -20,7 +20,7 @@ pub const FILE: &str = "rsdraw.db";
 /// Layout of the tables; a database with a higher number is left alone. 1 had no corners, dashes
 /// or opacity; 2 no arrowhead kinds;
 /// 3 no text; 4 no attached ends; 8 no pictures.
-const LAYOUT: i64 = 17;
+const LAYOUT: i64 = 18;
 
 /// What is remembered besides the drawings.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -265,7 +265,7 @@ impl Store {
             )
             .map_err(said)?;
         }
-        db.execute_batch("PRAGMA user_version = 17; COMMIT").map_err(said)?;
+        db.execute_batch("PRAGMA user_version = 18; COMMIT").map_err(said)?;
         give_back_free_space(&db);
         let mut store = Self { db, written: HashMap::new(), stored: HashSet::new() };
         let pictures = store.pictures()?;

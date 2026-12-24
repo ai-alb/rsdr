@@ -14,6 +14,7 @@ mod elbow;
 mod eraser;
 mod files;
 mod flowchart;
+mod fonts;
 mod format;
 mod geom;
 mod history;

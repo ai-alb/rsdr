@@ -19,7 +19,7 @@ const APP: &str = "rsdraw";
 /// version 12 no links; version 13 no groups; version 14 no picture names;
 /// version 15 no locked shapes;
 /// version 16 no text alignment.
-const VERSION: u64 = 17;
+const VERSION: u64 = 18;
 /// The longest text of one element, in bytes.
 pub const MOST_TEXT: usize = 100_000;
 /// Coordinates further out than this are a damaged file.
@@ -118,11 +118,14 @@ pub fn valign_named(name: &str) -> Option<VAlign> {
 }
 
 pub fn face_name(v: Face) -> &'static str {
-    name_of(&FACES, v)
+    match v {
+        Face::Named(key) => key,
+        _ => name_of(&FACES, v),
+    }
 }
 
 pub fn face_named(name: &str) -> Option<Face> {
-    named(&FACES, name)
+    named(&FACES, name).or_else(|| crate::fonts::from_key(name))
 }
 
 /// An attached end as a value, or `None` for a damaged one.
