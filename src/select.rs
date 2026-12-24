@@ -216,14 +216,8 @@ impl Selection {
     /// The button went down at `at`.
     pub fn press(&mut self, drawing: &Document, at: Point, shift: bool, zoom: f64) {
         let handle = self.handle_at(drawing, at, zoom);
-        // a press off the line leaves point mode and then does what it always does; on the line
-        // between its points it only drops the choice
         if handle.is_none() {
-            if geom::pick(&drawing.elements, at, HIT_REACH / zoom) == self.points.as_ref().map(|p| p.id) {
-                self.choose_points([]);
-            } else {
-                self.points = None;
-            }
+            self.press_off_points(geom::pick(&drawing.elements, at, HIT_REACH / zoom));
         }
         let action = if let Some(handle) = handle {
             match handle {
@@ -436,10 +430,8 @@ impl Selection {
                 self.only(id);
             }
         }
-        if let Action::Points { click: Some(node), .. } = g.action {
-            if !g.moved {
-                self.choose_points([node]);
-            }
+        if let (Action::Points { click: Some(node), .. }, false) = (g.action, g.moved) {
+            self.choose_points([node]);
         }
         Some(g.before)
     }

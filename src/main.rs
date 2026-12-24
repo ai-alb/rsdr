@@ -16,6 +16,7 @@ mod format;
 mod geom;
 mod history;
 mod input;
+mod keys;
 mod insert;
 mod label;
 mod link;

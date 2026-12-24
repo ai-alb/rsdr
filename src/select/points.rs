@@ -54,6 +54,16 @@ impl Selection {
         }
     }
 
+    /// A press that hit no handle, on the element `under` if any: off the line it leaves point
+    /// mode, on the line between its points it only drops the choice.
+    pub(super) fn press_off_points(&mut self, under: Option<u64>) {
+        if under == self.points.as_ref().map(|p| p.id) {
+            self.choose_points([]);
+        } else {
+            self.points = None;
+        }
+    }
+
     /// A press on point `node`. Returns the points to drag along with it, none if Shift took
     /// it out of the choice.
     pub(super) fn press_point(&mut self, node: usize, shift: bool) -> Vec<usize> {
