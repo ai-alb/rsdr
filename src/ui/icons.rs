@@ -52,6 +52,25 @@ pub enum Icon {
     Export,
     Folder,
     Fit,
+    /// The end of a line with this head; `true`: it is the start, so it points left.
+    Head(HeadShape, bool),
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum HeadShape {
+    None,
+    Open,
+    Double,
+    Half,
+    Triangle,
+    HollowTriangle,
+    Diamond,
+    HollowDiamond,
+    Dot,
+    HollowDot,
+    Bar,
+    Crow,
+    Cross,
 }
 
 type Line = &'static [(f32, f32)];
@@ -102,7 +121,30 @@ fn lines(icon: Icon) -> &'static [Line] {
         Icon::Import => &[&[(10.0, 2.5), (10.0, 12.5)], &[(5.8, 8.3), (10.0, 12.5), (14.2, 8.3)], &[(4.2, 17.5), (15.8, 17.5)]],
         Icon::Export => &[&[(10.0, 12.5), (10.0, 2.5)], &[(5.8, 6.7), (10.0, 2.5), (14.2, 6.7)], &[(4.2, 17.5), (15.8, 17.5)]],
         Icon::Folder => &[&[(2.5, 5.0), (7.5, 5.0), (9.2, 7.5), (17.5, 7.5), (17.5, 15.8), (2.5, 15.8), (2.5, 5.0)]],
+        // drawn from `head_lines`
+        Icon::Head(..) => &[],
         Icon::Fit => &[&[(3.3, 7.5), (3.3, 3.3), (7.5, 3.3)], &[(12.5, 3.3), (16.7, 3.3), (16.7, 7.5)], &[(16.7, 12.5), (16.7, 16.7), (12.5, 16.7)], &[(7.5, 16.7), (3.3, 16.7), (3.3, 12.5)]],
+    }
+}
+
+/// A head pointing right. A closed outline, when there is one, comes first.
+fn head_lines(head: HeadShape) -> &'static [Line] {
+    const SHAFT: Line = &[(2.0, 10.0), (17.0, 10.0)];
+    const VEE: Line = &[(11.0, 5.0), (17.0, 10.0), (11.0, 15.0)];
+    const TRIANGLE: Line = &[(17.0, 10.0), (9.0, 5.5), (9.0, 14.5), (17.0, 10.0)];
+    const DIAMOND: Line = &[(18.0, 10.0), (13.5, 5.5), (9.0, 10.0), (13.5, 14.5), (18.0, 10.0)];
+    const DOT: Line = &[(18.0, 10.0), (17.4, 12.0), (16.0, 13.5), (14.0, 14.0), (12.0, 13.5), (10.5, 12.0), (10.0, 10.0), (10.5, 8.0), (12.0, 6.5), (14.0, 6.0), (16.0, 6.5), (17.4, 8.0), (18.0, 10.0)];
+    match head {
+        HeadShape::None => &[SHAFT],
+        HeadShape::Open => &[SHAFT, VEE],
+        HeadShape::Double => &[SHAFT, VEE, &[(6.0, 5.0), (12.0, 10.0), (6.0, 15.0)]],
+        HeadShape::Half => &[SHAFT, &[(11.0, 5.0), (17.0, 10.0)]],
+        HeadShape::Triangle | HeadShape::HollowTriangle => &[TRIANGLE, &[(2.0, 10.0), (9.0, 10.0)]],
+        HeadShape::Diamond | HeadShape::HollowDiamond => &[DIAMOND, &[(2.0, 10.0), (9.0, 10.0)]],
+        HeadShape::Dot | HeadShape::HollowDot => &[DOT, &[(2.0, 10.0), (10.0, 10.0)]],
+        HeadShape::Bar => &[SHAFT, &[(17.0, 4.5), (17.0, 15.5)]],
+        HeadShape::Crow => &[SHAFT, &[(17.0, 5.0), (10.0, 10.0), (17.0, 15.0)]],
+        HeadShape::Cross => &[SHAFT, &[(10.0, 6.0), (16.0, 14.0)], &[(16.0, 6.0), (10.0, 14.0)]],
     }
 }
 
@@ -119,8 +161,17 @@ pub fn paint(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
         Icon::Solid | Icon::Dashed | Icon::Dotted => 2.0,
         _ => 1.4,
     };
-    for line in lines(icon) {
-        let points: Vec<Pos2> = line.iter().map(|&p| at(rect, p)).collect();
+    let (all, left) = match icon {
+        Icon::Head(head, left) => (head_lines(head), left),
+        _ => (lines(icon), false),
+    };
+    let solid = matches!(icon, Icon::Head(HeadShape::Triangle | HeadShape::Diamond | HeadShape::Dot, _));
+    for (i, line) in all.iter().enumerate() {
+        let points: Vec<Pos2> = line.iter().map(|&(x, y)| at(rect, (if left { 20.0 - x } else { x }, y))).collect();
+        if solid && i == 0 {
+            // without the point that closes the outline
+            painter.add(Shape::convex_polygon(points[..points.len() - 1].to_vec(), color, Stroke::NONE));
+        }
         painter.add(Shape::line(points, Stroke::new(width, color)));
     }
 }

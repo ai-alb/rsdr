@@ -10,7 +10,7 @@ use crate::picture::size_text;
 use crate::shapes::Rgb;
 use crate::theme::{self, Role};
 use crate::tools::Tool;
-use crate::ui::icons::Icon;
+use crate::ui::icons::{HeadShape, Icon};
 use crate::ui::widgets::{self, heading, BUTTON};
 
 const STROKES: [Rgb; 12] = [
@@ -29,21 +29,26 @@ const PICKER_WIDTH: f32 = 210.0;
 const QUICK_STROKES: [Rgb; 5] = [[30, 30, 30], [224, 49, 49], [47, 158, 68], [28, 126, 214], [250, 176, 5]];
 const QUICK_BACKGROUNDS: [Rgb; 4] = [[255, 201, 201], [140, 233, 154], [165, 216, 255], [255, 236, 153]];
 
-const HEADS: [(Head, &str, &str); 13] = [
-    (Head::None, "None", "No head"),
-    (Head::Open, "Open", "Open arrow"),
-    (Head::Double, "Double", "Two open arrows"),
-    (Head::Half, "Half", "One side of an open arrow"),
-    (Head::Triangle, "Triangle", "Filled triangle"),
-    (Head::HollowTriangle, "Hollow tri.", "Hollow triangle"),
-    (Head::Diamond, "Diamond", "Filled diamond"),
-    (Head::HollowDiamond, "Hollow dia.", "Hollow diamond"),
-    (Head::Dot, "Dot", "Filled dot"),
-    (Head::HollowDot, "Hollow dot", "Hollow dot"),
-    (Head::Bar, "Bar", "A bar across the end"),
-    (Head::Crow, "Crow", "Crow\u{2019}s foot"),
-    (Head::Cross, "Cross", "Cross"),
+const HEADS: [(Head, HeadShape, &str); 13] = [
+    (Head::None, HeadShape::None, "No head"),
+    (Head::Open, HeadShape::Open, "Open arrow"),
+    (Head::Double, HeadShape::Double, "Two open arrows"),
+    (Head::Half, HeadShape::Half, "One side of an open arrow"),
+    (Head::Triangle, HeadShape::Triangle, "Filled triangle"),
+    (Head::HollowTriangle, HeadShape::HollowTriangle, "Hollow triangle"),
+    (Head::Diamond, HeadShape::Diamond, "Filled diamond"),
+    (Head::HollowDiamond, HeadShape::HollowDiamond, "Hollow diamond"),
+    (Head::Dot, HeadShape::Dot, "Filled dot"),
+    (Head::HollowDot, HeadShape::HollowDot, "Hollow dot"),
+    (Head::Bar, HeadShape::Bar, "A bar across the end"),
+    (Head::Crow, HeadShape::Crow, "Crow\u{2019}s foot"),
+    (Head::Cross, HeadShape::Cross, "Cross"),
 ];
+
+/// The heads for one end. `left`: the start of the line, so the symbols point left.
+fn heads(ui: &mut egui::Ui, title: &str, now: Head, left: bool) -> Option<Head> {
+    widgets::choices(ui, title, now, &HEADS.map(|(head, shape, tip)| (head, Icon::Head(shape, left), tip)))
+}
 
 /// Like `widgets::choices`, with words for the settings that have no icon.
 fn words<T: PartialEq + Copy>(ui: &mut egui::Ui, title: &str, now: T, list: &[(T, &str, &str)]) -> Option<T> {
@@ -259,10 +264,10 @@ impl App {
         }
         if fits(Prop::Head(Head::None)) {
             // the two lists have the same names, so each needs ids of its own
-            if let Some(v) = ui.push_id("tail", |ui| words(ui, "Start", style.tail, &HEADS)).inner {
+            if let Some(v) = ui.push_id("tail", |ui| heads(ui, "Start", style.tail, true)).inner {
                 self.set_prop(Prop::Tail(v), None);
             }
-            if let Some(v) = ui.push_id("head", |ui| words(ui, "End", style.head, &HEADS)).inner {
+            if let Some(v) = ui.push_id("head", |ui| heads(ui, "End", style.head, false)).inner {
                 self.set_prop(Prop::Head(v), None);
             }
         }
