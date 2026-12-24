@@ -6,6 +6,7 @@ use std::sync::Arc;
 use eframe::egui;
 use vello_common::kurbo::{Point, Rect, Vec2};
 
+use crate::mode::Mode;
 use crate::bindings::Act;
 use crate::app::App;
 use crate::arrange::{self, Order};
@@ -328,6 +329,10 @@ impl App {
             let at = p - origin;
             view.affine().inverse() * Point::new(at.x.into(), at.y.into())
         };
+        if self.mode == Mode::View {
+            self.view_pointer(ui, resp, origin, to_drawing);
+            return;
+        }
         // Ctrl: an end drawn or dragged does not attach to a shape. Alt: it is fixed on its spot
         let (free, fixed) = ui.input(|i| (i.modifiers.command, i.modifiers.alt));
         self.selection.free = free;

@@ -15,6 +15,7 @@ use super::widgets::{self, BAR, PANEL_WIDTH};
 use super::{menu_card, sheet};
 use crate::app::{App, Command};
 use crate::doc::Shape;
+use crate::mode::Mode;
 use crate::tools::Tool;
 
 /// Space between a card and the side of the window.
@@ -127,7 +128,19 @@ impl App {
         }
         // half the width of the tools card, to keep the tabs clear of it
         let half_tools = (TOOLS.len() as f32 * (BAR + 4.0) + 4.0) / 2.0;
-        if shows(TOP) {
+        let (edit, view) = (self.mode == Mode::Edit, self.mode == Mode::View);
+        // the way out of view mode is always on screen
+        if view {
+            let at = card(ctx, "view-mode", Align2::CENTER_TOP, vec2(0.0, GAP), dark, 8.0, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label("View mode");
+                    if widgets::chip(ui, "Edit", 13.0, vec2(0.0, widgets::BUTTON), false, true, &self.keymap.tip("Back to editing", Act::ViewMode)).clicked() {
+                        self.set_mode(Mode::Edit);
+                    }
+                });
+            });
+            placed.push((TOP, at));
+        } else if shows(TOP) {
             let at = card(ctx, "tools", Align2::CENTER_TOP, vec2(0.0, GAP), dark, 4.0, |ui| {
                 ui.horizontal(|ui| {
                     for (tool, icon, act, tip) in TOOLS {
@@ -146,7 +159,7 @@ impl App {
         // tabs go beside the tools, or under them in a narrow window
         let beside = window.width() / 2.0 - half_tools - GAP * 2.0;
         let (tabs_top, tabs_width) = if beside >= 220.0 { (GAP, beside) } else { (UNDER, window.width() * 0.6) };
-        if shows(TOP | RIGHT) {
+        if self.mode != Mode::Zen && shows(TOP | RIGHT) {
             let at = card(ctx, "tabs", Align2::RIGHT_TOP, vec2(-GAP, tabs_top), dark, 4.0, |ui| {
                 ui.set_max_width(tabs_width);
                 // rows as high as the buttons, so tabs and buttons share one middle line
@@ -156,7 +169,7 @@ impl App {
             placed.push((TOP | RIGHT, at));
         }
         // the list was asked for, so it stays until its own close button
-        if self.tabs.list_shown() {
+        if self.mode != Mode::Zen && self.tabs.list_shown() {
             let height = (window.height() - UNDER * 2.0 - 80.0).max(120.0);
             let at = card(ctx, "drawings", Align2::RIGHT_TOP, vec2(-GAP, tabs_top + UNDER - GAP), dark, 8.0, |ui| {
                 ui.set_width(220.0);
@@ -169,7 +182,7 @@ impl App {
         if self.chrome.menu {
             let at = self.menu_area(ctx, side_height, &mut command);
             placed.push((TOP | LEFT, at));
-        } else if shows(LEFT) && self.has_style() {
+        } else if edit && shows(LEFT) && self.has_style() {
             // leave room for the minimap under it
             let side_height = if self.minimap { (side_height - 170.0).max(120.0) } else { side_height };
             let at = card(ctx, "style", Align2::LEFT_TOP, vec2(GAP, UNDER), dark, 12.0, |ui| {
@@ -179,16 +192,16 @@ impl App {
             });
             placed.push((LEFT, at));
         }
-        if shows(LEFT | BOTTOM) {
+        if self.mode != Mode::Zen && shows(LEFT | BOTTOM) {
             placed.extend(self.bottom_row(ctx, &mut command).map(|at| (LEFT | BOTTOM, at)));
         }
         // over the zoom row, on the same side of the window
-        if self.minimap && shows(LEFT | BOTTOM) {
+        if self.mode != Mode::Zen && self.minimap && shows(LEFT | BOTTOM) {
             let at = card(ctx, "minimap", Align2::LEFT_BOTTOM, vec2(GAP, -(GAP + BAR + 12.0)), dark, 8.0, |ui| self.minimap_card(ui));
             placed.push((LEFT | BOTTOM, at));
         }
         // the keys window, alone in the bottom right corner
-        if shows(RIGHT | BOTTOM) {
+        if self.mode != Mode::Zen && shows(RIGHT | BOTTOM) {
             let tip = self.keymap.tip("Keyboard shortcuts", Act::Help);
             // as Excalidraw's: a small flat square with a question mark in a ring
             let area = egui::Area::new(egui::Id::unique("keys-button")).order(egui::Order::Middle).anchor(Align2::RIGHT_BOTTOM, vec2(-GAP, -GAP)).show(ctx, |ui| {
@@ -208,6 +221,11 @@ impl App {
             let r = area.response.rect;
             let at = [r.min.x, r.min.y, r.max.x, r.max.y];
             placed.push((RIGHT | BOTTOM, at));
+        }
+        // asked for, so it stays; the list of drawings takes its place
+        if self.stats && edit && !self.tabs.list_shown() {
+            let at = card(ctx, "stats", Align2::RIGHT_TOP, vec2(-GAP, tabs_top + UNDER - GAP), dark, 12.0, |ui| self.stats_card(ui));
+            placed.push((RIGHT, at));
         }
         self.status_card(ctx);
         self.hint(ctx);
@@ -250,15 +268,16 @@ impl App {
             });
         });
         let left = zoom[2] - ctx.content_rect().left() + APART;
+        let can_change = self.mode != Mode::View;
         let history = card(ctx, "history", Align2::LEFT_BOTTOM, vec2(left, -GAP), dark, 0.0, |ui| {
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
-                ui.add_enabled_ui(self.history.can_undo(), |ui| {
+                ui.add_enabled_ui(can_change && self.history.can_undo(), |ui| {
                     if widgets::bar_button(ui, Icon::Undo, false, "", &self.keymap.tip("Undo: take back the last change", Act::Undo)).clicked() {
                         self.undo();
                     }
                 });
-                ui.add_enabled_ui(self.history.can_redo(), |ui| {
+                ui.add_enabled_ui(can_change && self.history.can_redo(), |ui| {
                     if widgets::bar_button(ui, Icon::Redo, false, "", &self.keymap.tip("Redo: do it again", Act::Redo)).clicked() {
                         self.redo();
                     }

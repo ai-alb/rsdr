@@ -1,6 +1,7 @@
 //! The line under the toolbar: what keys and drags do right now. Only things that work.
 //! A key is written `{Key}` and drawn in a box.
 
+use crate::mode::Mode;
 use eframe::egui::{self, vec2, Align2};
 
 use crate::app::App;
@@ -80,7 +81,7 @@ impl App {
     }
 
     pub(crate) fn hint(&self, ctx: &egui::Context) {
-        if ctx.content_rect().width() < NARROW {
+        if self.mode != Mode::Edit || ctx.content_rect().width() < NARROW {
             return;
         }
         let Some(text) = self.hint_text() else { return };

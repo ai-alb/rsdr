@@ -1,6 +1,7 @@
 //! Links on shapes: the box over the selected shape, the mark on the canvas, opening in the
 //! browser. Laid out as Excalidraw does it (`Hyperlink.tsx`).
 
+use crate::mode::Mode;
 use crate::bindings::Act;
 use std::sync::Arc;
 
@@ -171,6 +172,9 @@ impl App {
     /// Once a frame: the box over the selected shape. It shows for a shape with a link, and when
     /// one is to be typed. `origin`: the canvas's corner in the window.
     pub(crate) fn link_popup(&mut self, ctx: &egui::Context, origin: Pos2) {
+        if self.mode == Mode::View {
+            return;
+        }
         // typed text whose box was left goes on its shape
         let chosen = self.sole().map(|e| e.id);
         if self.link_box.dirty && (chosen != self.link_box.id || !ctx.memory(|m| m.has_focus(field()))) {

@@ -9,6 +9,7 @@ pub(crate) mod help;
 mod tool_icons;
 mod menu_card;
 mod sheet;
+mod stats;
 pub mod symbols;
 mod hint;
 pub mod icons;

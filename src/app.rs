@@ -5,6 +5,7 @@ use std::time::Instant;
 use eframe::egui;
 use vello_common::kurbo::{Affine, Point, Size, Vec2};
 
+use crate::mode::Mode;
 use crate::bindings::Keymap;
 use crate::book::Book;
 use crate::canvas::Canvas;
@@ -44,6 +45,9 @@ pub struct App {
     pub(crate) canvas: Canvas,
     pub(crate) view: View,
     pub(crate) grid: bool,
+    pub(crate) mode: Mode,
+    /// The stats card was asked for.
+    pub(crate) stats: bool,
     pub(crate) dark: bool,
     /// Cards show only while the pointer is at their side of the window.
     pub(crate) autohide: bool,
@@ -103,6 +107,8 @@ impl App {
             canvas: Canvas::default(),
             view: View::default(),
             grid: false,
+            mode: Mode::Edit,
+            stats: false,
             dark: true,
             autohide: true,
             minimap: false,

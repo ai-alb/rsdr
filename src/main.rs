@@ -35,6 +35,7 @@ mod lasso;
 mod link;
 mod links;
 mod menu;
+mod mode;
 mod minimap;
 mod note;
 mod overlay;

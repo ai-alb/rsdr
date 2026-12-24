@@ -9,6 +9,7 @@ use std::sync::Arc;
 use eframe::egui;
 use vello_common::kurbo::{Point, Rect, Size, Vec2};
 
+use crate::mode::Mode;
 use crate::app::App;
 use crate::dnd::{Dropped, Landed};
 use crate::doc::{Element, Shape, Style};
@@ -273,6 +274,10 @@ impl App {
     pub(crate) fn take_drops(&mut self, ctx: &egui::Context, canvas: egui::Pos2) {
         while !self.busy() {
             let Some(Landed { what, at }) = self.drops.as_ref().and_then(|drops| drops.try_recv().ok()) else { return };
+            if self.mode == Mode::View {
+                self.files.note = "View mode: nothing was added".into();
+                continue;
+            }
             // window pixels to canvas points to drawing units
             let ppp = f64::from(ctx.pixels_per_point());
             let at = Point::new(f64::from(at[0]) / ppp - f64::from(canvas.x), f64::from(at[1]) / ppp - f64::from(canvas.y));

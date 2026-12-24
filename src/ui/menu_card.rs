@@ -8,6 +8,7 @@ use super::widgets;
 use crate::app::{App, Command};
 use crate::bindings::Act;
 use crate::files::Ask;
+use crate::mode::Mode;
 use crate::picture::encode::Jxl;
 use crate::select::any_locked;
 
@@ -29,6 +30,10 @@ impl App {
             (None, Glyph::Export, "Export image\u{2026}", Some(Act::Export), "Save a PNG or SVG picture"),
             (Some(Ask::Folder), Glyph::Folder, "Drawings folder\u{2026}", None, "Choose where the drawings are kept"),
         ] {
+            // these two add to the drawing
+            if self.mode == Mode::View && matches!(ask, Some(Ask::Picture | Ask::Import)) {
+                continue;
+            }
             let keys = act.map_or_else(String::new, |a| self.keymap.label(a));
             let line = sheet::line(ui, Some(glyph), name, &keys, tip);
             if line.clicked() {
@@ -39,7 +44,7 @@ impl App {
                 }
             }
         }
-        if any_locked(&self.drawing) && widgets::chip(ui, "Unlock all", 13.0, vec2(0.0, widgets::BUTTON), false, true, "Unlock every locked shape and select them").clicked() {
+        if self.mode != Mode::View && any_locked(&self.drawing) && widgets::chip(ui, "Unlock all", 13.0, vec2(0.0, widgets::BUTTON), false, true, "Unlock every locked shape and select them").clicked() {
             self.unlock_all();
             self.chrome.menu = false;
         }
@@ -71,31 +76,49 @@ impl App {
             self.autohide = i == 0;
         }
 
-        widgets::divider(ui);
-        sheet::section(ui, "DRAWING");
-        let tips = [self.keymap.tip("Go back to Select with the new shape selected", Act::KeepTool), self.keymap.tip("Stay with the drawing tool", Act::KeepTool)];
-        let then = [part("Select", &tips[0]), part("Keep tool", &tips[1])];
-        if let Some(i) = sheet::switch(ui, Some(Glyph::Pointer), "After drawing", usize::from(self.keep_tool), then) {
-            self.keep_tool = i == 1;
-        }
-        let snap = [part("On", "Snap to other shapes while dragging (Ctrl flips)"), part("Off", "No snapping (Ctrl flips)")];
-        if let Some(i) = sheet::switch(ui, Some(Glyph::Magnet), "Snapping", usize::from(!self.snap), snap) {
-            self.snap = i == 0;
-        }
-        sheet::section(ui, "NEW PICTURES IN THIS DRAWING");
-        let kept = [
-            part("Original", "Keep each picture's own file"),
-            part("JXL", "Store as JPEG XL, visually lossless; a JPEG is repacked without any loss"),
-            part("Lossless", "Store as JPEG XL with every pixel kept"),
+        let tips = [
+            "Draw and change".to_owned(),
+            self.keymap.tip("Look only: nothing can be changed", Act::ViewMode),
+            self.keymap.tip("Only the menu and the tools", Act::ZenMode),
         ];
-        let now = self.book.sheet(self.book.current).map_or(Jxl::Original, |s| s.jxl);
-        if let Some(i) = sheet::switch(ui, None, "", usize::from(now.code()), kept) {
-            if let Some(sheet) = self.book.current_mut() {
-                sheet.jxl = Jxl::from_code(i as u8);
-            }
+        let modes = [part("Edit", &tips[0]), part("View", &tips[1]), part("Zen", &tips[2])];
+        if let Some(i) = sheet::switch(ui, None, "Mode", self.mode as usize, modes) {
+            self.set_mode([Mode::Edit, Mode::View, Mode::Zen][i]);
         }
-        if self.drawing.elements.iter().any(|e| e.picture.is_some()) && sheet::line(ui, Some(Glyph::Picture), "Re-encode pictures\u{2026}", "", "Make the pictures already in this drawing smaller").clicked() {
-            self.open_reencode();
+        let tips = [self.keymap.tip("Show counts and sizes", Act::Stats), self.keymap.tip("Hide counts and sizes", Act::Stats)];
+        let stats = [part("Show", &tips[0]), part("Hide", &tips[1])];
+        if let Some(i) = sheet::switch(ui, None, "Stats", usize::from(!self.stats), stats) {
+            self.stats = i == 0;
+        }
+
+        // the settings below change the drawing
+        if self.mode != Mode::View {
+            widgets::divider(ui);
+            sheet::section(ui, "DRAWING");
+            let tips = [self.keymap.tip("Go back to Select with the new shape selected", Act::KeepTool), self.keymap.tip("Stay with the drawing tool", Act::KeepTool)];
+            let then = [part("Select", &tips[0]), part("Keep tool", &tips[1])];
+            if let Some(i) = sheet::switch(ui, Some(Glyph::Pointer), "After drawing", usize::from(self.keep_tool), then) {
+                self.keep_tool = i == 1;
+            }
+            let snap = [part("On", "Snap to other shapes while dragging (Ctrl flips)"), part("Off", "No snapping (Ctrl flips)")];
+            if let Some(i) = sheet::switch(ui, Some(Glyph::Magnet), "Snapping", usize::from(!self.snap), snap) {
+                self.snap = i == 0;
+            }
+            sheet::section(ui, "NEW PICTURES IN THIS DRAWING");
+            let kept = [
+                part("Original", "Keep each picture's own file"),
+                part("JXL", "Store as JPEG XL, visually lossless; a JPEG is repacked without any loss"),
+                part("Lossless", "Store as JPEG XL with every pixel kept"),
+            ];
+            let now = self.book.sheet(self.book.current).map_or(Jxl::Original, |s| s.jxl);
+            if let Some(i) = sheet::switch(ui, None, "", usize::from(now.code()), kept) {
+                if let Some(sheet) = self.book.current_mut() {
+                    sheet.jxl = Jxl::from_code(i as u8);
+                }
+            }
+            if self.drawing.elements.iter().any(|e| e.picture.is_some()) && sheet::line(ui, Some(Glyph::Picture), "Re-encode pictures\u{2026}", "", "Make the pictures already in this drawing smaller").clicked() {
+                self.open_reencode();
+            }
         }
 
         widgets::divider(ui);

@@ -41,6 +41,9 @@ acts! {
     ShowChosen, "show_chosen", "Selection, up to 100 %", "Shift+2";
     FillChosen, "fill_chosen", "Selection, fill window", "Shift+3";
     Grid, "grid", "Grid", "G";
+    ViewMode, "view_mode", "View mode (look only)", "Alt+R";
+    ZenMode, "zen_mode", "Zen mode", "Alt+Z";
+    Stats, "stats", "Stats", "Alt+Slash";
     Cards, "cards", "Toolbars auto-hide", "Tab";
     Find, "find", "Find text", "Ctrl+F";
     Undo, "undo", "Undo", "Ctrl+Z";

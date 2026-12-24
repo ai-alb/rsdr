@@ -8,6 +8,7 @@ use crate::arrange::Order;
 use crate::bindings::{self, Act, Chord};
 use crate::doc::{LineShape, Shape};
 use crate::files::Ask;
+use crate::mode::Mode;
 use crate::select::Align;
 use crate::tools::Tool;
 
@@ -128,6 +129,9 @@ impl App {
             Act::ShowChosen => return Some(Command::Chosen(false)),
             Act::FillChosen => return Some(Command::Chosen(true)),
             Act::Grid => self.grid = !self.grid,
+            Act::ViewMode => self.switch_mode(Mode::View),
+            Act::ZenMode => self.switch_mode(Mode::Zen),
+            Act::Stats => self.stats = !self.stats,
             Act::Cards => self.autohide = !self.autohide,
             Act::Find => self.open_search(),
             Act::Undo => self.undo(),
@@ -199,7 +203,9 @@ impl App {
             return None;
         }
         // copy, cut and paste come as events of their own
-        self.clipboard_keys(ctx);
+        if self.mode != Mode::View {
+            self.clipboard_keys(ctx);
+        }
         let (mut pressed, ctrl, time) = ctx.input(|i| (bindings::pressed(&i.events), i.modifiers.command, i.time));
         if tab {
             pressed.push(Chord::new(egui::Key::Tab, false, false, false));
@@ -212,12 +218,15 @@ impl App {
             if chord.key == egui::Key::Escape {
                 self.escape();
             } else if let Some(act) = self.keymap.act(chord) {
+                if !self.mode.allows(act) {
+                    continue;
+                }
                 command = self.run(act, ctx).or(command);
                 // the window takes the keys from here on
                 if self.chrome.covered() {
                     break;
                 }
-            } else {
+            } else if self.mode != Mode::View {
                 self.arrow_key(chord, time);
             }
         }
