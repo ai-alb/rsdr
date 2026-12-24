@@ -11,6 +11,7 @@ use eframe::egui::{self, pos2, vec2, Color32, Rect, Sense, Stroke, StrokeKind, V
 use super::sheet;
 use super::widgets::{self, colors};
 use crate::app::App;
+use crate::files::Ask;
 use crate::library::{self, Item};
 use crate::links;
 use crate::png::{self, Preview};
@@ -100,6 +101,40 @@ impl App {
         };
     }
 
+    /// Add the items of an Excalidraw library file that the user picks.
+    pub(crate) fn import_library(&mut self, window: &eframe::Frame) {
+        let dialog = rfd::FileDialog::new().add_filter("Excalidraw library", &["excalidrawlib"]).set_parent(window);
+        let Some(path) = dialog.pick_file() else { return };
+        let folder = self.files.folder().to_path_buf();
+        // an untrusted file: a panic while it is read must not take the app down
+        let done = std::panic::catch_unwind(|| -> Result<library::Brought, String> {
+            let text = library::read_file(&path)?;
+            let mut items = library::load(&folder)?;
+            let brought = library::add_excalidraw(&mut items, &text)?;
+            if brought.added > 0 {
+                library::save(&folder, &items)?;
+            }
+            Ok(brought)
+        })
+        .unwrap_or_else(|_| Err("the file could not be read".into()));
+        self.files.note = match done {
+            Ok(b) => {
+                let mut note = format!("Library: {} added", b.added);
+                if b.known > 0 {
+                    note = format!("{note}, {} already there", b.known);
+                }
+                if b.left_out > 0 {
+                    note = format!("{note}; {} shapes left out (not supported)", b.left_out);
+                }
+                note
+            }
+            Err(e) => format!("Not imported: {e}"),
+        };
+        if self.chrome.library.is_some() {
+            self.open_library();
+        }
+    }
+
     /// Once a frame, over everything else.
     pub(crate) fn library_window(&mut self, ctx: &egui::Context) {
         let Some(mut window) = self.chrome.library.take() else { return };
@@ -109,14 +144,17 @@ impl App {
         }
         window.take_pictures(ctx);
         let screen = ctx.content_rect();
-        let (mut add, mut insert, mut remove, mut close) = (false, None, None, false);
+        let (mut add, mut import, mut insert, mut remove, mut close) = (false, false, None, None, false);
         let width = ACROSS as f32 * (CELL.x + GAP);
         let frame = sheet::frame(dark, egui::Margin::symmetric(16, 16));
         let modal = egui::Modal::new(egui::Id::unique("library")).frame(frame).show(ctx, |ui| {
             let p = colors(dark);
             ui.set_width(width);
             close = sheet::header(ui, "Library", "Close (Esc)");
-            add = widgets::chip(ui, "Add selection", 13.0, vec2(0.0, widgets::BUTTON), false, true, "Keep the selected shapes here").clicked();
+            ui.horizontal(|ui| {
+                add = widgets::chip(ui, "Add selection", 13.0, vec2(0.0, widgets::BUTTON), false, true, "Keep the selected shapes here").clicked();
+                import = widgets::chip(ui, "Import file\u{2026}", 13.0, vec2(0.0, widgets::BUTTON), false, true, "Add an Excalidraw library (.excalidrawlib)").clicked();
+            });
             if !window.problem.is_empty() {
                 ui.label(egui::RichText::new(&window.problem).color(widgets::RED));
             } else if window.items.is_empty() {
@@ -181,6 +219,10 @@ impl App {
                 }
                 Err(e) => window.problem = e,
             }
+            ctx.request_repaint();
+        }
+        if import {
+            self.files.ask = Some(Ask::Library);
             ctx.request_repaint();
         }
         if add {

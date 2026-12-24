@@ -29,6 +29,8 @@ pub(crate) enum Ask {
     Png,
     Folder,
     Picture,
+    /// An Excalidraw library to add to ours.
+    Library,
 }
 
 /// What an SVG or PNG export takes in and how, as picked in the menu. Kept until the app closes.
@@ -260,6 +262,7 @@ impl App {
             Ask::Export => self.export(ctx, window, Ask::Export),
             Ask::Svg | Ask::Word | Ask::Png => self.export(ctx, window, ask),
             Ask::Folder => self.change_folder(ctx, window),
+            Ask::Library => self.import_library(window),
         }
         ctx.request_repaint();
     }
