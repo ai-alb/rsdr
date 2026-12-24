@@ -1,5 +1,6 @@
 use super::*;
 use crate::doc::{Fill, Style};
+use vello_common::kurbo::Vec2;
 
 fn drawing(boxes: &[(Shape, [f64; 4], f64)]) -> Document {
     let mut d = Document::default();
