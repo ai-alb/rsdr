@@ -15,6 +15,7 @@ use crate::doc::{Element, Shape, Style};
 use crate::excalidraw;
 use crate::format;
 use crate::links;
+use crate::picture::encode::{self, Jxl};
 use crate::picture::{self, origin, Picture};
 use crate::text;
 
@@ -47,6 +48,8 @@ struct Place {
     middle: Point,
     area: Size,
     zoom: f64,
+    /// What the drawing does with new pictures.
+    jxl: Jxl,
 }
 
 /// A picture element at its actual size: a pixel of it to a screen point at the zoom in use, as
@@ -150,6 +153,7 @@ fn read(sources: Vec<Source>, place: Place) -> Read {
     let mut failed = Vec::new();
     let mut more = Vec::new();
     let mut pictures = 0;
+    let mut saved = 0;
     let mut next = 1;
     for source in sources {
         let (name, drawing, picture) = match source {
@@ -191,6 +195,8 @@ fn read(sources: Vec<Source>, place: Place) -> Read {
                 elements.extend(shapes);
             }),
             (None, Some(picture)) => picture.map(|picture| {
+                let (picture, less) = encode::applied(picture, place.jxl);
+                saved += less;
                 let mut element = framed(picture, place, pictures);
                 (element.id, element.seed) = (next, next);
                 next += 1;
@@ -214,7 +220,7 @@ fn read(sources: Vec<Source>, place: Place) -> Read {
     for lost in more {
         note = format!("{note}; {lost}");
     }
-    (elements, note)
+    (elements, with_saved(note, saved))
 }
 
 /// The picture on the clipboard as the program that copied it wrote it (browsers put a `PNG`
@@ -235,13 +241,22 @@ fn encode(image: &egui::ColorImage) -> Result<Vec<u8>, String> {
     Ok(bytes.into_inner())
 }
 
+/// The note with what re-encoding saved, if it saved anything.
+fn with_saved(note: String, saved: usize) -> String {
+    match saved {
+        0 => note,
+        saved => format!("{note}; JXL saved {}", picture::size_text(saved)),
+    }
+}
+
 fn pasted(copied: Option<Vec<u8>>, image: &egui::ColorImage, place: Place) -> Read {
     let bytes = copied.map_or_else(|| encode(image), Ok);
     match bytes.and_then(Picture::new) {
         Ok(picture) => {
+            let (picture, saved) = encode::applied(picture, place.jxl);
             let mut element = framed(picture, place, 0);
             (element.id, element.seed) = (1, 1);
-            (vec![element], "Pasted a picture".into())
+            (vec![element], with_saved("Pasted a picture".into(), saved))
         }
         Err(e) => (Vec::new(), format!("Not pasted: {e}")),
     }
@@ -348,7 +363,8 @@ impl App {
 
     fn place(&self) -> Place {
         let centre = Point::new(self.canvas_size.width / 2.0, self.canvas_size.height / 2.0);
-        Place { middle: self.view.affine().inverse() * centre, area: self.canvas_size / self.view.zoom, zoom: self.view.zoom }
+        let jxl = self.book.sheet(self.book.current).map_or(Jxl::Original, |s| s.jxl);
+        Place { middle: self.view.affine().inverse() * centre, area: self.canvas_size / self.view.zoom, zoom: self.view.zoom, jxl }
     }
 
     /// Run `work` on its own thread and add what it gives to the drawing shown now.

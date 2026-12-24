@@ -8,6 +8,7 @@ use super::widgets;
 use crate::app::{App, Command};
 use crate::bindings::Act;
 use crate::files::Ask;
+use crate::picture::encode::Jxl;
 use crate::select::any_locked;
 
 /// Width inside the menu card.
@@ -80,6 +81,18 @@ impl App {
         let snap = [part("On", "Snap to other shapes while dragging (Ctrl flips)"), part("Off", "No snapping (Ctrl flips)")];
         if let Some(i) = sheet::switch(ui, Some(Glyph::Magnet), "Snapping", usize::from(!self.snap), snap) {
             self.snap = i == 0;
+        }
+        sheet::section(ui, "NEW PICTURES IN THIS DRAWING");
+        let kept = [
+            part("Original", "Keep each picture's own file"),
+            part("JXL", "Store as JPEG XL, visually lossless; a JPEG is repacked without any loss"),
+            part("Lossless", "Store as JPEG XL with every pixel kept"),
+        ];
+        let now = self.book.sheet(self.book.current).map_or(Jxl::Original, |s| s.jxl);
+        if let Some(i) = sheet::switch(ui, None, "", usize::from(now.code()), kept) {
+            if let Some(sheet) = self.book.current_mut() {
+                sheet.jxl = Jxl::from_code(i as u8);
+            }
         }
 
         widgets::divider(ui);

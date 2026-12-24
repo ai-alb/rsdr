@@ -87,6 +87,8 @@ pub fn switch<const N: usize>(ui: &mut egui::Ui, glyph: Option<Glyph>, title: &s
     let words = if glyph.is_some() { 40.0 } else { 0.0 };
     painter.text(left + vec2(words, 0.0), Align2::LEFT_CENTER, title, FontId::proportional(14.0), p.text);
     let right = row.right() - if glyph.is_some() { 6.0 } else { 0.0 };
+    // a setting with no name has the whole line, under its section's heading
+    let (wide, right) = if title.is_empty() { (width - 20.0, row.right() - 10.0) } else { (wide, right) };
     let track = Rect::from_min_max(pos2(right - wide, row.center().y - 14.0), pos2(right, row.center().y + 14.0));
     painter.rect_stroke(track, 8.0, Stroke::new(1.0, p.line), StrokeKind::Inside);
     let each = (wide - 4.0) / N as f32;

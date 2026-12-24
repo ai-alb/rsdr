@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use crate::history::Snapshot;
+use crate::picture::encode::Jxl;
 
 /// A longer name would push the other tabs off the strip.
 const LONGEST_NAME: usize = 60;
@@ -19,11 +20,13 @@ pub struct Sheet {
     pub x: f64,
     pub y: f64,
     pub elements: Snapshot,
+    /// What becomes of pictures added from now on; not part of undo.
+    pub jxl: Jxl,
 }
 
 impl Sheet {
     fn new(id: u64, name: &str) -> Self {
-        Self { id, name: name.into(), open: true, zoom: 1.0, x: 0.0, y: 0.0, elements: Snapshot::default() }
+        Self { id, name: name.into(), open: true, zoom: 1.0, x: 0.0, y: 0.0, elements: Snapshot::default(), jxl: Jxl::Original }
     }
 }
 
@@ -33,6 +36,7 @@ impl PartialEq for Sheet {
         self.id == o.id
             && self.name == o.name
             && self.open == o.open
+            && self.jxl == o.jxl
             && (self.zoom, self.x, self.y) == (o.zoom, o.x, o.y)
             && Arc::ptr_eq(&self.elements, &o.elements)
     }

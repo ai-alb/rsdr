@@ -22,10 +22,26 @@ pub fn size(bytes: &[u8]) -> Result<(u32, u32), String> {
     Ok((image.width(), image.height()))
 }
 
+/// The JPEG file a repacked JPEG was made from.
+pub fn rebuilt_jpeg(bytes: &[u8]) -> Option<Vec<u8>> {
+    let mut jpeg = Vec::new();
+    open(bytes).ok()?.reconstruct_jpeg(&mut jpeg).ok()?;
+    Some(jpeg)
+}
+
 /// The first frame, eight bits for each channel, in the colours of the screen.
 pub fn decode(bytes: &[u8]) -> Result<DynamicImage, String> {
+    render(bytes, true)
+}
+
+/// The first frame in the colours it is stored in.
+pub fn stored(bytes: &[u8]) -> Result<DynamicImage, String> {
+    render(bytes, false)
+}
+
+fn render(bytes: &[u8], screen: bool) -> Result<DynamicImage, String> {
     let mut image = open(bytes)?;
-    if !image.pixel_format().is_grayscale() {
+    if screen && !image.pixel_format().is_grayscale() {
         image.request_color_encoding(EnumColourEncoding::srgb(RenderingIntent::Relative));
     }
     let render = image.render_frame(0).map_err(|e| format!("the JXL cannot be drawn: {e}"))?;

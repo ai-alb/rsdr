@@ -15,6 +15,7 @@ use crate::book::{Book, Sheet};
 use crate::doc::{Bind, Element, LineShape, Style, MOST_GROUPS, TEXT_SIZES};
 use crate::format;
 use crate::history::Snapshot;
+use crate::picture::encode::Jxl;
 use crate::picture::origin::Origin;
 use crate::picture::Picture;
 
@@ -309,6 +310,7 @@ impl Store {
         }
         store.written = sheets.iter().map(|s| (s.id, s.elements.clone())).collect();
         let (settings, current) = store.settings().map_err(said)?;
+        store.jxl_modes(&mut sheets);
         Ok((store, Book::new(sheets, current), settings))
     }
 
@@ -351,7 +353,7 @@ impl Store {
                 let name: String = r.get(1)?;
                 // a view that is not a number would leave the drawing nowhere to be seen
                 let number = |i: usize, other: f64| r.get::<_, f64>(i).map(|v| if v.is_finite() { v } else { other });
-                Ok(Sheet { id: id as u64, name: name.into(), open: r.get(2)?, zoom: number(3, 1.0)?, x: number(4, 0.0)?, y: number(5, 0.0)?, elements: Snapshot::default() })
+                Ok(Sheet { id: id as u64, name: name.into(), open: r.get(2)?, zoom: number(3, 1.0)?, x: number(4, 0.0)?, y: number(5, 0.0)?, elements: Snapshot::default(), jxl: Jxl::Original })
             })
             .map_err(said)?;
         let mut sheets = rows.collect::<rusqlite::Result<Vec<_>>>().map_err(said)?;
@@ -412,6 +414,18 @@ impl Store {
             .map_err(said)?;
         rows.map(|row| row.map_err(said)?.filter(format::sound).map(fitted).ok_or_else(|| "A saved drawing has a damaged shape".to_string()))
             .collect()
+    }
+
+    /// The setting `jxl`: `drawing:mode,` for each drawing that re-encodes. A row, not a column,
+    /// so that the layout stays and an older version ignores it.
+    fn jxl_modes(&self, sheets: &mut [Sheet]) {
+        let row: rusqlite::Result<String> = self.db.query_row("SELECT value FROM setting WHERE key = 'jxl'", [], |r| r.get(0));
+        for (id, code) in row.unwrap_or_default().split_terminator(',').filter_map(|p| p.split_once(':')) {
+            let sheet = sheets.iter_mut().find(|s| id.parse() == Ok(s.id));
+            if let (Some(sheet), Ok(code)) = (sheet, code.parse()) {
+                sheet.jxl = Jxl::from_code(code);
+            }
+        }
     }
 
     fn settings(&self) -> rusqlite::Result<(Settings, u64)> {
@@ -573,6 +587,7 @@ impl Store {
                 ("minimap", flag(s.minimap)),
                 ("snap", flag(s.snap)),
                 ("keys", s.keys.stored()),
+                ("jxl", book.sheets.iter().filter(|s| s.jxl != Jxl::Original).map(|s| format!("{}:{},", s.id, s.jxl.code())).collect()),
             ] {
                 set.execute(params![key, value])?;
             }

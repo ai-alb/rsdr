@@ -7,6 +7,7 @@ use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
 
 mod avif;
+pub mod encode;
 mod jxl;
 pub mod origin;
 pub mod svg;
