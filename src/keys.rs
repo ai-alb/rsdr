@@ -146,6 +146,7 @@ impl App {
             Act::Lock => self.lock(),
             Act::Edit => self.enter_key(),
             Act::Straighten => self.edit(|s, d| s.straighten(d)),
+            Act::SwitchShape => self.edit(|s, d| s.switch_shape(d)),
             Act::FullSize => self.original_size(),
             // held while the mouse moves: `input.rs`
             Act::Rotate => {}

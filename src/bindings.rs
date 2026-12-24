@@ -58,6 +58,7 @@ acts! {
     Lock, "lock", "Lock", "Ctrl+Shift+L";
     Edit, "edit", "Type in box, edit points", "Enter";
     Straighten, "straighten", "Straighten", "S";
+    SwitchShape, "switch_shape", "Change the kind of shape", "C";
     FullSize, "full_size", "Picture at 100 %", "Shift+O";
     Rotate, "rotate", "Rotate with the mouse (hold)", "W";
     Lower, "lower", "Down one place", "OpenBracket";

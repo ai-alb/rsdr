@@ -469,8 +469,22 @@ impl App {
         // these two show only when there is something for them to do
         let oval = self.selection.has_oval(&self.drawing);
         let bent = self.selection.has_bends(&self.drawing);
-        if oval || bent {
+        let next = self.selection.switches_to(&self.drawing);
+        if oval || bent || next.is_some() {
             ui.horizontal_wrapped(|ui| {
+                // the button shows the kind the shapes would become
+                if let Some(kind) = next {
+                    let (icon, tip) = match kind {
+                        Shape::Diamond => (Icon::Diamond, "Change to a diamond"),
+                        Shape::Ellipse => (Icon::Ellipse, "Change to an ellipse"),
+                        Shape::Arrow => (Icon::Arrow, "Change to an arrow"),
+                        Shape::Line => (Icon::Line, "Change to a line"),
+                        _ => (Icon::Rectangle, "Change to a rectangle"),
+                    };
+                    if widgets::button(ui, icon, false, &self.keymap.tip(tip, Act::SwitchShape)).clicked() {
+                        self.edit(|s, d| s.switch_shape(d));
+                    }
+                }
                 if oval && widgets::button(ui, Icon::Drawn(sym::CIRCLE), false, "Make selected ellipses round").clicked() {
                     self.edit(|s, d| s.make_circle(d));
                 }
