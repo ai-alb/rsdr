@@ -9,6 +9,7 @@ use std::sync::Arc;
 mod avif;
 pub mod encode;
 mod jxl;
+mod moving;
 pub mod origin;
 pub mod svg;
 

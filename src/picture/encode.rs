@@ -7,7 +7,7 @@ use image::{DynamicImage, ImageBuffer, ImageDecoder, ImageFormat};
 use jxl_encoder::{ImageMetadata, Limits, LosslessConfig, LossyConfig, PixelLayout};
 use moxcms::{ColorProfile, Layout, TransformOptions};
 
-use super::{jxl, Picture, THREAD};
+use super::{jxl, moving, Picture, THREAD};
 
 /// What a drawing does with the pictures that are added to it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -76,8 +76,8 @@ fn pool() -> Option<&'static rayon::ThreadPool> {
     POOL.get_or_init(|| rayon::ThreadPoolBuilder::new().thread_name(|_| THREAD.into()).build().ok()).as_ref()
 }
 
-/// The JPEG XL bytes, only if they are good and smaller. SVG, GIF, AVIF, JXL and animations
-/// are never touched.
+/// The JPEG XL bytes, only if they are good and smaller. SVG, AVIF, JXL and animated PNG or
+/// WebP are never touched. A GIF is always converted without loss: it has few colours.
 fn encoded(bytes: &[u8], mode: Jxl) -> Result<Vec<u8>, &'static str> {
     const MOVES: &str = "animation, only one frame would be left";
     if mode == Jxl::Original {
@@ -97,12 +97,15 @@ fn encoded(bytes: &[u8], mode: Jxl) -> Result<Vec<u8>, &'static str> {
         Ok(ImageFormat::Png) if animated_png(bytes) => Err(MOVES),
         Ok(ImageFormat::WebP) if animated_webp(bytes) => Err(MOVES),
         Ok(ImageFormat::Png | ImageFormat::WebP) => from_pixels(bytes, mode),
-        Ok(ImageFormat::Gif) => Err("GIF, not worth converting"),
+        Ok(ImageFormat::Gif) => match moving::from_gif(bytes, &Limits::new().with_max_memory_bytes(MOST_MEMORY))? {
+            Some(out) => Ok(out),
+            None => from_pixels(bytes, Jxl::Lossless),
+        },
         _ => Err("this kind is not converted"),
     }
 }
 
-const NOT_SMALLER: &str = "JXL would not be smaller";
+pub(super) const NOT_SMALLER: &str = "JXL would not be smaller";
 
 /// A JPEG packed smaller, from which the same file can be rebuilt. Its turn and colour
 /// profile are written into the JXL too.

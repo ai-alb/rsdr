@@ -39,6 +39,23 @@ pub fn rebuilt_jpeg(bytes: &[u8]) -> Option<Vec<u8>> {
     Some(jpeg)
 }
 
+/// Whether every frame reads back as given, with its time: `channels` bytes for each pixel.
+pub fn same_frames(bytes: &[u8], frames: &[(Vec<u8>, u32)], channels: u32) -> bool {
+    let Ok(image) = open(bytes) else { return false };
+    image.num_loaded_keyframes() == frames.len()
+        && frames.iter().enumerate().all(|(at, (pixels, time))| {
+            let Ok(render) = image.render_frame(at) else { return false };
+            let mut stream = render.stream();
+            let length = stream.width() as usize * stream.height() as usize * stream.channels() as usize;
+            if render.duration() != *time || stream.channels() != channels || length != pixels.len() {
+                return false;
+            }
+            let mut back = vec![0u8; length];
+            stream.write_to_buffer(&mut back);
+            back == *pixels
+        })
+}
+
 /// The first frame, eight bits for each channel, in the colours of the screen.
 pub fn decode(bytes: &[u8]) -> Result<DynamicImage, String> {
     render(bytes, true)
