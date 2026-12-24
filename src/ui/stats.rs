@@ -5,13 +5,15 @@ use eframe::egui;
 use vello_common::kurbo::Vec2;
 
 use crate::app::App;
-use crate::doc::{LineShape, Shape};
+use crate::doc::{LineShape, Shape, TEXT_SIZES};
 use crate::geom;
-use crate::select::LEAST_SIDE;
+use crate::select::{Axis, LEAST_SIDE};
 
 pub(super) const WIDTH: f32 = 200.0;
 /// No number typed in may be further out than this.
 const FAR: f64 = 1.0e6;
+/// Stands for values that differ. Further out than anything that can be typed.
+const MIXED: f64 = -3.0 * FAR;
 
 fn row(ui: &mut egui::Ui, name: &str, value: String) {
     ui.horizontal(|ui| {
@@ -34,12 +36,41 @@ fn field(ui: &mut egui::Ui, name: &str, value: f64, least: f64) -> Option<f64> {
     (new.is_finite() && (new - value).abs() > 0.05).then_some(new)
 }
 
+/// One field for several values: the one they share, or `Mixed`, which can only be typed over.
+/// Nothing is shown when there are none.
+fn shared(ui: &mut egui::Ui, name: &str, values: &[f64], least: f64) -> Option<f64> {
+    let &first = values.first()?;
+    if values.iter().all(|v| (v - first).abs() <= 0.05) {
+        return field(ui, name, first, least);
+    }
+    let mut new = MIXED;
+    ui.horizontal(|ui| {
+        ui.weak(name);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            let number = egui::DragValue::new(&mut new)
+                .speed(0.0)
+                .range(least..=FAR)
+                .clamp_existing_to_range(false)
+                .max_decimals(1)
+                .update_while_editing(false)
+                .custom_formatter(|v, _| if v == MIXED { "Mixed".to_owned() } else { format!("{v}") });
+            ui.add(number).on_hover_text("Click, type and press Enter");
+        });
+    });
+    (new.is_finite() && new != MIXED).then_some(new)
+}
+
 /// What was asked of the selection.
 enum Typed {
     Move(Vec2),
     Size(f64, f64),
     /// Turn on by this many radians.
     Turn(f64),
+    /// One side of every shape or group.
+    Sides(Axis, f64),
+    /// The angle of every shape, in degrees.
+    Angles(f64),
+    Letters(f64),
 }
 
 impl App {
@@ -74,7 +105,17 @@ impl App {
             }
             // a routed arrow finds its own shape
             let routed = first.shape.is_line() && first.style.line == LineShape::Elbow;
-            if more > 0 || routed {
+            if more > 0 {
+                for (axis, name) in [(Axis::Width, "Width"), (Axis::Height, "Height")] {
+                    let sides = self.selection.sides(&self.drawing, axis);
+                    if let Some(new) = shared(ui, name, &sides, 1.0) {
+                        typed = Some(Typed::Sides(axis, new));
+                    }
+                }
+                if let Some(new) = shared(ui, "Angle\u{b0}", &self.selection.angles(&self.drawing), -FAR) {
+                    typed = Some(Typed::Angles(new));
+                }
+            } else if routed {
                 row(ui, "Width", format!("{:.0}", area.width()));
                 row(ui, "Height", format!("{:.0}", area.height()));
             } else {
@@ -98,6 +139,9 @@ impl App {
                     typed = Some(Typed::Turn((new - angle).to_radians()));
                 }
             }
+            if let Some(new) = shared(ui, "Font size", &self.selection.font_sizes(&self.drawing), TEXT_SIZES.0) {
+                typed = Some(Typed::Letters(new));
+            }
         });
         let Some(typed) = typed else { return };
         if self.busy() {
@@ -109,6 +153,9 @@ impl App {
             Typed::Move(by) => self.selection.nudge(&mut self.drawing, by),
             Typed::Size(width, height) => self.selection.set_size(&mut self.drawing, width, height),
             Typed::Turn(by) => self.selection.rotate(&mut self.drawing, by),
+            Typed::Sides(axis, new) => self.selection.set_sides(&mut self.drawing, axis, new),
+            Typed::Angles(degrees) => self.selection.set_angles(&mut self.drawing, degrees),
+            Typed::Letters(size) => self.selection.set_font_sizes(&mut self.drawing, size),
         };
         if changed {
             // the steps of one drag are one undo step
