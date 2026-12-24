@@ -169,6 +169,8 @@ impl App {
             return;
         }
         let chosen: Vec<u64> = self.selection.elements(&self.drawing).filter(|e| !e.locked && e.crop.is_some()).map(|e| e.id).collect();
+        self.tool = Tool::Select;
+        self.revision += 1;
         let before = self.drawing.elements.clone();
         let (mut was, mut now, mut failed) = (0, 0, None);
         for slot in Arc::make_mut(&mut self.drawing.elements).iter_mut().filter(|e| chosen.contains(&e.id)) {

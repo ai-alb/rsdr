@@ -51,10 +51,11 @@ impl App {
 
     /// Once a frame, with the canvas. `to_drawing` turns a window point into drawing units.
     pub(crate) fn context_menu(&mut self, resp: &egui::Response, to_drawing: impl Fn(egui::Pos2) -> Point) {
-        if self.tool != Tool::Select || self.typing.is_some() {
+        if !matches!(self.tool, Tool::Select | Tool::Crop(_)) || self.typing.is_some() {
             return;
         }
-        if resp.secondary_clicked() && !self.busy() {
+        // while cropping the picture stays selected, wherever the click lands
+        if self.tool == Tool::Select && resp.secondary_clicked() && !self.busy() {
             if let Some(p) = resp.interact_pointer_pos() {
                 self.menu_opens(to_drawing(p));
             }
