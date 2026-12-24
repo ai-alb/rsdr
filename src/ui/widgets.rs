@@ -6,6 +6,9 @@ use eframe::egui::{self, pos2, vec2, Align2, Color32, FontId, Rect, Sense, Strok
 use super::icons::{self, Icon};
 
 pub const RED: Color32 = Color32::from_rgb(224, 49, 49);
+/// Fill and text of a message: amber, unlike any card, in both themes.
+pub const NOTICE: Color32 = Color32::from_rgb(255, 212, 59);
+pub const ON_NOTICE: Color32 = Color32::from_rgb(27, 30, 36);
 /// Side of a button inside a card.
 pub const BUTTON: f32 = 32.0;
 /// Side of a button of a bar.

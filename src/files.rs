@@ -38,6 +38,9 @@ pub(crate) struct Files {
     problem: String,
     /// Outcome of the last import, export or folder change.
     pub note: String,
+    /// The message being timed, and the `egui` time at which it closes.
+    pub(crate) seen: String,
+    pub(crate) until: f64,
     export: Option<Receiver<String>>,
     /// Pictures and imported drawings being read.
     pub arriving: Vec<Arriving>,

@@ -1,5 +1,7 @@
 //! The floating cards: where each sits, what it holds and when it shows.
 
+use std::time::Duration;
+
 use eframe::egui::{self, vec2, Align2};
 
 use super::icons::Icon;
@@ -17,6 +19,8 @@ const GAP: f32 = 16.0;
 const UNDER: f32 = 68.0;
 /// Between the groups of the bottom row.
 const APART: f32 = 10.0;
+/// How long a message stays.
+const NOTE_SECONDS: f64 = 1.5;
 
 const TOOLS: [(Tool, Icon, &str, &str); 10] = [
     (Tool::Hand, Icon::Hand, "H", "Hand: drag to move the view (H)"),
@@ -272,26 +276,38 @@ impl App {
         }
     }
 
-    /// Messages that must not hide: a failed save, the outcome of an action.
+    /// Messages that must not hide: a failed save, which stays, and the outcome of an action,
+    /// which closes by itself.
     fn status_card(&mut self, ctx: &egui::Context) {
-        let failed = self.files.failure();
-        if failed.is_none() && self.files.note.is_empty() {
-            return;
+        let now = ctx.input(|i| i.time);
+        if self.files.note != self.files.seen {
+            self.files.seen.clone_from(&self.files.note);
+            self.files.until = now + NOTE_SECONDS;
+        }
+        if !self.files.note.is_empty() {
+            let left = self.files.until - now;
+            if left > 0.0 {
+                ctx.request_repaint_after(Duration::from_secs_f64(left));
+            } else {
+                self.files.note.clear();
+                self.files.seen.clear();
+            }
         }
         // above the zoom card in a narrow window
-        let lift = if ctx.content_rect().width() < 900.0 { UNDER } else { GAP };
-        card(ctx, "status", Align2::CENTER_BOTTOM, vec2(0.0, -lift), self.dark, 8.0, |ui| {
-            if let Some(failed) = failed {
+        let mut lift = if ctx.content_rect().width() < 900.0 { UNDER } else { GAP };
+        if let Some(failed) = self.files.failure() {
+            let area = card(ctx, "status", Align2::CENTER_BOTTOM, vec2(0.0, -lift), self.dark, 8.0, |ui| {
                 ui.colored_label(widgets::RED, failed);
-            }
-            if !self.files.note.is_empty() {
-                ui.horizontal(|ui| {
-                    ui.label(self.files.note.as_str());
-                    if widgets::close(ui, "Close this message").clicked() {
-                        self.files.note.clear();
-                    }
+            });
+            lift += area[3] - area[1] + APART;
+        }
+        if !self.files.note.is_empty() {
+            egui::Area::new(egui::Id::unique("notice")).order(egui::Order::Middle).anchor(Align2::CENTER_BOTTOM, vec2(0.0, -lift)).show(ctx, |ui| {
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+                widgets::frame(self.dark, 10.0).fill(widgets::NOTICE).show(ui, |ui| {
+                    ui.colored_label(widgets::ON_NOTICE, self.files.note.as_str());
                 });
-            }
-        });
+            });
+        }
     }
 }

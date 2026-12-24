@@ -85,7 +85,18 @@ impl App {
     }
 
     pub(crate) fn original_size(&mut self) {
-        self.edit(|s, d| arrange::original_size(s, d));
+        if self.busy() {
+            return;
+        }
+        // the key must never seem dead: say what it did, or why it did nothing
+        let said = if self.selection.elements(&self.drawing).any(|e| e.picture.is_some()) {
+            let before = self.revision;
+            self.edit(|s, d| arrange::original_size(s, d));
+            if self.revision == before { "Picture is already at 100 %" } else { "Picture set to 100 %" }
+        } else {
+            "Shift+O: select a picture first"
+        };
+        self.files.note = said.into();
     }
 
     /// Choose a style setting: for new shapes and for the selected ones. `drag`: one of a run of

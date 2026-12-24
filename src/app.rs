@@ -213,7 +213,8 @@ impl eframe::App for App {
         self.autosave();
         self.file_dialogs(ui.ctx(), frame);
         // an overflow answer is read by drawing one more frame
-        if self.canvas.pending() || shown != (self.revision, self.selection.len(), self.tool) {
+        // a message set after the cards were built needs one more frame to show
+        if self.canvas.pending() || self.files.note != self.files.seen || shown != (self.revision, self.selection.len(), self.tool) {
             ui.ctx().request_repaint();
         }
     }
