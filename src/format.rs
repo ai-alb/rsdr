@@ -23,7 +23,7 @@ const APP: &str = "rsdraw";
 /// version 19 no sticky notes;
 /// version 20 no cropped pictures;
 /// version 21 no frames.
-const VERSION: u64 = 22;
+const VERSION: u64 = 23;
 /// The longest text of one element, in bytes.
 pub const MOST_TEXT: usize = 100_000;
 /// Coordinates further out than this are a damaged file.
@@ -188,6 +188,7 @@ pub fn write(elements: &[Arc<Element>]) -> String {
                 "locked": e.locked,
                 "note": e.note.map(|n| json!([n.day, n.base])),
                 "crop": e.crop,
+                "frame": e.frame,
             })
         })
         .collect();
@@ -333,6 +334,7 @@ fn element(v: &Value, pictures: &HashMap<u64, Arc<Picture>>) -> Option<Element> 
         },
     };
     let mut e = Element {
+        frame: v.get("frame").and_then(Value::as_u64),
         crop,
         note,
         groups,
@@ -388,7 +390,11 @@ pub fn read(text: &str) -> Result<Vec<Element>, String> {
         }
         pictures.insert(id, Arc::new(picture));
     }
-    list.iter().enumerate().map(|(i, v)| element(v, &pictures).ok_or_else(|| format!("Shape {} in the file is damaged", i + 1))).collect()
+    let mut elements: Vec<Element> = list.iter().enumerate().map(|(i, v)| element(v, &pictures).ok_or_else(|| format!("Shape {} in the file is damaged", i + 1))).collect::<Result<_, _>>()?;
+    if file.get("version").and_then(Value::as_u64).is_some_and(|v| v < 23) {
+        crate::frames::assume(&mut elements);
+    }
+    Ok(elements)
 }
 
 #[cfg(test)]
@@ -398,7 +404,7 @@ mod tests {
     #[test]
     fn a_file_reads_back_as_written() {
         let style = Style { fill: Fill::Hatch, look: Look::Rough, round: true, dash: Dash::Dotted, opacity: 30, line: LineShape::Curved, tail: Head::Dot, head: Head::Crow, ..Style::default() };
-        let e = Element { id: 0, shape: Shape::Diamond, from: Point::new(-3.5, 0.1), to: Point::new(100.0, 40.0), mid: vec![Point::new(7.5, -2.0)], angle: 0.7, style, seed: 9, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None, crop: None };
+        let e = Element { id: 0, shape: Shape::Diamond, from: Point::new(-3.5, 0.1), to: Point::new(100.0, 40.0), mid: vec![Point::new(7.5, -2.0)], angle: 0.7, style, seed: 9, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None, crop: None, frame: None };
         let text = write(&[Arc::new(e.clone())]);
         assert_eq!(read(&text), Ok(vec![e]));
         assert!(read(&text.replace("diamond", "star")).is_err());
@@ -414,7 +420,7 @@ mod tests {
 
     #[test]
     fn attached_ends_come_back() {
-        let mut e = Element { id: 4, shape: Shape::Arrow, from: Point::ZERO, to: Point::new(10.0, 0.0), mid: Vec::new(), angle: 0.0, style: Style::default(), seed: 4, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None, crop: None };
+        let mut e = Element { id: 4, shape: Shape::Arrow, from: Point::ZERO, to: Point::new(10.0, 0.0), mid: Vec::new(), angle: 0.0, style: Style::default(), seed: 4, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None, crop: None, frame: None };
         e.bind = [None, Some(Bind { id: 2, fx: -1.0, fy: 0.25, inside: true, fixed: true })];
         let text = write(&[Arc::new(e.clone())]);
         assert_eq!(read(&text), Ok(vec![e]));
@@ -424,7 +430,7 @@ mod tests {
     #[test]
     fn text_comes_back_with_its_font_and_size() {
         let style = Style { face: Face::Code, size: 52.0, ..Style::default() };
-        let mut e = Element { id: 0, shape: Shape::Text, from: Point::new(5.0, 6.0), to: Point::new(5.0, 6.0), mid: Vec::new(), angle: 0.0, style, seed: 3, text: "one\ntwo \"three\"".into(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None, crop: None };
+        let mut e = Element { id: 0, shape: Shape::Text, from: Point::new(5.0, 6.0), to: Point::new(5.0, 6.0), mid: Vec::new(), angle: 0.0, style, seed: 3, text: "one\ntwo \"three\"".into(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None, crop: None, frame: None };
         e.fit();
         assert_eq!(read(&write(&[Arc::new(e.clone())])).unwrap(), [e]);
     }
@@ -444,7 +450,7 @@ mod tests {
         let mut bytes = std::io::Cursor::new(Vec::new());
         image::RgbaImage::new(3, 2).write_to(&mut bytes, image::ImageFormat::Png).unwrap();
         let picture = Some(Arc::new(Picture::new(bytes.into_inner()).unwrap()));
-        let e = Element { id: 1, shape: Shape::Image, from: Point::ZERO, to: Point::new(3.0, 2.0), mid: Vec::new(), angle: 0.0, style: Style::default(), seed: 1, text: String::new(), bind: [None; 2], pins: Vec::new(), picture, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None, crop: None };
+        let e = Element { id: 1, shape: Shape::Image, from: Point::ZERO, to: Point::new(3.0, 2.0), mid: Vec::new(), angle: 0.0, style: Style::default(), seed: 1, text: String::new(), bind: [None; 2], pins: Vec::new(), picture, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None, crop: None, frame: None };
         // two elements, one stored picture
         let text = write(&[Arc::new(e.clone()), Arc::new(e.clone())]);
         assert_eq!(text.matches("iVBOR").count(), 1);

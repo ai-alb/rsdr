@@ -106,6 +106,7 @@ fn blank(shape: Shape, from: Point, to: Point, style: Style) -> Element {
         locked: false,
         note: None,
         crop: None,
+        frame: None,
     }
 }
 
@@ -372,6 +373,7 @@ impl<'a> Reading<'a> {
             e.groups.push(*self.groups.entry(name).or_insert(next));
         }
         e.locked = v.get("locked").and_then(Value::as_bool) == Some(true);
+        e.frame = self.ids.get(string(v, "frameId")).copied();
         let link = string(v, "link");
         e.link = match link.split_once("?element=").and_then(|(_, id)| self.ids.get(id)) {
             Some(&id) => links::to_shape(id),
@@ -431,6 +433,7 @@ pub fn read(text: &str) -> Result<Scene, String> {
     let kept: std::collections::HashSet<u64> = elements.iter().map(|e| e.id).collect();
     for e in &mut elements {
         e.bind = e.bind.map(|b| b.filter(|b| kept.contains(&b.id)));
+        e.frame = e.frame.filter(|f| kept.contains(f));
     }
     Ok(Scene { elements, left_out })
 }

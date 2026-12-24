@@ -4,7 +4,7 @@
 use std::io::Cursor;
 use std::sync::Arc;
 
-use vello_common::kurbo::{Affine, Rect, Stroke};
+use vello_common::kurbo::{Affine, BezPath, Rect, Shape as _, Stroke};
 use vello_common::paint::{ImageSource, PaintType};
 use vello_common::peniko::color::{AlphaColor, Srgb};
 use vello_common::peniko::{Blob, ImageAlphaType, ImageBrush, ImageData, ImageFormat, ImageSampler};
@@ -26,10 +26,10 @@ const MOST_AREA: f64 = 64.0e6;
 /// The file's bytes, and its width and height. `most`: pixels for each drawing unit, unless
 /// the drawing is too big for that.
 pub fn write(elements: &[Arc<Element>], area: Option<Rect>, clear: bool, dark: bool, most: f64) -> Result<(Vec<u8>, u16, u16), String> {
-    let (made, around) = sketched(elements, area, dark)?;
+    let (made, cuts, around) = sketched(elements, area, dark)?;
     let (scale, width, height) = size(around.width(), around.height(), most);
     let back = (!clear).then(|| theme::background(dark));
-    let mut bytes = draw(&made, around, back, scale, width, height)?;
+    let mut bytes = draw(&made, &cuts, around, back, scale, width, height)?;
     if clear {
         unpremultiply(&mut bytes);
     }
@@ -54,11 +54,11 @@ pub struct Preview {
 
 /// The drawing fitted into `wide` by `high` pixels, never more than twice its own size.
 pub fn preview(elements: &[Arc<Element>], area: Option<Rect>, clear: bool, dark: bool, wide: f64, high: f64) -> Result<Preview, String> {
-    let (made, around) = sketched(elements, area, dark)?;
+    let (made, cuts, around) = sketched(elements, area, dark)?;
     let most = (wide / around.width()).min(high / around.height()).min(2.0);
     let (scale, width, height) = size(around.width(), around.height(), most);
     let back = (!clear).then(|| theme::background(dark));
-    let rgba = draw(&made, around, back, scale, width, height)?;
+    let rgba = draw(&made, &cuts, around, back, scale, width, height)?;
     Ok(Preview { rgba, width, height, around: [around.width(), around.height()] })
 }
 
@@ -69,25 +69,31 @@ pub fn size_of(around: [f64; 2], most: f64) -> (u16, u16) {
 }
 
 /// The paths of the elements, and the box drawn: `area`, else that of the drawing with its margin.
-fn sketched(elements: &[Arc<Element>], area: Option<Rect>, dark: bool) -> Result<(Vec<shapes::Element>, Rect), String> {
+fn sketched(elements: &[Arc<Element>], area: Option<Rect>, dark: bool) -> Result<(Vec<shapes::Element>, Vec<Option<BezPath>>, Rect), String> {
     let mut made: Vec<_> = elements.iter().map(|e| sketch::element(e)).collect();
     if dark {
         made.iter_mut().for_each(shapes::Element::darken);
     }
-    let around = area.or_else(|| made.iter().map(|e| e.bounds()).reduce(|a, b| a.union(b)).map(|r| r.inflate(MARGIN, MARGIN)));
+    let cuts: Vec<_> = elements.iter().map(|e| crate::frames::cut(elements, e)).collect();
+    let seen = made.iter().zip(&cuts).map(|(e, cut)| cut.as_ref().map_or_else(|| e.bounds(), |c| e.bounds().intersect(c.bounding_box())));
+    let around = area.or_else(|| seen.reduce(|a, b| a.union(b)).map(|r| r.inflate(MARGIN, MARGIN)));
     let around = around.ok_or("there is nothing to export")?;
-    Ok((made, around))
+    Ok((made, cuts, around))
 }
 
 /// The premultiplied pixels of the drawing.
-fn draw(made: &[shapes::Element], around: Rect, back: Option<Rgb>, scale: f64, width: u16, height: u16) -> Result<Vec<u8>, String> {
+fn draw(made: &[shapes::Element], cuts: &[Option<BezPath>], around: Rect, back: Option<Rgb>, scale: f64, width: u16, height: u16) -> Result<Vec<u8>, String> {
     let view = Affine::scale(scale) * Affine::translate(-around.origin().to_vec2());
     let mut context = RenderContext::new(width, height);
     if let Some(back) = back {
         context.set_paint(color(back, 1.0));
         context.fill_rect(&Rect::new(0.0, 0.0, f64::from(width), f64::from(height)));
     }
-    for element in made {
+    for (element, cut) in made.iter().zip(cuts) {
+        if let Some(path) = cut {
+            context.set_transform(view);
+            context.push_clip_layer(path);
+        }
         let place = element.transform(view);
         if let Some((picture, frame)) = &element.picture {
             image(&mut context, picture, place * *frame, element.alpha, element.window)?;
@@ -102,6 +108,9 @@ fn draw(made: &[shapes::Element], around: Rect, back: Option<Rgb>, scale: f64, w
                     context.stroke_path(&item.path);
                 }
             }
+        }
+        if cut.is_some() {
+            context.pop_layer();
         }
     }
     let mut pixels = Pixmap::new(width, height);

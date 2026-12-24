@@ -5,7 +5,7 @@
 
 use std::fmt::Write as _;
 
-use vello_common::kurbo::{Affine, BezPath, PathEl, Point, Rect};
+use vello_common::kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape as _};
 
 use crate::doc::TextAlign;
 use crate::doc::{Element, Shape};
@@ -25,7 +25,9 @@ pub fn write(elements: &[std::sync::Arc<Element>], area: Option<Rect>, word: boo
     if dark {
         made.iter_mut().for_each(crate::shapes::Element::darken);
     }
-    let around = area.or_else(|| made.iter().map(|e| e.bounds()).reduce(|a, b| a.union(b)).map(|r| r.inflate(MARGIN, MARGIN)));
+    let cuts: Vec<_> = elements.iter().map(|e| crate::frames::cut(elements, e)).collect();
+    let seen = made.iter().zip(&cuts).map(|(e, cut)| cut.as_ref().map_or_else(|| e.bounds(), |c| e.bounds().intersect(c.bounding_box())));
+    let around = area.or_else(|| seen.reduce(|a, b| a.union(b)).map(|r| r.inflate(MARGIN, MARGIN)));
     let around = around.ok_or("there is nothing to export")?;
     let (w, h) = (number(around.width()), number(around.height()));
     let mut out = format!("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\">\n");
@@ -35,6 +37,10 @@ pub fn write(elements: &[std::sync::Arc<Element>], area: Option<Rect>, word: boo
     for (number_of, (source, element)) in elements.iter().zip(&made).enumerate() {
         // from the paths' own coordinates to the page, whose corner is that of `around`
         let place = element.transform(Affine::translate(-around.origin().to_vec2()));
+        if let Some(mut cut) = cuts[number_of].clone() {
+            cut.apply_affine(Affine::translate(-around.origin().to_vec2()));
+            let _ = writeln!(out, "<clipPath id=\"cut{number_of}\"><path d=\"{}\"/></clipPath>\n<g clip-path=\"url(#cut{number_of})\">", data(&cut));
+        }
         if element.alpha < 1.0 {
             let _ = writeln!(out, "<g opacity=\"{}\">", number(f64::from(element.alpha)));
         }
@@ -61,6 +67,9 @@ pub fn write(elements: &[std::sync::Arc<Element>], area: Option<Rect>, word: boo
             }
         }
         if element.alpha < 1.0 {
+            out.push_str("</g>\n");
+        }
+        if cuts[number_of].is_some() {
             out.push_str("</g>\n");
         }
     }

@@ -22,7 +22,7 @@ pub enum Shape {
     Text,
     /// A picture filling the box from `from` to `to`.
     Image,
-    /// A named area; moving it moves what lies wholly inside. `text` is its name.
+    /// A named area; moving it moves what is in it. `text` is its name.
     Frame,
 }
 
@@ -318,6 +318,8 @@ pub struct Element {
     pub note: Option<crate::note::Note>,
     /// Image elements only: the part of the picture shown; `None`: all of it.
     pub crop: Option<crate::crop::Window>,
+    /// The frame it is in: that element's id. See `frames`.
+    pub frame: Option<u64>,
 }
 
 /// Most groups one element can be in.

@@ -231,6 +231,7 @@ impl App {
                 }
                 drawing.add(element);
             }
+            crate::frames::adopt(std::sync::Arc::make_mut(&mut drawing.elements).as_mut_slice(), &ids, None);
             let any = !ids.is_empty() || drawing.elements.len() > before;
             selection.choose(ids);
             any

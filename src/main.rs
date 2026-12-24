@@ -19,6 +19,7 @@ mod files;
 mod flowchart;
 mod fonts;
 mod format;
+mod frames;
 mod geom;
 mod history;
 mod input;

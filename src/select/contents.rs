@@ -1,5 +1,4 @@
-//! What a frame holds: the unlocked elements wholly inside it. Nothing is stored; it is worked
-//! out when the frame is moved, copied or deleted. No `egui` here.
+//! What a frame holds: the unlocked elements that are in it (`Element.frame`). No `egui` here.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -10,14 +9,10 @@ use super::Selection;
 use crate::doc::{Document, Element, Shape};
 use crate::geom;
 
-/// What lies wholly inside the frames among `ids` and is not one of `ids` itself.
+/// What is in the frames among `ids` and is not one of `ids` itself.
 pub(super) fn contents(drawing: &Document, ids: &BTreeSet<u64>) -> Vec<Arc<Element>> {
-    let frames: Vec<Rect> = drawing.elements.iter().filter(|e| e.shape == Shape::Frame && ids.contains(&e.id)).map(|e| e.extent()).collect();
-    if frames.is_empty() {
-        return Vec::new();
-    }
-    let within = |r: Rect| frames.iter().any(|f| r.x0 >= f.x0 && r.y0 >= f.y0 && r.x1 <= f.x1 && r.y1 <= f.y1);
-    drawing.elements.iter().filter(|e| !e.locked && !ids.contains(&e.id) && within(e.extent())).cloned().collect()
+    let held = |e: &&Arc<Element>| !e.locked && !ids.contains(&e.id) && e.frame.is_some_and(|f| ids.contains(&f));
+    drawing.elements.iter().filter(held).cloned().collect()
 }
 
 impl Selection {

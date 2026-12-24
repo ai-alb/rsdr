@@ -249,9 +249,11 @@ impl App {
         self.next_seed = next;
         self.edit(|s, d| {
             s.choose(copies.iter().map(|e| e.id).collect::<Vec<_>>());
+            let ids: Vec<u64> = copies.iter().map(|e| e.id).collect();
             for e in copies {
                 d.add(e);
             }
+            crate::frames::adopt(std::sync::Arc::make_mut(&mut d.elements).as_mut_slice(), &ids, at);
             links::update(Arc::make_mut(&mut d.elements).as_mut_slice());
             true
         });

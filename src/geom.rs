@@ -87,7 +87,7 @@ pub fn hit(e: &Element, p: Point, tolerance: f64) -> bool {
 
 /// The topmost element under `p` that is not locked.
 pub fn pick(elements: &[Arc<Element>], p: Point, tolerance: f64) -> Option<u64> {
-    elements.iter().rev().find(|e| !e.locked && hit(e, p, tolerance)).map(|e| e.id)
+    elements.iter().rev().find(|e| !e.locked && hit(e, p, tolerance) && crate::frames::shows(elements, e, p)).map(|e| e.id)
 }
 
 #[cfg(test)]
@@ -97,7 +97,7 @@ mod tests {
 
     fn made(shape: Shape, fill: Fill, angle: f64) -> Element {
         let style = Style { fill, ..Style::default() };
-        Element { id: 1, shape, from: Point::ZERO, to: Point::new(100.0, 40.0), mid: Vec::new(), angle, style, seed: 1, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None, crop: None }
+        Element { id: 1, shape, from: Point::ZERO, to: Point::new(100.0, 40.0), mid: Vec::new(), angle, style, seed: 1, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None, crop: None, frame: None }
     }
 
     #[test]

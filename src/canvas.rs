@@ -202,7 +202,7 @@ impl Canvas {
         let Some(t) = self.target.as_mut() else { return Times::default() };
         let start = Instant::now();
         let shown = visible(&self.elements, view, t.size.0.into(), t.size.1.into());
-        build(&mut t.scene, self.dark, view, lines, shown.iter().map(|&i| &self.elements[i]));
+        build(&mut t.scene, self.dark, view, lines, shown.iter().map(|&i| (crate::frames::cut(&self.sources, &self.sources[i]), &self.elements[i])));
         let mut encoder = rs.device.create_command_encoder(&Default::default());
         let done = t.renderer.render(
             &t.scene,
@@ -245,6 +245,11 @@ impl Canvas {
         let sides = self.pictures.sides(&pictures);
         for &i in &shown {
             let at = self.elements[i].transform(view);
+            let cut = crate::frames::cut(&self.sources, &self.sources[i]);
+            if let Some(path) = &cut {
+                self.frame.push_clip_layer(vello::peniko::Fill::NonZero, view, path);
+            }
+            'one: {
             if let Some((picture, frame)) = &self.elements[i].picture {
                 match self.pictures.get(picture, sides[&picture.id]) {
                     Some(image) => {
@@ -257,12 +262,12 @@ impl Canvas {
                     }
                     None => self.frame.fill(vello::peniko::Fill::NonZero, at * *frame, color(WAITING), None, &self.elements[i].window),
                 }
-                continue;
+                break 'one;
             }
             // a huge element reaching past the view is cut down and encoded anew for this view
             if let Some(cut) = self.elements[i].clipped(area) {
                 encode(&mut self.frame, at, &cut, self.elements[i].alpha, dark);
-                continue;
+                break 'one;
             }
             let (items, alpha) = (self.elements[i].items(), self.elements[i].alpha);
             let piece = self.pieces[i].get_or_insert_with(|| {
@@ -271,6 +276,10 @@ impl Canvas {
                 scene
             });
             self.frame.append(piece, Some(at));
+            }
+            if cut.is_some() {
+                self.frame.pop_layer();
+            }
         }
         let params = vello::RenderParams {
             base_color: color(theme::background(dark)),
@@ -347,7 +356,7 @@ fn new_target(rs: &RenderState, size: (u16, u16)) -> Target {
 }
 
 /// The caller passes only what is on screen.
-fn build<'a>(scene: &mut vello_gpu::Scene, dark: bool, view: Affine, lines: Option<(BezPath, f64)>, elements: impl Iterator<Item = &'a Element>) {
+fn build<'a>(scene: &mut vello_gpu::Scene, dark: bool, view: Affine, lines: Option<(BezPath, f64)>, elements: impl Iterator<Item = (Option<BezPath>, &'a Element)>) {
     scene.reset();
     scene.set_transform(Affine::IDENTITY);
     scene.set_paint(color(theme::background(dark)));
@@ -357,7 +366,11 @@ fn build<'a>(scene: &mut vello_gpu::Scene, dark: bool, view: Affine, lines: Opti
         scene.set_stroke(Stroke::new(width));
         scene.stroke_path(&path);
     }
-    for element in elements {
+    for (cut, element) in elements {
+        if let Some(path) = &cut {
+            scene.set_transform(view);
+            scene.push_clip_layer(path);
+        }
         scene.set_transform(element.transform(view));
         if let Some((_, frame)) = &element.picture {
             scene.set_transform(element.transform(view) * *frame);
@@ -373,6 +386,9 @@ fn build<'a>(scene: &mut vello_gpu::Scene, dark: bool, view: Affine, lines: Opti
                     scene.stroke_path(&item.path);
                 }
             }
+        }
+        if cut.is_some() {
+            scene.pop_layer();
         }
     }
 }

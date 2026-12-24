@@ -277,7 +277,7 @@ impl Selection {
 
     fn begin(&mut self, drawing: &Document, action: Action, at: Point) {
         let mut original: Vec<Arc<Element>> = self.elements(drawing).cloned().collect();
-        // a frame carries what lies wholly inside it
+        // a frame carries what is in it
         if matches!(action, Action::Move { .. }) {
             original.extend(contents::contents(drawing, &self.ids));
         }
@@ -328,7 +328,16 @@ impl Selection {
                     by += more;
                     self.guides = guides;
                 }
-                change(drawing, &g.original, |e| moved_by(e, by))
+                // what is dragged goes into the frame under the pointer, or out of its own
+                let moving: BTreeSet<u64> = g.original.iter().map(|e| e.id).collect();
+                let target = crate::frames::under(&drawing.elements, at, |id| moving.contains(&id));
+                change(drawing, &g.original, |e| {
+                    let mut new = moved_by(e, by);
+                    if e.shape != Shape::Frame && !e.frame.is_some_and(|f| moving.contains(&f)) {
+                        new.frame = target;
+                    }
+                    new
+                })
             }
             Action::Resize { corner, frame } => {
                 let (corner, frame) = (*corner, *frame);

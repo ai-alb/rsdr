@@ -192,7 +192,7 @@ mod tests {
         let mut d = Document::default();
         for id in 1..=n {
             let from = Point::new(id as f64 * 100.0, 0.0);
-            d.add(Element { id, shape: Shape::Line, from, to: from + Vec2::new(40.0, 10.0), mid: Vec::new(), angle: 0.0, style: Style::default(), seed: id, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None, crop: None });
+            d.add(Element { id, shape: Shape::Line, from, to: from + Vec2::new(40.0, 10.0), mid: Vec::new(), angle: 0.0, style: Style::default(), seed: id, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None, crop: None, frame: None });
         }
         d
     }

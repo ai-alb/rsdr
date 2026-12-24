@@ -40,7 +40,7 @@ const TOOLS: [(Tool, Icon, Act, &str); 16] = [
     (Tool::Note, Icon::Note, Act::Note, "Sticky note: click, or drag to size it, then type"),
     (Tool::Erase, Icon::Eraser, Act::Eraser, "Eraser: drag over shapes, release to remove them; hold Alt to keep"),
     (Tool::Bucket, Icon::Bucket, Act::Bucket, "Bucket fill: click a shape to give it the chosen background"),
-    (Tool::Draw(Shape::Frame), Icon::Frame, Act::Frame, "Frame: drag round shapes to move them together"),
+    (Tool::Draw(Shape::Frame), Icon::Frame, Act::Frame, "Frame: drag round shapes; they are cut to it and move with it"),
     (Tool::Laser, Icon::Laser, Act::Laser, "Laser pointer: drag to point; the trail fades"),
 ];
 

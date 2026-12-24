@@ -232,6 +232,7 @@ fn elbow_bind(shape: &Element, at: Point, from: Point, zoom: f64) -> Bind {
 /// Put every attached end where its shape is now. An end whose shape is gone lets go.
 /// Returns whether anything changed.
 pub fn update(elements: &mut [Arc<Element>]) -> bool {
+    crate::frames::drop_orphans(elements);
     if elements.iter().all(|e| e.bind == [None; 2] && !is_elbow(e)) {
         return false;
     }
@@ -392,6 +393,7 @@ pub fn target_id(link: &str) -> Option<u64> {
 pub fn drop_dangling(elements: &mut [Element]) {
     let ids: Vec<u64> = elements.iter().map(|e| e.id).collect();
     for e in elements {
+        e.frame = e.frame.filter(|id| ids.contains(id));
         if target_id(&e.link).is_some_and(|id| !ids.contains(&id)) {
             e.link.clear();
         }
@@ -421,6 +423,10 @@ pub fn renumber(elements: &mut [Element], next: &mut u64) {
             });
         }
         e.bind = e.bind.map(|b| b.and_then(|b| ids.get(&b.id).map(|&id| Bind { id, ..b })));
+        // a frame that was not copied keeps its copy's original members
+        if let Some(&id) = e.frame.and_then(|f| ids.get(&f)) {
+            e.frame = Some(id);
+        }
         if let Some(&id) = target_id(&e.link).and_then(|id| ids.get(&id)) {
             e.link = to_shape(id);
         }

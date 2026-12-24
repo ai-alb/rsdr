@@ -47,6 +47,7 @@ impl App {
         let before = self.drawing.elements.clone();
         let id = element.id;
         self.drawing.add(element);
+        crate::frames::adopt(std::sync::Arc::make_mut(&mut self.drawing.elements).as_mut_slice(), &[id], None);
         self.start_typing(id, before);
     }
 

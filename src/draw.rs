@@ -139,7 +139,14 @@ impl App {
     fn add_drawn(&mut self, element: Element, free: bool, fixed: bool) {
         let (id, shape) = (element.id, element.shape);
         let before = self.drawing.elements.clone();
+        let from = element.from;
         self.drawing.add(element);
+        let elements = std::sync::Arc::make_mut(&mut self.drawing.elements).as_mut_slice();
+        if shape == crate::doc::Shape::Frame {
+            crate::frames::retake(elements, id);
+        } else {
+            crate::frames::adopt(elements, &[id], Some(from));
+        }
         if shape.is_line() {
             let elements = Arc::make_mut(&mut self.drawing.elements).as_mut_slice();
             if free {

@@ -89,6 +89,7 @@ impl App {
             }
         }
         if let Some(before) = self.selection.release() {
+            crate::frames::resized(std::sync::Arc::make_mut(&mut self.drawing.elements).as_mut_slice(), &before);
             self.history.record(before, &self.drawing.elements);
             // one more frame without the marquee, guides and target outline
             self.revision += 1;
@@ -159,6 +160,8 @@ impl App {
             for e in &pending.made {
                 d.add((**e).clone());
             }
+            let ids: Vec<u64> = pending.made.iter().map(|e| e.id).collect();
+            crate::frames::adopt(std::sync::Arc::make_mut(&mut d.elements).as_mut_slice(), &ids, None);
             added = true;
             added
         });

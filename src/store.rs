@@ -22,7 +22,7 @@ pub const FILE: &str = "rsdraw.db";
 /// Layout of the tables; a database with a higher number is left alone. 1 had no corners, dashes
 /// or opacity; 2 no arrowhead kinds;
 /// 3 no text; 4 no attached ends; 8 no pictures.
-const LAYOUT: i64 = 21;
+const LAYOUT: i64 = 22;
 
 /// What is remembered besides the drawings.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -198,7 +198,7 @@ impl Store {
                 link TEXT NOT NULL DEFAULT '', grouped TEXT NOT NULL DEFAULT '',
                 locked INTEGER NOT NULL DEFAULT 0, text_align TEXT NOT NULL DEFAULT 'auto',
                 text_valign TEXT NOT NULL DEFAULT 'middle', ink TEXT NOT NULL DEFAULT '', note_day INTEGER NOT NULL DEFAULT 0,
-                note_base REAL NOT NULL DEFAULT 0, crop TEXT NOT NULL DEFAULT '', PRIMARY KEY (drawing, place));
+                note_base REAL NOT NULL DEFAULT 0, crop TEXT NOT NULL DEFAULT '', frame INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (drawing, place));
              CREATE TABLE IF NOT EXISTS picture (id INTEGER PRIMARY KEY, bytes BLOB NOT NULL, name TEXT NOT NULL DEFAULT '',
                 modified INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL DEFAULT 0);
              CREATE TABLE IF NOT EXISTS setting (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -283,15 +283,36 @@ impl Store {
         if (1..=20).contains(&layout) {
             db.execute_batch("ALTER TABLE element ADD COLUMN crop TEXT NOT NULL DEFAULT '';").map_err(said)?;
         }
-        db.execute_batch("PRAGMA user_version = 21; COMMIT").map_err(said)?;
+        if (1..=21).contains(&layout) {
+            db.execute_batch("ALTER TABLE element ADD COLUMN frame INTEGER NOT NULL DEFAULT 0;").map_err(said)?;
+        }
+        db.execute_batch("PRAGMA user_version = 22; COMMIT").map_err(said)?;
         give_back_free_space(&db);
         let mut store = Self { db, written: HashMap::new(), stored: HashSet::new() };
         let pictures = store.pictures()?;
         store.stored = pictures.keys().copied().collect();
-        let sheets = store.sheets(&pictures)?;
+        let mut sheets = store.sheets(&pictures)?;
+        if (1..=21).contains(&layout) {
+            store.assume_frames(&mut sheets)?;
+        }
         store.written = sheets.iter().map(|s| (s.id, s.elements.clone())).collect();
         let (settings, current) = store.settings().map_err(said)?;
         Ok((store, Book::new(sheets, current), settings))
+    }
+
+    /// Drawings from before frames were stored get their members, written at once.
+    fn assume_frames(&self, sheets: &mut [Sheet]) -> Result<(), String> {
+        for sheet in sheets {
+            let mut elements: Vec<Element> = sheet.elements.iter().map(|e| Element::clone(e)).collect();
+            crate::frames::assume(&mut elements);
+            for e in &elements {
+                if let Some(frame) = e.frame {
+                    self.db.execute("UPDATE element SET frame = ?1 WHERE drawing = ?2 AND id = ?3", [frame as i64, sheet.id as i64, e.id as i64]).map_err(said)?;
+                }
+            }
+            sheet.elements = Arc::new(elements.into_iter().map(Arc::new).collect());
+        }
+        Ok(())
     }
 
     fn pictures(&self) -> Result<HashMap<u64, Arc<Picture>>, String> {
@@ -332,7 +353,7 @@ impl Store {
     fn elements(&self, drawing: u64, pictures: &HashMap<u64, Arc<Picture>>) -> Result<Vec<Element>, String> {
         let mut query = self
             .db
-            .prepare("SELECT id, shape, x0, y0, x1, y1, angle, stroke, fill_color, fill, width, look, seed, round, dash, opacity, tail, head, mid, curved, text, face, size, bind, pins, picture, mirror, pressure, link, grouped, locked, text_align, text_valign, ink, note_day, note_base, crop FROM element WHERE drawing = ?1 ORDER BY place")
+            .prepare("SELECT id, shape, x0, y0, x1, y1, angle, stroke, fill_color, fill, width, look, seed, round, dash, opacity, tail, head, mid, curved, text, face, size, bind, pins, picture, mirror, pressure, link, grouped, locked, text_align, text_valign, ink, note_day, note_base, crop, frame FROM element WHERE drawing = ?1 ORDER BY place")
             .map_err(said)?;
         let rows = query
             .query_map([drawing as i64], |r| {
@@ -362,6 +383,7 @@ impl Store {
                 let note = (base > 0.0).then(|| Note { day: day as u32, base });
                 let parts: Vec<f64> = r.get::<_, String>(36)?.split(',').filter_map(|p| p.parse().ok()).collect();
                 let crop = <[f64; 4]>::try_from(parts).ok();
+                let frame = Some(r.get::<_, i64>(37)? as u64).filter(|&f| f != 0);
                 let (align, valign): (String, String) = (r.get(31)?, r.get(32)?);
                 let ink: String = r.get(33)?;
                 // a name that is not one of ours is a damaged row, like the others
@@ -370,7 +392,7 @@ impl Store {
                 let mirror = [mirror & 1 != 0, mirror & 2 != 0];
                 Ok(names.zip(heads).zip(bends(&mid)).zip(format::face_named(&face)).zip(binds(&bind)).zip(pins(&held)).zip(aligned).map(|((((((((shape, fill), (look, dash)), (tail, head)), mid), face), bind), pins), (align, valign))| {
                     let style = Style { stroke, ink: colour(&ink), fill_color, fill, width, look, round, pressure, dash, opacity, tail, head, line: line_numbered(line), face, size, align, valign };
-                    Element { id: id as u64, shape, from, to, mid, angle, style, seed: seed as u64, text, bind, pins, picture, mirror, link, groups, locked, note, crop }
+                    Element { id: id as u64, shape, from, to, mid, angle, style, seed: seed as u64, text, bind, pins, picture, mirror, link, groups, locked, note, crop, frame }
                 }))
             })
             .map_err(said)?;
@@ -496,6 +518,7 @@ impl Store {
                         e.note.map_or(0, |n| i64::from(n.day)),
                         e.note.map_or(0.0, |n| n.base),
                         e.crop.map_or_else(String::new, |[l, t, r, b]| format!("{l},{t},{r},{b}")),
+                        e.frame.map_or(0, |f| f as i64),
                     ])?;
                 }
             }
