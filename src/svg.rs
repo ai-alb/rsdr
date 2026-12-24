@@ -1,25 +1,28 @@
-//! The drawing as an SVG file: the same paths as on the canvas, text as outlines, on white, in
-//! the stored (light) colours. Pictures go inside as PNG or JPEG, which Word draws too.
+//! The drawing as an SVG file: the same paths as on the canvas, on white, in the stored (light)
+//! colours. Text is outlines, which look the same everywhere, or for Word real text, which is
+//! far smaller. Pictures go inside as PNG or JPEG, which Word draws too.
 
 use std::fmt::Write as _;
 
 use vello_common::kurbo::{Affine, BezPath, PathEl, Point};
 
-use crate::doc::Element;
+use crate::doc::{Element, Shape};
 use crate::picture::Picture;
 use crate::shapes::{Item, Paint, Rgb};
 use crate::sketch;
+use crate::text;
 
 /// White space around the drawing, in drawing units.
 pub(crate) const MARGIN: f64 = 16.0;
 
-pub fn write(elements: &[std::sync::Arc<Element>]) -> Result<String, String> {
+/// `word`: text stays text.
+pub fn write(elements: &[std::sync::Arc<Element>], word: bool) -> Result<String, String> {
     let made: Vec<_> = elements.iter().map(|e| sketch::element(e)).collect();
     let around = made.iter().map(|e| e.bounds()).reduce(|a, b| a.union(b));
     let around = around.ok_or("there is nothing to export")?.inflate(MARGIN, MARGIN);
     let (w, h) = (number(around.width()), number(around.height()));
     let mut out = format!("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\">\n<rect width=\"{w}\" height=\"{h}\" fill=\"#ffffff\"/>\n");
-    for element in &made {
+    for (source, element) in elements.iter().zip(&made) {
         // from the paths' own coordinates to the page, whose corner is that of `around`
         let place = element.transform(Affine::translate(-around.origin().to_vec2()));
         if element.alpha < 1.0 {
@@ -28,8 +31,22 @@ pub fn write(elements: &[std::sync::Arc<Element>]) -> Result<String, String> {
         if let Some((picture, frame)) = &element.picture {
             image(&mut out, picture, place * *frame)?;
         }
-        for item in element.items() {
-            path(&mut out, item, place);
+        if word && !source.text.is_empty() && (source.shape == Shape::Text || source.shape.is_box()) {
+            // drawn without its text, which follows as text; the same seed gives the same wobble
+            if source.shape != Shape::Text {
+                let mut bare = Element::clone(source);
+                bare.text = String::new();
+                let bare = sketch::element(&bare);
+                let place = bare.transform(Affine::translate(-around.origin().to_vec2()));
+                for item in bare.items() {
+                    path(&mut out, item, place);
+                }
+            }
+            words(&mut out, source, Affine::translate(-around.origin().to_vec2()) * source.turn());
+        } else {
+            for item in element.items() {
+                path(&mut out, item, place);
+            }
         }
         if element.alpha < 1.0 {
             out.push_str("</g>\n");
@@ -79,6 +96,37 @@ fn path(out: &mut String, item: &Item, place: Affine) {
     };
 }
 
+/// The element's text, one `<text>` for each line. `place`: from its upright form to the page.
+fn words(out: &mut String, e: &Element, place: Affine) {
+    let (face, size) = (e.style.face, e.style.size);
+    // a label is centred in its shape and wraps; a text starts at its left edge
+    let label = e.shape != Shape::Text;
+    let (lines, height) = text::lines(&e.text, face, size, label.then(|| crate::label::room(e)));
+    let at = if label { Point::new(e.rect().center().x, e.rect().center().y - height / 2.0) } else { e.rect().origin() };
+    let [a, b, c, d, x, y] = place.as_coeffs();
+    let _ = writeln!(out, "<g transform=\"matrix({a:.9} {b:.9} {c:.9} {d:.9} {} {})\" font-family=\"{}\" font-size=\"{}\" fill=\"{}\"{}>", number(x), number(y), text::name(face), number(size), hex(e.style.stroke), if label { " text-anchor=\"middle\"" } else { "" });
+    for (line, baseline) in lines {
+        let _ = writeln!(out, "<text x=\"{}\" y=\"{}\" xml:space=\"preserve\">{}</text>", number(at.x), number(at.y + baseline), escaped(&line));
+    }
+    out.push_str("</g>\n");
+}
+
+/// `text` as it may stand in the file: marks made safe, characters XML forbids left out.
+fn escaped(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '\t' => out.push_str("    "),
+            c if c < ' ' || c == '\u{fffe}' || c == '\u{ffff}' => {}
+            c => out.push(c),
+        }
+    }
+    out
+}
+
 /// `unit`: from the unit square to the page.
 fn image(out: &mut String, picture: &Picture, unit: Affine) -> Result<(), String> {
     let (kind, bytes) = picture.for_export()?;
@@ -107,6 +155,11 @@ fn base64(out: &mut String, bytes: &[u8]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn text_is_made_safe() {
+        assert_eq!(escaped("a<b & c>\u{1}"), "a&lt;b &amp; c&gt;");
+    }
 
     #[test]
     fn base64_pads() {

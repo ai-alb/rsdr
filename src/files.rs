@@ -24,6 +24,7 @@ pub(crate) enum Ask {
     Import,
     Export,
     Svg,
+    Word,
     Png,
     Folder,
     Picture,
@@ -220,7 +221,7 @@ impl App {
             Ask::Import => self.import(ctx, window),
             Ask::Picture => self.pick_pictures(ctx, window),
             Ask::Export => self.export(ctx, window, Ask::Export),
-            Ask::Svg | Ask::Png => self.export(ctx, window, ask),
+            Ask::Svg | Ask::Word | Ask::Png => self.export(ctx, window, ask),
             Ask::Folder => self.change_folder(ctx, window),
         }
         ctx.request_repaint();
@@ -237,11 +238,11 @@ impl App {
         self.bring_in(ctx, paths);
     }
 
-    /// A copy as a `.rsdraw` file (`Ask::Export`), or as an SVG or PNG picture.
+    /// A copy as a `.rsdraw` file (`Ask::Export`), or as an SVG (for Word or not) or PNG picture.
     fn export(&mut self, ctx: &egui::Context, window: &eframe::Frame, kind: Ask) {
         let name = self.book.sheet(self.book.current).map_or_else(String::new, |s| file_name(&s.name));
         let (dialog, name) = match kind {
-            Ask::Svg => (rfd::FileDialog::new().add_filter("SVG picture", &["svg"]), name.replace(".rsdraw", ".svg")),
+            Ask::Svg | Ask::Word => (rfd::FileDialog::new().add_filter("SVG picture", &["svg"]), name.replace(".rsdraw", ".svg")),
             Ask::Png => (rfd::FileDialog::new().add_filter("PNG picture", &["png"]), name.replace(".rsdraw", ".png")),
             _ => (drawing_dialog(), name),
         };
@@ -252,7 +253,7 @@ impl App {
         std::thread::spawn(move || {
             // the file's bytes, and what to add to the message about them
             let made = match kind {
-                Ask::Svg => crate::svg::write(&elements).map(|text| (text.into_bytes(), String::new())),
+                Ask::Svg | Ask::Word => crate::svg::write(&elements, matches!(kind, Ask::Word)).map(|text| (text.into_bytes(), String::new())),
                 // a broken picture must end as a message, not as silence
                 Ask::Png => std::panic::catch_unwind(|| crate::png::write(&elements))
                     .unwrap_or_else(|_| Err("the picture could not be drawn".into()))

@@ -106,6 +106,24 @@ impl OutlinePen for Letter<'_> {
     }
 }
 
+/// The one font name to write into a file that another program reads.
+pub fn name(face: Face) -> &'static str {
+    match face {
+        Face::Hand => "Segoe Print",
+        Face::Sans => "Segoe UI",
+        Face::Serif => "Georgia",
+        Face::Code => "Consolas",
+    }
+}
+
+/// The lines of `text` (wrapped to `wrap`), each with how far its baseline lies under the top,
+/// and the height of them all. Where the canvas draws them, for writing them out as text.
+pub fn lines(text: &str, face: Face, size: f64, wrap: Option<f64>) -> (Vec<(String, f64)>, f64) {
+    let layout = layout(text, face, size, wrap);
+    let lines = layout.lines().map(|line| (text[line.text_range()].trim_end().to_string(), f64::from(line.metrics().baseline))).collect();
+    (lines, f64::from(layout.height()))
+}
+
 /// Height of `text` wrapped to `width`. Never lower than the lines typed.
 pub fn wrapped_height(text: &str, face: Face, size: f64, width: f64) -> f64 {
     let lines = text.split('\n').count().max(1);
