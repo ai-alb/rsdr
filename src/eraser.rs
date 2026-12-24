@@ -8,6 +8,7 @@ use vello_common::kurbo::Point;
 
 use crate::doc::{Document, Element};
 use crate::geom;
+use crate::select::members;
 use crate::history::Snapshot;
 use crate::links;
 
@@ -63,12 +64,16 @@ impl Eraser {
             if self.marked.contains_key(&e.id) != restore || !geom::hit(e, at, reach) {
                 continue;
             }
-            if restore {
-                self.marked.remove(&e.id);
-            } else {
-                let mut faded = Element::clone(e);
-                faded.style.opacity = (faded.style.opacity / FADE).max(1);
-                self.marked.insert(e.id, Arc::new(faded));
+            // a group goes and stays as a whole
+            let group = members(&drawing.elements, e.id);
+            for e in drawing.elements.iter().filter(|e| group.contains(&e.id)) {
+                if restore {
+                    self.marked.remove(&e.id);
+                } else {
+                    let mut faded = Element::clone(e);
+                    faded.style.opacity = (faded.style.opacity / FADE).max(1);
+                    self.marked.insert(e.id, Arc::new(faded));
+                }
             }
             changed = true;
         }
@@ -132,7 +137,7 @@ mod tests {
     fn drawing() -> Document {
         let mut d = Document::default();
         for (id, x) in [(1, 0.0), (2, 100.0), (3, 200.0)] {
-            d.add(Element { id, shape: Shape::Line, from: Point::new(x, -10.0), to: Point::new(x, 10.0), mid: Vec::new(), angle: 0.0, style: Style::default(), seed: id, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new() });
+            d.add(Element { id, shape: Shape::Line, from: Point::new(x, -10.0), to: Point::new(x, 10.0), mid: Vec::new(), angle: 0.0, style: Style::default(), seed: id, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new() });
         }
         d
     }

@@ -43,7 +43,7 @@ impl App {
                         "Drag a dot to move or add a point, double-click a point to remove it, {S} to straighten, {Enter} edits points"
                     }),
                     (None, _) => Some("{Space}+drag to move the view"),
-                    _ => Some("Hold {W} and move to rotate"),
+                    _ => Some("Hold {W} and move to rotate; {Ctrl+G} group, {Ctrl+Shift+G} ungroup"),
                 }
             }
         }

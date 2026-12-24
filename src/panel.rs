@@ -351,6 +351,20 @@ impl App {
                 }
             }
         });
+        let (join, part) = (self.selection.can_group(&self.drawing), self.selection.can_ungroup(&self.drawing));
+        if join || part {
+            heading(ui, "Group");
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                let size = egui::vec2(0.0, BUTTON);
+                if join && widgets::chip(ui, "Group", 12.0, size, false, true, "Make the selected shapes one (Ctrl+G)").clicked() {
+                    self.group();
+                }
+                if part && widgets::chip(ui, "Ungroup", 12.0, size, false, true, "Take the group apart (Ctrl+Shift+G)").clicked() {
+                    self.ungroup();
+                }
+            });
+        }
         // these two show only when there is something for them to do
         let oval = self.selection.has_oval(&self.drawing);
         let bent = self.selection.has_bends(&self.drawing);

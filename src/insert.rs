@@ -70,6 +70,7 @@ fn framed(picture: Picture, place: Place, nth: usize) -> Element {
         picture: Some(Arc::new(picture)),
         mirror: [false; 2],
         link: String::new(),
+        groups: Vec::new(),
     }
 }
 
@@ -269,6 +270,7 @@ impl App {
             picture: None,
             mirror: [false; 2],
             link: String::new(),
+            groups: Vec::new(),
         };
         element.fit();
         let half = (element.to - element.from) / 2.0;

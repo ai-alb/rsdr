@@ -81,6 +81,16 @@ impl App {
         self.next_seed = next;
     }
 
+    pub(crate) fn group(&mut self) {
+        let mut next = self.next_seed;
+        self.edit(|s, d| s.group(d, &mut next));
+        self.next_seed = next;
+    }
+
+    pub(crate) fn ungroup(&mut self) {
+        self.edit(|s, d| s.ungroup(d));
+    }
+
     pub(crate) fn reorder(&mut self, order: Order) {
         self.edit(|s, d| arrange::reorder(s, d, order));
     }

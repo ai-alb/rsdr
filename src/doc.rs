@@ -253,8 +253,12 @@ pub struct Element {
     pub mirror: [bool; 2],
     /// A web or mail address opened from the mark at the shape's corner; empty: none.
     pub link: String,
+    /// The groups it is in, innermost first.
+    pub groups: Vec<u64>,
 }
 
+/// Most groups one element can be in.
+pub const MOST_GROUPS: usize = 100;
 /// Most pinned pieces of one elbow arrow.
 pub const MOST_PINS: usize = 1000;
 

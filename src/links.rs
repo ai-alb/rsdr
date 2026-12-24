@@ -387,7 +387,15 @@ pub fn renumber(elements: &mut [Element], next: &mut u64) {
         e.id = *next;
         *next += 1;
     }
+    // copied groups are new groups, apart from those they were copied from
+    let mut groups = HashMap::new();
     for e in elements {
+        for group in &mut e.groups {
+            *group = *groups.entry(*group).or_insert_with(|| {
+                *next += 1;
+                *next - 1
+            });
+        }
         e.bind = e.bind.map(|b| b.and_then(|b| ids.get(&b.id).map(|&id| Bind { id, ..b })));
     }
 }

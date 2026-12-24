@@ -10,7 +10,7 @@ use rusqlite::{params, Connection};
 use vello_common::kurbo::Point;
 
 use crate::book::{Book, Sheet};
-use crate::doc::{Bind, Element, LineShape, Style, TEXT_SIZES};
+use crate::doc::{Bind, Element, LineShape, Style, MOST_GROUPS, TEXT_SIZES};
 use crate::format;
 use crate::history::Snapshot;
 use crate::picture::Picture;
@@ -19,7 +19,7 @@ pub const FILE: &str = "rsdraw.db";
 /// Layout of the tables; a database with a higher number is left alone. 1 had no corners, dashes
 /// or opacity; 2 no arrowhead kinds;
 /// 3 no text; 4 no attached ends; 8 no pictures.
-const LAYOUT: i64 = 13;
+const LAYOUT: i64 = 14;
 
 /// What is remembered besides the drawings.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -190,7 +190,7 @@ impl Store {
                 text TEXT NOT NULL DEFAULT '', face TEXT NOT NULL DEFAULT 'hand', size REAL NOT NULL DEFAULT 36,
                 bind TEXT NOT NULL DEFAULT '', pins TEXT NOT NULL DEFAULT '', picture INTEGER NOT NULL DEFAULT 0,
                 mirror INTEGER NOT NULL DEFAULT 0, pressure INTEGER NOT NULL DEFAULT 0,
-                link TEXT NOT NULL DEFAULT '',
+                link TEXT NOT NULL DEFAULT '', grouped TEXT NOT NULL DEFAULT '',
                 PRIMARY KEY (drawing, place));
              CREATE TABLE IF NOT EXISTS picture (id INTEGER PRIMARY KEY, bytes BLOB NOT NULL);
              CREATE TABLE IF NOT EXISTS setting (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -240,7 +240,10 @@ impl Store {
         if (1..=12).contains(&layout) {
             db.execute_batch("ALTER TABLE element ADD COLUMN link TEXT NOT NULL DEFAULT '';").map_err(said)?;
         }
-        db.execute_batch("PRAGMA user_version = 13; COMMIT").map_err(said)?;
+        if (1..=13).contains(&layout) {
+            db.execute_batch("ALTER TABLE element ADD COLUMN grouped TEXT NOT NULL DEFAULT '';").map_err(said)?;
+        }
+        db.execute_batch("PRAGMA user_version = 14; COMMIT").map_err(said)?;
         give_back_free_space(&db);
         let mut store = Self { db, written: HashMap::new(), stored: HashSet::new() };
         let pictures = store.pictures()?;
@@ -284,7 +287,7 @@ impl Store {
     fn elements(&self, drawing: u64, pictures: &HashMap<u64, Arc<Picture>>) -> Result<Vec<Element>, String> {
         let mut query = self
             .db
-            .prepare("SELECT id, shape, x0, y0, x1, y1, angle, stroke, fill_color, fill, width, look, seed, round, dash, opacity, tail, head, mid, curved, text, face, size, bind, pins, picture, mirror, pressure, link FROM element WHERE drawing = ?1 ORDER BY place")
+            .prepare("SELECT id, shape, x0, y0, x1, y1, angle, stroke, fill_color, fill, width, look, seed, round, dash, opacity, tail, head, mid, curved, text, face, size, bind, pins, picture, mirror, pressure, link, grouped FROM element WHERE drawing = ?1 ORDER BY place")
             .map_err(said)?;
         let rows = query
             .query_map([drawing as i64], |r| {
@@ -308,10 +311,12 @@ impl Store {
                 let mirror: u8 = r.get(26)?;
                 let pressure: bool = r.get(27)?;
                 let link: String = r.get(28)?;
+                let grouped: String = r.get(29)?;
+                let groups: Vec<u64> = grouped.split_terminator(',').map_while(|g| g.parse().ok()).take(MOST_GROUPS).collect();
                 let mirror = [mirror & 1 != 0, mirror & 2 != 0];
                 Ok(names.zip(heads).zip(bends(&mid)).zip(format::face_named(&face)).zip(binds(&bind)).zip(pins(&held)).map(|(((((((shape, fill), (look, dash)), (tail, head)), mid), face), bind), pins)| {
                     let style = Style { stroke, fill_color, fill, width, look, round, pressure, dash, opacity, tail, head, line: line_numbered(line), face, size };
-                    Element { id: id as u64, shape, from, to, mid, angle, style, seed: seed as u64, text, bind, pins, picture, mirror, link }
+                    Element { id: id as u64, shape, from, to, mid, angle, style, seed: seed as u64, text, bind, pins, picture, mirror, link, groups }
                 }))
             })
             .map_err(said)?;
@@ -373,7 +378,7 @@ impl Store {
         change.execute("DELETE FROM drawing", [])?;
         {
             let mut add_sheet = change.prepare("INSERT INTO drawing VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")?;
-            let mut add = change.prepare("INSERT OR REPLACE INTO element VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31)")?;
+            let mut add = change.prepare("INSERT OR REPLACE INTO element VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32)")?;
             let mut keep = change.prepare("INSERT OR REPLACE INTO picture VALUES (?1, ?2)")?;
             for (order, sheet) in book.sheets.iter().enumerate() {
                 let drawing = sheet.id as i64;
@@ -424,6 +429,7 @@ impl Store {
                         u8::from(e.mirror[0]) | u8::from(e.mirror[1]) << 1,
                         e.style.pressure,
                         &e.link,
+                        e.groups.iter().map(|g| format!("{g},")).collect::<String>(),
                     ])?;
                 }
             }

@@ -93,7 +93,7 @@ impl App {
                 self.next_seed += 1;
                 // the pointer is in the middle of the first line
                 let from = at - Vec2::new(0.0, self.style.size * 0.625);
-                let mut element = Element { id, shape: Shape::Text, from, to: from, mid: Vec::new(), angle: 0.0, style: self.style, seed: id, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new() };
+                let mut element = Element { id, shape: Shape::Text, from, to: from, mid: Vec::new(), angle: 0.0, style: self.style, seed: id, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new() };
                 element.fit();
                 self.drawing.add(element);
                 self.start_typing(id, before);
@@ -139,6 +139,7 @@ impl App {
         }
         // arrows follow a text whose size changed, and let go of one that is gone
         crate::links::update(elements);
+        self.selection.grow(&self.drawing);
         if self.tool == Tool::Text && !self.keep_tool {
             self.tool = Tool::Select;
         }

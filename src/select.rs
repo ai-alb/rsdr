@@ -6,7 +6,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::f64::consts::PI;
 use std::sync::Arc;
 
-use vello_common::kurbo::{Affine, ParamCurve as _, Point, Rect, Vec2};
+use vello_common::kurbo::{Affine, ParamCurve as _, Point, Rect};
 
 use crate::doc::{Document, Element, LineShape, Shape};
 use crate::geom;
@@ -252,13 +252,17 @@ impl Selection {
             }
         } else if let Some(id) = geom::pick(&drawing.elements, at, HIT_REACH / zoom) {
             let mut click = None;
+            let group = members(&drawing.elements, id);
             if shift {
-                if !self.ids.remove(&id) {
-                    self.ids.insert(id);
+                if self.ids.contains(&id) {
+                    self.ids.retain(|i| !group.contains(i));
+                } else {
+                    self.ids.extend(group);
                 }
             } else if !self.ids.contains(&id) {
                 self.only(id);
-            } else if self.ids.len() > 1 {
+                self.ids = group;
+            } else if self.ids.len() > group.len() {
                 click = Some(id);
             }
             Action::Move { click }
@@ -414,7 +418,10 @@ impl Selection {
                 let area = Rect::from_points(start, at);
                 let inside = |b: Rect| b.x0 >= area.x0 && b.y0 >= area.y0 && b.x1 <= area.x1 && b.y1 <= area.y1;
                 let mut ids = base.clone();
-                ids.extend(drawing.elements.iter().filter(|e| inside(geom::bounds(e))).map(|e| e.id));
+                // a group only as a whole
+                let outside: BTreeSet<u64> = drawing.elements.iter().filter(|e| !inside(geom::bounds(e))).filter_map(|e| e.groups.last().copied()).collect();
+                let whole = drawing.elements.iter().filter(|e| inside(geom::bounds(e)) && e.groups.last().is_none_or(|g| !outside.contains(g)));
+                ids.extend(whole.map(|e| e.id));
                 self.ids = ids;
                 false
             }
@@ -427,23 +434,13 @@ impl Selection {
         self.guides.clear();
         if let Action::Move { click: Some(id) } = g.action {
             if !g.moved {
-                self.only(id);
+                self.ids = members(&g.before, id);
             }
         }
         if let (Action::Points { click: Some(node), .. }, false) = (g.action, g.moved) {
             self.choose_points([node]);
         }
         Some(g.before)
-    }
-
-    /// The shapes that the end being dragged is attached to.
-    pub fn attaching(&self, drawing: &Document) -> Vec<u64> {
-        let Some(g) = self.gesture.as_ref().filter(|g| g.moved) else { return Vec::new() };
-        let (Action::Node(node), Some(line)) = (&g.action, g.original.first()) else { return Vec::new() };
-        let Some(line) = drawing.elements.iter().find(|e| e.id == line.id) else { return Vec::new() };
-        // counted on the line as it was picked up: a route changes its corners while dragged
-        let ends = [*node == 0, g.original.first().is_some_and(|was| *node == was.mid.len() + 1)];
-        line.bind.iter().zip(ends).filter_map(|(bind, end)| bind.filter(|_| end).map(|b| b.id)).collect()
     }
 
     /// Undo what the gesture in progress has done. Returns whether the drawing changed.
@@ -482,6 +479,8 @@ fn change_then(drawing: &mut Document, original: &[Arc<Element>], make: impl Fn(
 }
 
 mod edits;
+mod groups;
+pub use groups::members;
 mod nodes;
 use nodes::node_moved;
 mod pins;

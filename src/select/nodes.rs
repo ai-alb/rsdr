@@ -3,7 +3,7 @@
 
 use vello_common::kurbo::{Point, Vec2};
 
-use super::{change, Handle, Selection};
+use super::{change, Action, Handle, Selection};
 use crate::doc::{Document, Element, LineShape, Shape};
 use crate::tools;
 
@@ -23,6 +23,16 @@ impl Selection {
         }
         points.remove(node);
         change(drawing, &[line], |e| with_points(e, &points))
+    }
+
+    /// The shapes that the end being dragged is attached to.
+    pub fn attaching(&self, drawing: &Document) -> Vec<u64> {
+        let Some(g) = self.gesture.as_ref().filter(|g| g.moved) else { return Vec::new() };
+        let (Action::Node(node), Some(line)) = (&g.action, g.original.first()) else { return Vec::new() };
+        let Some(line) = drawing.elements.iter().find(|e| e.id == line.id) else { return Vec::new() };
+        // counted on the line as it was picked up: a route changes its corners while dragged
+        let ends = [*node == 0, g.original.first().is_some_and(|was| *node == was.mid.len() + 1)];
+        line.bind.iter().zip(ends).filter_map(|(bind, end)| bind.filter(|_| end).map(|b| b.id)).collect()
     }
 
     /// Whether `straighten` would change anything.

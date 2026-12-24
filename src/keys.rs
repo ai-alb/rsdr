@@ -88,6 +88,13 @@ impl App {
                 if i.key_pressed(egui::Key::Y) {
                     self.redo();
                 }
+                if i.key_pressed(egui::Key::G) {
+                    if shift {
+                        self.ungroup();
+                    } else {
+                        self.group();
+                    }
+                }
                 if i.key_pressed(egui::Key::K) {
                     self.ask_link();
                 }
