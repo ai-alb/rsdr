@@ -309,6 +309,8 @@ fn line(path: &mut BezPath, a: Point, b: Point, amount: f64, passes: usize, rng:
 fn ellipse(path: &mut BezPath, r: Rect, amount: f64, rng: &mut Rng) {
     if amount == 0.0 {
         path.extend(round(r).path_elements(TOLERANCE));
+        // `kurbo` leaves it open: two line ends would lie on each other and show as a nub
+        path.close_path();
         return;
     }
     let (c, rx, ry) = (r.center(), r.width().max(0.02) / 2.0, r.height().max(0.02) / 2.0);
