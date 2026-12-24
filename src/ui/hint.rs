@@ -42,7 +42,7 @@ impl App {
                     (Some(e), None) if e.shape.is_line() => Some(if e.style.line == LineShape::Elbow {
                         "Drag a piece to move it, double-click to release it"
                     } else if e.mid.is_empty() {
-                        "Drag a dot to move or add a point, with {Shift} for 15\u{b0} steps; {Enter} edits points"
+                        "Drag a dot to move or add a point, with {Shift} for 15\u{b0} steps; double-click an arrow's end for its head; {Enter} edits points"
                     } else {
                         "Drag a dot to move or add a point, double-click a point to remove it, {S} to straighten, {Enter} edits points"
                     }),

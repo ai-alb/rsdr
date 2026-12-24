@@ -1,15 +1,47 @@
 //! Mouse: draw, select, move the view; and the edits the keys and buttons ask for.
 
+use std::sync::Arc;
+
 use eframe::egui;
 use vello_common::kurbo::{Point, Vec2};
 
 use crate::app::App;
 use crate::arrange::{self, Order};
-use crate::doc::{Document, Prop};
+use crate::doc::{Document, Element, Head, Prop, Shape};
 use crate::eraser::Eraser;
 use crate::select::{Align, Handle, Selection};
 use crate::flowchart;
 use crate::tools::Tool;
+
+/// An arrow end without a head gets one, like that of the other end if it has one; an end with
+/// a head loses it. False if `at` is not on an end of the one selected arrow.
+fn toggle_head(selection: &Selection, drawing: &mut Document, at: Point, zoom: f64) -> bool {
+    let start = match selection.handle_at(drawing, at, zoom) {
+        Some(Handle::Node(n)) => n,
+        _ => return false,
+    };
+    // its own block: the walk over the drawing must be over before the drawing changes
+    let e = {
+        let mut chosen = selection.elements(drawing);
+        match (chosen.next(), chosen.next()) {
+            (Some(e), None) => e.clone(),
+            _ => return false,
+        }
+    };
+    if e.shape != Shape::Arrow || (start != 0 && start != e.mid.len() + 1) {
+        return false;
+    }
+    let mut new = Element::clone(&e);
+    let (end, other) = if start == 0 { (&mut new.style.tail, new.style.head) } else { (&mut new.style.head, new.style.tail) };
+    *end = match (*end, other) {
+        (Head::None, Head::None) => Head::Open,
+        (Head::None, other) => other,
+        _ => Head::None,
+    };
+    let Some(slot) = Arc::make_mut(&mut drawing.elements).iter_mut().find(|e| e.id == new.id) else { return false };
+    *slot = Arc::new(new);
+    true
+}
 
 /// Screen points kept between the window's edge and a shape brought into view.
 const REVEAL_ROOM: f64 = 80.0;
@@ -337,7 +369,15 @@ impl App {
                     released = s.release_pin(d, at, zoom);
                     released
                 });
-                if !released && !self.type_at(at, false) {
+                // on an end of the selected arrow: put its head on or take it off
+                let mut toggled = false;
+                if !released {
+                    self.edit(|s, d| {
+                        toggled = toggle_head(s, d, at, zoom);
+                        toggled
+                    });
+                }
+                if !released && !toggled && !self.type_at(at, false) {
                     self.edit(|s, d| s.remove_node(d, at, zoom));
                 }
             }
