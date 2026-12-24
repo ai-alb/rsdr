@@ -294,8 +294,8 @@ impl App {
         // boxes take a font for their label, so these show only once there are letters to set
         let lettered = kinds.contains(&Shape::Text) || self.selection.elements(&self.drawing).any(|e| is_lettered(e));
         if lettered {
-            let faces = [(Face::Hand, "Hand", "Segoe Print"), (Face::Sans, "Sans", "Segoe UI"), (Face::Serif, "Serif", "Georgia"), (Face::Code, "Code", "Consolas")];
-            if let Some(v) = words(ui, "Font", style.face, &faces) {
+            let faces = [(Face::Hand, Icon::FontHand, "Hand: Segoe Print"), (Face::Sans, Icon::FontSans, "Sans: Segoe UI"), (Face::Serif, Icon::FontSerif, "Serif: Georgia"), (Face::Code, Icon::FontCode, "Code: Consolas")];
+            if let Some(v) = widgets::choices(ui, "Font", style.face, &faces) {
                 self.set_prop(Prop::Face(v), None);
             }
             let sizes = [(20.0, "S", "20"), (28.0, "M", "28"), (36.0, "L", "36"), (52.0, "XL", "52")];
@@ -309,13 +309,13 @@ impl App {
             }
             // what is chosen for a new shape or the first lettered one
             let shape = if kinds.contains(&Shape::Text) { Shape::Text } else { Shape::Rectangle };
-            let sides = [(TextAlign::Left, "Left", "Lines start at the left"), (TextAlign::Centre, "Centre", "Lines are centred"), (TextAlign::Right, "Right", "Lines end at the right")];
-            if let Some(v) = words(ui, "Text align", style.align.on(shape), &sides) {
+            let sides = [(TextAlign::Left, Icon::TextLeft, "Left: lines start at the left"), (TextAlign::Centre, Icon::TextCentre, "Centre: lines are centred"), (TextAlign::Right, Icon::TextRight, "Right: lines end at the right")];
+            if let Some(v) = widgets::choices(ui, "Text align", style.align.on(shape), &sides) {
                 self.set_prop(Prop::Align(v), None);
             }
             if fits(Prop::VAlign(VAlign::Middle)) {
-                let heights = [(VAlign::Top, "Top", "Label at the top of the shape"), (VAlign::Middle, "Middle", "Label in the middle"), (VAlign::Bottom, "Bottom", "Label at the bottom of the shape")];
-                if let Some(v) = words(ui, "Label at", style.valign, &heights) {
+                let heights = [(VAlign::Top, Icon::LabelTop, "Top: label at the top of the shape"), (VAlign::Middle, Icon::LabelMiddle, "Middle: label in the middle"), (VAlign::Bottom, Icon::LabelBottom, "Bottom: label at the bottom of the shape")];
+                if let Some(v) = widgets::choices(ui, "Label at", style.valign, &heights) {
                     self.set_prop(Prop::VAlign(v), None);
                 }
             }
