@@ -61,6 +61,10 @@ pub fn hit(e: &Element, p: Point, tolerance: f64) -> bool {
         }
         return e.points().windows(2).any(|s| to_segment(p, s[0], s[1]) <= reach);
     }
+    // a frame is picked by its name too
+    if e.shape == Shape::Frame && crate::label::name_area(e).contains(p) {
+        return true;
+    }
     let r = e.rect();
     // text is picked anywhere in its box, also between the letters; so is a picture
     if matches!(e.shape, Shape::Text | Shape::Image) {

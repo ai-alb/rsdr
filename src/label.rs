@@ -38,6 +38,15 @@ pub fn room(e: &Element) -> f64 {
     room.max(e.style.size)
 }
 
+/// Where a frame's name stands, above its top left corner.
+pub fn name_area(e: &Element) -> Rect {
+    let name = if e.text.is_empty() { "Frame" } else { e.text.as_str() };
+    let wide = crate::text::measure(name, e.style.face, e.style.size).x.min(room(e));
+    let high = e.style.size * 1.25;
+    let r = e.rect();
+    Rect::new(r.x0, r.y0 - high - 4.0, r.x0 + wide, r.y0)
+}
+
 /// The size the label's letters are drawn at.
 pub fn size(e: &Element) -> f64 {
     crate::note::size(e)

@@ -51,7 +51,7 @@ impl App {
             Tool::Draw(Shape::Pen) => Some("Drag to draw, release to finish"),
             Tool::Draw(Shape::Arrow) => Some("Drag, or click point by point; {A} again for the next arrow type; {Alt} fixes an end on its spot, {Ctrl} leaves it unattached"),
             Tool::Draw(Shape::Line) => Some("Drag, or click point by point; hold {Shift} for 15\u{b0} steps"),
-            Tool::Draw(Shape::Frame) => Some("Drag round shapes; moving the frame moves what is wholly inside; double-click its edge to name it"),
+            Tool::Draw(Shape::Frame) => Some("Drag round shapes; the frame moves and copies what is wholly inside; double-click its name to change it"),
             Tool::Draw(_) => Some("Drag to draw; hold {Shift} for equal sides"),
             Tool::Select => {
                 if self.selection.keyed() {

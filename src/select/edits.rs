@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use vello_common::kurbo::Vec2;
 
-use super::{change, moved_by, Selection};
+use super::{change, contents::contents, moved_by, Selection};
 use crate::doc::{Document, Element, Shape};
 use crate::links;
 
@@ -14,15 +14,17 @@ impl Selection {
         if self.ids.is_empty() {
             return false;
         }
+        // a deleted frame leaves what it holds, selected: a second delete takes that too
+        let held: Vec<u64> = contents(drawing, &self.ids).iter().map(|e| e.id).collect();
         let elements = Arc::make_mut(&mut drawing.elements);
         elements.retain(|e| !self.ids.contains(&e.id));
         links::update(elements);
-        self.ids.clear();
+        self.ids = held.into_iter().collect();
         true
     }
 
     pub fn nudge(&self, drawing: &mut Document, by: Vec2) -> bool {
-        let chosen: Vec<_> = self.elements(drawing).cloned().collect();
+        let chosen = self.with_contents(drawing);
         change(drawing, &chosen, |e| moved_by(e, by))
     }
 

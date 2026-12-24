@@ -208,7 +208,7 @@ impl App {
     /// The selected pictures go to the clipboard as files; all selected shapes are kept to be
     /// pasted back here.
     pub(crate) fn copy_chosen(&mut self, cut: bool) {
-        let shapes = self.chosen();
+        let shapes: Vec<Element> = self.selection.with_contents(&self.drawing).iter().map(|e| Element::clone(e)).collect();
         if self.busy() || shapes.is_empty() {
             return;
         }
@@ -216,7 +216,10 @@ impl App {
             Ok(number) => {
                 (self.copied.shapes, self.copied.number) = (shapes, number);
                 if cut {
-                    self.edit(|s, d| s.delete(d));
+                    self.edit(|s, d| {
+                        s.add_contents(d);
+                        s.delete(d)
+                    });
                 }
             }
             Err(e) => self.files.note = format!("Not copied: {e}"),

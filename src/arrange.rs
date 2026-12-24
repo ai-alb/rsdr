@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use vello_common::kurbo::{Point, Vec2};
 
-use crate::doc::{Document, Element, LineShape, Prop};
+use crate::doc::{Document, Element, LineShape, Prop, Shape};
 use crate::geom;
 use crate::links;
 use crate::select::Selection;
@@ -29,11 +29,18 @@ fn chosen(selection: &Selection, drawing: &Document) -> BTreeSet<u64> {
 /// Copies go on top and become the selection. A copy keeps the wobble of its original.
 /// `next`: the first unused number.
 pub fn duplicate(selection: &mut Selection, drawing: &mut Document, next: &mut u64) -> bool {
-    let mut copies: Vec<Element> = selection
-        .elements(drawing)
+    let picked = chosen(selection, drawing);
+    let originals = selection.with_contents(drawing);
+    // A copied frame goes clear of its original: laid over it, it would hold the originals too.
+    let wide = originals.iter().filter(|e| e.shape == Shape::Frame && picked.contains(&e.id)).map(|e| e.extent().width()).reduce(f64::max);
+    let by = wide.map_or(OFFSET, |w| Vec2::new(w + OFFSET.x, 0.0));
+    // what a frame brought along is copied but not selected
+    let selected: Vec<bool> = originals.iter().map(|e| picked.contains(&e.id)).collect();
+    let mut copies: Vec<Element> = originals
+        .iter()
         .map(|e| {
             let mut copy = Element::clone(e);
-            copy.map_points(|p| p + OFFSET);
+            copy.map_points(|p| p + by);
             copy
         })
         .collect();
@@ -41,7 +48,7 @@ pub fn duplicate(selection: &mut Selection, drawing: &mut Document, next: &mut u
     if copies.is_empty() {
         return false;
     }
-    selection.choose(copies.iter().map(|e| e.id));
+    selection.choose(copies.iter().zip(&selected).filter(|(_, mine)| **mine).map(|(e, _)| e.id));
     copies.into_iter().for_each(|copy| drawing.add(copy));
     true
 }
