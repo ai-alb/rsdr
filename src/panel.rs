@@ -325,7 +325,10 @@ impl App {
             }
             let mut size = style.size;
             let exact = egui::DragValue::new(&mut size).range(TEXT_SIZES.0..=TEXT_SIZES.1).max_decimals(1);
-            if ui.add(exact).on_hover_text("Any size from 6 to 400: drag, or click and type").changed() {
+            let exact = ui.add(exact).on_hover_text("Any size from 6 to 400: drag, turn the wheel, or click and type");
+            let turned = widgets::notches(ui, &exact);
+            size = (size + f64::from(turned)).clamp(TEXT_SIZES.0, TEXT_SIZES.1);
+            if exact.changed() || turned != 0 {
                 self.set_prop(Prop::Size(size), Some(now));
             }
             // what is chosen for a new shape or the first lettered one

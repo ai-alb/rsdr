@@ -261,6 +261,25 @@ pub fn popup(ui: &mut egui::Ui, anchor: &egui::Response, add: impl FnOnce(&mut e
     }
 }
 
+/// Notches the wheel was turned over `resp` this frame, up counting as more. The card under it
+/// does not scroll then. A touchpad, which reports points, only holds the card still.
+pub fn notches(ui: &egui::Ui, resp: &egui::Response) -> i32 {
+    if !resp.contains_pointer() {
+        return 0;
+    }
+    ui.input_mut(|i| {
+        if i.modifiers.ctrl {
+            return 0;
+        }
+        i.smooth_scroll_delta = Vec2::ZERO;
+        let turned = |event: &egui::Event| match event {
+            egui::Event::MouseWheel { unit, delta, .. } if *unit != egui::MouseWheelUnit::Point && delta.y != 0.0 => Some(if delta.y > 0.0 { 1 } else { -1 }),
+            _ => None,
+        };
+        i.events.iter().filter_map(turned).sum()
+    })
+}
+
 /// The opacity slider: a round knob on a bar, the value under the knob, as in Excalidraw.
 /// Returns true when the value changed.
 pub fn opacity(ui: &mut egui::Ui, value: &mut u8) -> bool {
@@ -276,6 +295,10 @@ pub fn opacity(ui: &mut egui::Ui, value: &mut u8) -> bool {
         let part = ((at.x - left) / span).clamp(0.0, 1.0);
         // steps of 10, never fully clear
         new = ((part * 10.0).round() as u8 * 10).clamp(10, 100);
+    }
+    let turned = notches(ui, &resp);
+    if turned != 0 {
+        new = (i32::from(new) + turned * 10).clamp(10, 100) as u8;
     }
     let knob = left + span * f32::from(new) / 100.0;
     let bar = Rect::from_center_size(rect.center(), vec2(rect.width(), 4.0));
@@ -293,7 +316,7 @@ pub fn opacity(ui: &mut egui::Ui, value: &mut u8) -> bool {
     ui.painter().text(pos2(knob, under.center().y), Align2::CENTER_CENTER, new.to_string(), font, p.text);
     let changed = new != *value;
     *value = new;
-    resp.on_hover_text(format!("How solid the shape is: {new} %"));
+    resp.on_hover_text(format!("How solid the shape is: {new} % (drag or turn the wheel)"));
     changed
 }
 
