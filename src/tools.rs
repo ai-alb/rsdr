@@ -28,6 +28,10 @@ pub enum Tool {
     Note,
     /// Click a shape to fill it.
     Bucket,
+    /// Drag a loop round shapes to select them.
+    Lasso,
+    /// Drag to point at things with a fading trail.
+    Laser,
     Draw(Shape),
 }
 

@@ -12,6 +12,8 @@ use crate::dnd::{self, Landed};
 use crate::doc::{self, Document, Style};
 use crate::editor::{self, Typing};
 use crate::eraser::Eraser;
+use crate::laser::Laser;
+use crate::lasso::Lasso;
 use crate::files::Files;
 use crate::geom;
 use crate::history::History;
@@ -76,6 +78,9 @@ pub struct App {
     pub(crate) search: Option<crate::search::Search>,
     /// The eraser drag under way.
     pub(crate) erasing: Option<Eraser>,
+    /// The loop being dragged with the lasso.
+    pub(crate) lasso: Option<Lasso>,
+    pub(crate) laser: Laser,
     /// The draft as it is shown; replaced only when the draft changes.
     pub(crate) shown_draft: Option<Arc<doc::Element>>,
     pub(crate) next_seed: u64,
@@ -119,6 +124,8 @@ impl App {
             link_box: LinkBox::default(),
             search: None,
             erasing: None,
+            lasso: None,
+            laser: Laser::default(),
             shown_draft: None,
             next_seed: 1,
             grown: None,
@@ -214,6 +221,17 @@ impl eframe::App for App {
                 overlay::targets(&ui.painter_at(rect), rect.min, self.view, &self.drawing, &attaching);
                 self.link_marks(&ui.painter_at(rect), rect.min, resp.hover_pos());
                 let moving_view = resp.dragged_by(egui::PointerButton::Middle) || resp.dragged_by(egui::PointerButton::Secondary) || ui.input(|i| i.key_down(egui::Key::Space));
+                if let Some(lasso) = &self.lasso {
+                    overlay::lasso(&ui.painter_at(rect), rect.min, self.view, lasso);
+                }
+                let now = ui.input(|i| i.time);
+                let trail = self.laser.age(now);
+                let dot = resp.hover_pos().filter(|_| self.tool == Tool::Laser && !moving_view);
+                overlay::laser(&ui.painter_at(rect), rect.min, self.view, &self.laser, dot, now);
+                // the trail goes on fading while the pointer rests
+                if trail {
+                    ui.ctx().request_repaint();
+                }
                 if self.tool == Tool::Erase && !moving_view {
                     let now = ui.input(|i| i.time);
                     let pointer = resp.hover_pos().or_else(|| resp.interact_pointer_pos());

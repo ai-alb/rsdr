@@ -1,7 +1,7 @@
 //! Tool icons taken from Excalidraw (`components/icons.tsx`): SVG path data on a 24 x 24 grid.
 
 use eframe::egui::{self, Color32, Pos2, Rect, Shape, Stroke};
-use vello_common::kurbo::{self, BezPath, PathEl};
+use vello_common::kurbo::{self, Affine, BezPath, PathEl};
 
 pub const NOTE: &[&str] = &[
     "M6 4h12a2 2 0 0 1 2 2v9l-5 5h-9a2 2 0 0 1 -2 -2v-12a2 2 0 0 1 2 -2z",
@@ -15,13 +15,35 @@ pub const BUCKET: &[&str] = &[
     "M7.492 11.818c.362 .362 .768 .676 1.208 .934l6.895 4.047c1.078 .557 2.255 -.075 3.692 -1.512c1.437 -1.437 2.07 -2.614 1.512 -3.692c-.372 -.718 -1.72 -3.017 -4.047 -6.895a6.015 6.015 0 0 0 -.934 -1.208",
 ];
 
+pub const LASSO: &[&str] = &[
+    "M4.028 13.252c-.657 -.972 -1.028 -2.078 -1.028 -3.252c0 -3.866 4.03 -7 9 -7s9 3.134 9 7s-4.03 7 -9 7c-1.913 0 -3.686 -.464 -5.144 -1.255",
+    "M5 15m-2 0a2 2 0 1 0 4 0a2 2 0 1 0 -4 0",
+    "M5 17c0 1.42 .316 2.805 1 4",
+];
+/// On a 20 x 20 grid, lying a quarter turn back.
+const LASER: &[&str] = &[
+    "m9.644 13.69 7.774-7.773a2.357 2.357 0 0 0-3.334-3.334l-7.773 7.774L8 12l1.643 1.69Z",
+    "m13.25 3.417 3.333 3.333M10 10l2-2M5 15l3-3M2.156 17.894l1-1M5.453 19.029l-.144-1.407M2.377 11.887l.866 1.118M8.354 17.273l-1.194-.758M.953 14.652l1.408.13",
+];
+
 /// Draw the paths in the square `rect`.
 pub fn paint(painter: &egui::Painter, rect: Rect, paths: &[&str], color: Color32) {
-    let unit = rect.width() / 24.0;
+    paint_on(painter, rect, paths, color, 24.0, Affine::IDENTITY);
+}
+
+pub fn paint_laser(painter: &egui::Painter, rect: Rect, color: Color32) {
+    let quarter = Affine::rotate_about(std::f64::consts::FRAC_PI_2, kurbo::Point::new(10.0, 10.0));
+    paint_on(painter, rect, LASER, color, 20.0, quarter);
+}
+
+/// Paths on a square grid of side `grid`, moved by `turn` first.
+fn paint_on(painter: &egui::Painter, rect: Rect, paths: &[&str], color: Color32, grid: f32, turn: Affine) {
+    let unit = rect.width() / grid;
     let at = |p: kurbo::Point| rect.min + egui::vec2(p.x as f32, p.y as f32) * unit;
     let stroke = Stroke::new(1.4, color);
     for data in paths {
-        let Ok(path) = BezPath::from_svg(data) else { continue };
+        let Ok(mut path) = BezPath::from_svg(data) else { continue };
+        path.apply_affine(turn);
         let mut line: Vec<Pos2> = Vec::new();
         kurbo::flatten(path, 0.05, |el| match el {
             PathEl::MoveTo(p) => {

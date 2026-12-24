@@ -52,6 +52,7 @@ impl App {
             self.finish_typing();
         } else if self.finish_line() {
         } else if self.draft.take().is_some() {
+        } else if self.lasso.take().is_some() {
         } else if let Some(eraser) = self.erasing.take() {
             // dropped without finishing: everything stays, only the fading goes
             if !eraser.is_empty() {
@@ -115,6 +116,8 @@ impl App {
             Act::Eraser => self.choose_tool(Tool::Erase),
             Act::Note => self.choose_tool(Tool::Note),
             Act::Bucket => self.choose_tool(Tool::Bucket),
+            Act::Lasso => self.choose_tool(Tool::Lasso),
+            Act::Laser => self.choose_tool(Tool::Laser),
             Act::KeepTool => self.keep_tool = !self.keep_tool,
             Act::ZoomIn => return Some(Command::ZoomIn),
             Act::ZoomOut => return Some(Command::ZoomOut),

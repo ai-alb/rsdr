@@ -1,3 +1,4 @@
+//! A little over 500 lines: everything the mouse does to the drawing is in one place.
 //! Mouse: draw, select, move the view; and the edits the keys and buttons ask for.
 
 use std::sync::Arc;
@@ -10,6 +11,7 @@ use crate::app::App;
 use crate::arrange::{self, Order};
 use crate::doc::{Document, Element, Head, Prop, Shape};
 use crate::eraser::Eraser;
+use crate::pointing::Press;
 use crate::select::{Align, Handle, Selection};
 use crate::flowchart;
 use crate::geom;
@@ -51,7 +53,7 @@ const REVEAL_ROOM: f64 = 80.0;
 impl App {
     /// A shape is being drawn, dragged or erased, so no other edit may start.
     pub(crate) fn busy(&self) -> bool {
-        self.draft.is_some() || self.selection.busy() || self.erasing.is_some()
+        self.draft.is_some() || self.selection.busy() || self.erasing.is_some() || self.lasso.is_some()
     }
 
     /// The mouse is in the middle of a change. Unlike `busy`, not so between the clicks of a
@@ -63,9 +65,11 @@ impl App {
     pub(crate) fn set_tool(&mut self, tool: Tool) {
         self.finish_typing();
         self.finish_gesture();
-        if tool != Tool::Select {
+        // the lasso adds to the selection while Shift is held, so it keeps it
+        if !matches!(tool, Tool::Select | Tool::Lasso) {
             self.selection.clear();
         }
+        self.lasso = None;
         self.tool = tool;
     }
 
@@ -404,6 +408,10 @@ impl App {
             }
         }
 
+        let now = ui.input(|i| i.time);
+        let press = Press { space, shift, down, pressed: pressed && resp.contains_pointer(), pressed_at, at, now };
+        self.point_gesture(&press, to_drawing);
+
         // on release, so a press that closed the text box does not open another at once
         if self.tool == Tool::Text && !space && resp.clicked() {
             if let Some(p) = at {
@@ -469,9 +477,9 @@ impl App {
             let cursor = match self.tool {
                 _ if self.selection.keyed() => egui::CursorIcon::Grabbing,
                 _ if hand => egui::CursorIcon::Grab,
-                Tool::Draw(_) | Tool::Note | Tool::Bucket => egui::CursorIcon::Crosshair,
+                Tool::Draw(_) | Tool::Note | Tool::Bucket | Tool::Lasso => egui::CursorIcon::Crosshair,
                 // the ring is painted instead
-                Tool::Erase => egui::CursorIcon::None,
+                Tool::Erase | Tool::Laser => egui::CursorIcon::None,
                 Tool::Text => egui::CursorIcon::Text,
                 _ if at.is_some_and(|p| self.over_mark(p, origin)) => egui::CursorIcon::PointingHand,
                 _ => at.map_or(egui::CursorIcon::Default, |p| self.select_cursor(to_drawing(p))),

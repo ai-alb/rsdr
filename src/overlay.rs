@@ -5,6 +5,8 @@ use vello_common::kurbo::Point;
 
 use crate::doc::Document;
 use crate::eraser::Eraser;
+use crate::laser::Laser;
+use crate::lasso::Lasso;
 use crate::geom;
 use crate::links;
 use crate::select::{Handle, Selection, PAD, TURN_GAP};
@@ -109,6 +111,35 @@ pub fn eraser(painter: &egui::Painter, origin: Pos2, view: View, eraser: Option<
     }
     if let Some(at) = pointer {
         painter.circle(at, RING, paper, Stroke::new(1.0, ink));
+    }
+}
+
+/// The loop of the lasso, closed by a faint line back to its start.
+pub fn lasso(painter: &egui::Painter, origin: Pos2, view: View, lasso: &Lasso) {
+    let screen = |p: Point| {
+        let q = view.affine() * p;
+        origin + egui::vec2(q.x as f32, q.y as f32)
+    };
+    let line: Vec<Pos2> = lasso.points.iter().map(|&p| screen(p)).collect();
+    if let [first, .., last] = line[..] {
+        painter.line_segment([last, first], Stroke::new(1.0, SEL.gamma_multiply(0.4)));
+    }
+    painter.add(Shape::line(line, Stroke::new(1.5, SEL)));
+}
+
+/// The laser's fading trail, and a dot where the pointer is if it is the tool.
+pub fn laser(painter: &egui::Painter, origin: Pos2, view: View, laser: &Laser, pointer: Option<Pos2>, now: f64) {
+    let red = Color32::from_rgb(255, 40, 40);
+    let screen = |p: Point| {
+        let q = view.affine() * p;
+        origin + egui::vec2(q.x as f32, q.y as f32)
+    };
+    for (from, to, width) in laser.pieces(now) {
+        painter.line_segment([screen(from), screen(to)], Stroke::new(width as f32, red));
+        painter.circle_filled(screen(to), width as f32 / 2.0, red);
+    }
+    if let Some(at) = pointer {
+        painter.circle_filled(at, 4.0, red);
     }
 }
 

@@ -41,6 +41,8 @@ impl App {
         }
         match self.tool {
             Tool::Hand => Some("Drag to move the view"),
+            Tool::Lasso => Some("Drag a loop round shapes; hold {Shift} to add"),
+            Tool::Laser => Some("Drag to point; the trail fades and is not saved"),
             Tool::Text => Some("Click to type; with Select, double-click does the same"),
             Tool::Erase => Some("Hold {Alt} to unmark"),
             Tool::Note => Some("Click to put down a note, then type; {Esc} to finish"),

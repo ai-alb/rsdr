@@ -25,9 +25,10 @@ const APART: f32 = 10.0;
 /// How long a message stays.
 const NOTE_SECONDS: f64 = 1.5;
 
-const TOOLS: [(Tool, Icon, Act, &str); 12] = [
+const TOOLS: [(Tool, Icon, Act, &str); 14] = [
     (Tool::Hand, Icon::Hand, Act::Hand, "Hand: drag to move the view"),
     (Tool::Select, Icon::Select, Act::Select, "Select: click or drag around shapes, Shift to add"),
+    (Tool::Lasso, Icon::Lasso, Act::Lasso, "Lasso: drag a loop round shapes to select them, Shift to add"),
     (Tool::Draw(Shape::Rectangle), Icon::Rectangle, Act::Rectangle, "Rectangle: drag to draw, Shift for a square"),
     (Tool::Draw(Shape::Diamond), Icon::Diamond, Act::Diamond, "Diamond: drag to draw, Shift for equal sides"),
     (Tool::Draw(Shape::Ellipse), Icon::Ellipse, Act::Ellipse, "Ellipse: drag to draw, Shift for a circle"),
@@ -38,6 +39,7 @@ const TOOLS: [(Tool, Icon, Act, &str); 12] = [
     (Tool::Note, Icon::Note, Act::Note, "Sticky note: click to put one down and type"),
     (Tool::Erase, Icon::Eraser, Act::Eraser, "Eraser: drag over shapes, release to remove them; hold Alt to keep"),
     (Tool::Bucket, Icon::Bucket, Act::Bucket, "Bucket fill: click a shape to give it the chosen background"),
+    (Tool::Laser, Icon::Laser, Act::Laser, "Laser pointer: drag to point; the trail fades"),
 ];
 
 /// What the interface remembers from one frame to the next.
