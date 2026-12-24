@@ -113,6 +113,9 @@ impl App {
         if self.selection.elements(&self.drawing).any(|e| e.picture.is_some()) && line(ui, "Picture to 100 %", &self.keymap.label(Act::FullSize)) {
             self.original_size();
         }
+        if self.selection.elements(&self.drawing).any(|e| e.picture.is_some()) && line(ui, "Picture to 30 % of window", "") {
+            self.window_share_size();
+        }
         if self.can_convert() && line(ui, "Convert to shapes", "") {
             self.convert_to_shapes();
         }

@@ -158,12 +158,32 @@ pub fn flip(selection: &Selection, drawing: &mut Document, across: bool) -> bool
 /// Give the selected pictures full size as seen at `zoom` (one point on screen for each pixel)
 /// about their middles. The turn and the mirroring stay.
 pub fn original_size(selection: &Selection, drawing: &mut Document, zoom: f64) -> bool {
+    size_pictures(selection, drawing, |e, picture| {
+        let [l, t, r, b] = crate::crop::window(e);
+        Vec2::new(f64::from(picture.width) * (r - l), f64::from(picture.height) * (b - t)) / zoom
+    })
+}
+
+/// Make each selected picture as large as fits in `room` (drawing units), turn included, about
+/// its middle and with its proportions kept.
+pub fn fit_size(selection: &Selection, drawing: &mut Document, room: Vec2) -> bool {
+    size_pictures(selection, drawing, |e, _| {
+        let size = e.rect().size().to_vec2();
+        let (sin, cos) = (e.angle.sin().abs(), e.angle.cos().abs());
+        let (wide, high) = (size.x * cos + size.y * sin, size.x * sin + size.y * cos);
+        let scale = (room.x / wide).min(room.y / high);
+        // a picture with no size is left alone
+        if scale.is_finite() && scale > 0.0 { size * scale } else { size }
+    })
+}
+
+/// Give each selected picture the size `wanted` says, about its middle.
+fn size_pictures(selection: &Selection, drawing: &mut Document, wanted: impl Fn(&Element, &crate::picture::Picture) -> Vec2) -> bool {
     let ids = chosen(selection, drawing);
     let mut changed = false;
     for slot in Arc::make_mut(&mut drawing.elements).iter_mut().filter(|e| ids.contains(&e.id)) {
         let Some(picture) = &slot.picture else { continue };
-        let [l, t, r, b] = crate::crop::window(slot);
-        let full = Vec2::new(f64::from(picture.width) * (r - l), f64::from(picture.height) * (b - t)) / zoom;
+        let full = wanted(slot, picture);
         // rounding of an earlier press is not a change
         if (slot.rect().size().to_vec2() - full).hypot() < 1e-6 * full.hypot() {
             continue;
