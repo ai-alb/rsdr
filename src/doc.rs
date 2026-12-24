@@ -314,6 +314,8 @@ pub struct Element {
     pub locked: bool,
     /// A box shape that is a sticky note.
     pub note: Option<crate::note::Note>,
+    /// Image elements only: the part of the picture shown; `None`: all of it.
+    pub crop: Option<crate::crop::Window>,
 }
 
 /// Most groups one element can be in.

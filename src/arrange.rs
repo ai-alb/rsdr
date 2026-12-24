@@ -155,7 +155,8 @@ pub fn original_size(selection: &Selection, drawing: &mut Document, zoom: f64) -
     let mut changed = false;
     for slot in Arc::make_mut(&mut drawing.elements).iter_mut().filter(|e| ids.contains(&e.id)) {
         let Some(picture) = &slot.picture else { continue };
-        let full = Vec2::new(f64::from(picture.width), f64::from(picture.height)) / zoom;
+        let [l, t, r, b] = crate::crop::window(slot);
+        let full = Vec2::new(f64::from(picture.width) * (r - l), f64::from(picture.height) * (b - t)) / zoom;
         // rounding of an earlier press is not a change
         if (slot.rect().size().to_vec2() - full).hypot() < 1e-6 * full.hypot() {
             continue;
@@ -184,7 +185,7 @@ mod tests {
         let mut d = Document::default();
         for id in 1..=n {
             let from = Point::new(id as f64 * 100.0, 0.0);
-            d.add(Element { id, shape: Shape::Line, from, to: from + Vec2::new(40.0, 10.0), mid: Vec::new(), angle: 0.0, style: Style::default(), seed: id, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None });
+            d.add(Element { id, shape: Shape::Line, from, to: from + Vec2::new(40.0, 10.0), mid: Vec::new(), angle: 0.0, style: Style::default(), seed: id, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None, crop: None });
         }
         d
     }

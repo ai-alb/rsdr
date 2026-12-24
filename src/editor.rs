@@ -101,6 +101,11 @@ impl App {
             // the text tool writes on a note too, so the letters stay on it
             Some(e) if e.shape == Shape::Text || e.note.is_some() => Some(e.id),
             _ if over_shapes => None,
+            Some(e) if e.picture.is_some() && !e.locked => {
+                let id = e.id;
+                self.start_crop(id);
+                return true;
+            }
             Some(e) if e.shape.is_box() || e.shape.is_line() => Some(e.id),
             Some(_) => return false,
             None => self.drawing.elements.iter().rev().find(|e| !e.locked && links::inside(e, at)).map(|e| e.id),
@@ -112,7 +117,7 @@ impl App {
                 self.next_seed += 1;
                 // the pointer is in the middle of the first line
                 let from = at - Vec2::new(0.0, self.style.size * 0.625);
-                let mut element = Element { id, shape: Shape::Text, from, to: from, mid: Vec::new(), angle: 0.0, style: self.style, seed: id, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None };
+                let mut element = Element { id, shape: Shape::Text, from, to: from, mid: Vec::new(), angle: 0.0, style: self.style, seed: id, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None, crop: None };
                 element.fit();
                 self.drawing.add(element);
                 self.start_typing(id, before);
@@ -124,6 +129,17 @@ impl App {
     /// `Enter`: type into the one selected text or box shape.
     pub(crate) fn type_in_selected(&mut self) {
         if self.busy() || self.typing.is_some() {
+            return;
+        }
+        let picture = {
+            let mut chosen = self.selection.elements(&self.drawing);
+            match (chosen.next(), chosen.next()) {
+                (Some(e), None) if e.picture.is_some() && !e.locked => Some(e.id),
+                _ => None,
+            }
+        };
+        if let Some(id) = picture {
+            self.start_crop(id);
             return;
         }
         let found = {
@@ -184,6 +200,13 @@ impl App {
         if let Some(typing) = &self.typing {
             if let Some(i) = shown.elements.iter().position(|e| e.id == typing.id) {
                 Arc::make_mut(&mut shown.elements)[i] = typing.blank.clone();
+            }
+        }
+        // the whole of a picture being cropped, faint, under the part that stays
+        if let Tool::Crop(id) = self.tool {
+            if let Some(i) = shown.elements.iter().position(|e| e.id == id && e.picture.is_some()) {
+                let ghost = Arc::new(crate::crop::ghost(&shown.elements[i]));
+                Arc::make_mut(&mut shown.elements).insert(i, ghost);
             }
         }
         // flowchart boxes not yet put in

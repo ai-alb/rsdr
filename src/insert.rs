@@ -73,6 +73,7 @@ fn framed(picture: Picture, place: Place, nth: usize) -> Element {
         groups: Vec::new(),
         locked: false,
         note: None,
+        crop: None,
     }
 }
 
@@ -122,9 +123,6 @@ fn shapes_of(text: &str, place: Place, more: &mut Vec<String>) -> Result<Vec<Ele
     scene.elements.iter_mut().for_each(|e| e.map_points(|p| p + shift));
     if scene.left_out > 0 {
         more.push(format!("{} left out (not supported)", scene.left_out));
-    }
-    if scene.uncropped > 0 {
-        more.push("cropped pictures came in whole".into());
     }
     Ok(scene.elements)
 }
@@ -315,6 +313,7 @@ impl App {
             groups: Vec::new(),
             locked: false,
             note: None,
+            crop: None,
         };
         element.fit();
         let half = (element.to - element.from) / 2.0;

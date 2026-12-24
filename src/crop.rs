@@ -1,0 +1,166 @@
+//! Cropping a picture, after Excalidraw's: double-click it, then drag the edges or corners. The
+//! picture's pixels are never touched: an element only says which part of them it shows.
+
+use std::sync::Arc;
+
+use eframe::egui;
+use vello_common::kurbo::{Point, Rect};
+
+use crate::app::App;
+use crate::doc::Element;
+use crate::history::Snapshot;
+use crate::links;
+use crate::pointing::Press;
+use crate::tools::Tool;
+
+/// The part of a picture that shows: left, top, right, bottom, each as a share of its width or
+/// height, before any mirroring.
+pub type Window = [f64; 4];
+const WHOLE: Window = [0.0, 0.0, 1.0, 1.0];
+/// The least share of a picture's width or height that stays.
+const LEAST: f64 = 0.02;
+/// How near to an edge a press takes hold of it, in screen points.
+const REACH: f64 = 10.0;
+
+/// An edge or corner being dragged.
+pub(crate) struct Grab {
+    /// Left, top, right, bottom.
+    edges: [bool; 4],
+    original: Element,
+    before: Snapshot,
+}
+
+pub fn window(e: &Element) -> Window {
+    e.crop.unwrap_or(WHOLE)
+}
+
+/// The window as it lies on the canvas. Mirroring swaps the sides; twice gives it back.
+fn mirrored([l, t, r, b]: Window, [x, y]: [bool; 2]) -> Window {
+    let (l, r) = if x { (1.0 - r, 1.0 - l) } else { (l, r) };
+    let (t, b) = if y { (1.0 - b, 1.0 - t) } else { (t, b) };
+    [l, t, r, b]
+}
+
+/// Where the whole picture lies, in the element's upright form.
+fn full(e: &Element) -> Rect {
+    let (r, [l, t, right, b]) = (e.rect(), mirrored(window(e), e.mirror));
+    let (w, h) = (r.width() / (right - l), r.height() / (b - t));
+    Rect::from_origin_size((r.x0 - l * w, r.y0 - t * h), (w, h))
+}
+
+/// `e` moved to show `upright`, a box in the upright form of `old`, where it lies on screen.
+fn place(e: &mut Element, old: &Element, upright: Rect) {
+    let new = Rect::from_center_size(old.turn() * upright.center(), upright.size());
+    (e.from, e.to) = (new.origin(), Point::new(new.x1, new.y1));
+}
+
+/// The whole picture, faint, shown under the part that stays while it is cropped.
+pub(crate) fn ghost(e: &Element) -> Element {
+    let mut all = e.clone();
+    all.id = u64::MAX;
+    all.crop = None;
+    all.style.opacity = (e.style.opacity / 3).max(1);
+    place(&mut all, e, full(e));
+    all
+}
+
+/// The element with the edges held dragged to `at`.
+fn dragged(e: &Element, edges: [bool; 4], at: Point) -> Element {
+    let whole = full(e);
+    let q = e.turn().inverse() * at;
+    let (x, y) = ((q.x - whole.x0) / whole.width(), (q.y - whole.y0) / whole.height());
+    let mut s = mirrored(window(e), e.mirror);
+    if edges[0] {
+        s[0] = x.min(s[2] - LEAST).max(0.0);
+    }
+    if edges[1] {
+        s[1] = y.min(s[3] - LEAST).max(0.0);
+    }
+    if edges[2] {
+        s[2] = x.max(s[0] + LEAST).min(1.0);
+    }
+    if edges[3] {
+        s[3] = y.max(s[1] + LEAST).min(1.0);
+    }
+    let mut new = e.clone();
+    let kept = mirrored(s, e.mirror);
+    new.crop = (kept != WHOLE).then_some(kept);
+    let upright = Rect::new(whole.x0 + s[0] * whole.width(), whole.y0 + s[1] * whole.height(), whole.x0 + s[2] * whole.width(), whole.y0 + s[3] * whole.height());
+    place(&mut new, e, upright);
+    new
+}
+
+impl App {
+    /// Crop the picture `id`.
+    pub(crate) fn start_crop(&mut self, id: u64) {
+        self.selection.clear();
+        self.selection.only(id);
+        self.tool = Tool::Crop(id);
+        self.revision += 1;
+    }
+
+    /// Once a frame: the left button while a picture is cropped.
+    pub(crate) fn crop_gesture(&mut self, press: &Press, to_drawing: impl Fn(egui::Pos2) -> Point) {
+        let Tool::Crop(id) = self.tool else { return };
+        let Some(i) = self.drawing.elements.iter().position(|e| e.id == id && e.picture.is_some() && !e.locked) else {
+            // deleted, undone away or another drawing
+            self.end_crop();
+            self.tool = Tool::Select;
+            self.revision += 1;
+            return;
+        };
+        if press.pressed && !press.space && self.crop_grab.is_none() {
+            if let Some(p) = press.pressed_at.or(press.at) {
+                let e = &self.drawing.elements[i];
+                let q = e.turn().inverse() * to_drawing(p);
+                let (r, reach) = (e.rect(), REACH / self.view.zoom);
+                if !r.inflate(reach, reach).contains(q) {
+                    self.tool = Tool::Select;
+                    self.revision += 1;
+                    return;
+                }
+                let near = |v: f64, edge: f64| (v - edge).abs() <= reach;
+                let (left, top) = (near(q.x, r.x0), near(q.y, r.y0));
+                let edges = [left, top, !left && near(q.x, r.x1), !top && near(q.y, r.y1)];
+                if edges.contains(&true) {
+                    self.crop_grab = Some(Grab { edges, original: Element::clone(e), before: self.drawing.elements.clone() });
+                }
+            }
+        }
+        let Some(grab) = &self.crop_grab else { return };
+        if let Some(p) = press.at {
+            let new = dragged(&grab.original, grab.edges, to_drawing(p));
+            if new != *self.drawing.elements[i] {
+                let elements = Arc::make_mut(&mut self.drawing.elements);
+                elements[i] = Arc::new(new);
+                links::update(elements);
+                self.revision += 1;
+            }
+        }
+        if !press.down {
+            self.end_crop();
+        }
+    }
+
+    /// The drag is over: one undo step.
+    pub(crate) fn end_crop(&mut self) {
+        if let Some(grab) = self.crop_grab.take() {
+            if *grab.before != *self.drawing.elements {
+                self.history.record(grab.before, &self.drawing.elements);
+                self.revision += 1;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mirroring_twice_gives_the_window_back() {
+        let w = [0.25, 0.0, 0.5, 0.75];
+        assert_eq!(mirrored(w, [true, true]), [0.5, 0.25, 0.75, 1.0]);
+        assert_eq!(mirrored(mirrored(w, [true, false]), [true, false]), w);
+    }
+}

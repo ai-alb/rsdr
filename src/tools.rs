@@ -32,6 +32,8 @@ pub enum Tool {
     Lasso,
     /// Drag to point at things with a fading trail.
     Laser,
+    /// Drag the edges of the picture with this id.
+    Crop(u64),
     Draw(Shape),
 }
 
@@ -50,7 +52,7 @@ pub struct Draft {
 impl Draft {
     /// `number` is new for every shape: it is its id and fixes its wobble.
     pub fn new(shape: Shape, style: Style, number: u64, at: Point) -> Self {
-        Self { element: Element { id: number, shape, from: at, to: at, mid: Vec::new(), angle: 0.0, style, seed: number, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None }, targets: None, snapping: false, guides: Vec::new(), clicking: false }
+        Self { element: Element { id: number, shape, from: at, to: at, mid: Vec::new(), angle: 0.0, style, seed: number, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None, crop: None }, targets: None, snapping: false, guides: Vec::new(), clicking: false }
     }
 
     /// A sticky note being dragged to its size.

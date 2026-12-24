@@ -90,7 +90,7 @@ fn draw(made: &[shapes::Element], around: Rect, back: Option<Rgb>, scale: f64, w
     for element in made {
         let place = element.transform(view);
         if let Some((picture, frame)) = &element.picture {
-            image(&mut context, picture, place * *frame, element.alpha)?;
+            image(&mut context, picture, place * *frame, element.alpha, element.window)?;
         }
         context.set_transform(place);
         for item in element.items() {
@@ -135,7 +135,7 @@ fn color([r, g, b]: Rgb, alpha: f32) -> AlphaColor<Srgb> {
 }
 
 /// `unit`: from the unit square to the file's pixels.
-fn image(context: &mut RenderContext, picture: &Picture, unit: Affine, alpha: f32) -> Result<(), String> {
+fn image(context: &mut RenderContext, picture: &Picture, unit: Affine, alpha: f32, part: Rect) -> Result<(), String> {
     let [a, b, c, d, _, _] = unit.as_coeffs();
     // no more of the picture's pixels than it covers in the file
     let side = a.hypot(b).max(c.hypot(d)).ceil().clamp(1.0, MOST_SIDE) as u32;
@@ -144,7 +144,8 @@ fn image(context: &mut RenderContext, picture: &Picture, unit: Affine, alpha: f3
     let brush = ImageBrush { image: ImageSource::from_peniko_image_data(&data), sampler: ImageSampler::default().multiply_alpha(alpha) };
     context.set_transform(unit * Affine::scale_non_uniform(1.0 / f64::from(w), 1.0 / f64::from(h)));
     context.set_paint(PaintType::Image(brush));
-    context.fill_rect(&Rect::new(0.0, 0.0, f64::from(w), f64::from(h)));
+    let (w, h) = (f64::from(w), f64::from(h));
+    context.fill_rect(&Rect::new(part.x0 * w, part.y0 * h, part.x1 * w, part.y1 * h));
     Ok(())
 }
 

@@ -127,6 +127,25 @@ pub fn lasso(painter: &egui::Painter, origin: Pos2, view: View, lasso: &Lasso) {
     painter.add(Shape::line(line, Stroke::new(1.5, SEL)));
 }
 
+/// The edges of a picture being cropped, with a square to drag at each corner and side.
+pub fn crop(painter: &egui::Painter, origin: Pos2, view: View, e: &crate::doc::Element) {
+    let (r, turn) = (e.rect(), view.affine() * e.turn());
+    let screen = |x: f64, y: f64| {
+        let q = turn * Point::new(x, y);
+        origin + egui::vec2(q.x as f32, q.y as f32)
+    };
+    let corners = [screen(r.x0, r.y0), screen(r.x1, r.y0), screen(r.x1, r.y1), screen(r.x0, r.y1)];
+    painter.add(Shape::closed_line(corners.to_vec(), Stroke::new(1.5, SEL)));
+    let middle = r.center();
+    for x in [r.x0, middle.x, r.x1] {
+        for y in [r.y0, middle.y, r.y1] {
+            if x != middle.x || y != middle.y {
+                painter.rect_filled(egui::Rect::from_center_size(screen(x, y), egui::vec2(9.0, 9.0)), 2.0, SEL);
+            }
+        }
+    }
+}
+
 /// The laser's fading trail, and a dot where the pointer is if it is the tool.
 pub fn laser(painter: &egui::Painter, origin: Pos2, view: View, laser: &Laser, pointer: Option<Pos2>, now: f64) {
     let red = Color32::from_rgb(255, 40, 40);

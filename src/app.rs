@@ -80,6 +80,8 @@ pub struct App {
     pub(crate) erasing: Option<Eraser>,
     /// The loop being dragged with the lasso.
     pub(crate) lasso: Option<Lasso>,
+    /// The edge of a picture being cropped that is held.
+    pub(crate) crop_grab: Option<crate::crop::Grab>,
     pub(crate) laser: Laser,
     /// The draft as it is shown; replaced only when the draft changes.
     pub(crate) shown_draft: Option<Arc<doc::Element>>,
@@ -125,6 +127,7 @@ impl App {
             search: None,
             erasing: None,
             lasso: None,
+            crop_grab: None,
             laser: Laser::default(),
             shown_draft: None,
             next_seed: 1,
@@ -213,7 +216,13 @@ impl eframe::App for App {
                     ui.painter().image(id, rect, uv, egui::Color32::WHITE);
                 }
                 let guides = self.draft.as_ref().map_or_else(|| self.selection.guides(), Draft::guides);
-                overlay::paint(&ui.painter_at(rect), rect.min, self.view, &self.selection, &self.drawing, guides);
+                if let Tool::Crop(id) = self.tool {
+                    if let Some(e) = self.drawing.elements.iter().find(|e| e.id == id) {
+                        overlay::crop(&ui.painter_at(rect), rect.min, self.view, e);
+                    }
+                } else {
+                    overlay::paint(&ui.painter_at(rect), rect.min, self.view, &self.selection, &self.drawing, guides);
+                }
                 let attaching: Vec<u64> = match &self.shown_draft {
                     Some(draft) => draft.bind.iter().flatten().map(|b| b.id).collect(),
                     None => self.selection.attaching(&self.drawing),

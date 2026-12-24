@@ -7,6 +7,7 @@ mod book;
 mod canvas;
 mod clip;
 mod copy;
+mod crop;
 mod dnd;
 mod doc;
 mod draw;

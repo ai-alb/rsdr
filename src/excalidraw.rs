@@ -26,8 +26,6 @@ pub struct Scene {
     pub elements: Vec<Element>,
     /// Shapes of kinds there are none of here, or damaged ones.
     pub left_out: usize,
-    /// Pictures that were cropped there come in whole.
-    pub uncropped: usize,
 }
 
 /// Whether the text is meant as an Excalidraw drawing.
@@ -107,6 +105,7 @@ fn blank(shape: Shape, from: Point, to: Point, style: Style) -> Element {
         groups: Vec::new(),
         locked: false,
         note: None,
+        crop: None,
     }
 }
 
@@ -214,7 +213,6 @@ struct Reading<'a> {
     labels: HashMap<&'a str, &'a Value>,
     files: Option<&'a Value>,
     pictures: HashMap<&'a str, Arc<Picture>>,
-    uncropped: usize,
 }
 
 impl<'a> Reading<'a> {
@@ -329,27 +327,19 @@ impl<'a> Reading<'a> {
                 let picture = self.picture(v)?;
                 let scale = |i: usize| v.get("scale").and_then(|s| s.get(i)).and_then(Value::as_f64).unwrap_or(1.0);
                 let mirror = [scale(0) < 0.0, scale(1) < 0.0];
-                // cropped there: the whole picture, placed so the part that showed stays put
-                let mut shown = frame;
-                if let Some(c) = v.get("crop").filter(|c| c.is_object()) {
+                // their crop is in the picture's own pixels, as ours is in shares of it
+                let crop = v.get("crop").filter(|c| c.is_object()).and_then(|c| {
                     let of = |key: &str| number(c, key);
-                    if let (Some(x), Some(y), Some(w), Some(h), Some(full_w), Some(full_h)) = (of("x"), of("y"), of("width"), of("height"), of("naturalWidth"), of("naturalHeight")) {
-                        if w > 0.0 && h > 0.0 && full_w > 0.0 && full_h > 0.0 {
-                            let (sx, sy) = (size.width / w, size.height / h);
-                            let left = if mirror[0] { full_w - x - w } else { x };
-                            let top = if mirror[1] { full_h - y - h } else { y };
-                            let whole = Rect::from_origin_size(origin - Vec2::new(left * sx, top * sy), Size::new(full_w * sx, full_h * sy));
-                            let middle = Affine::rotate_about(angle, frame.center()) * whole.center();
-                            shown = Rect::from_center_size(middle, whole.size());
-                            self.uncropped += 1;
-                        }
-                    }
-                }
+                    let (x, y, w, h, full_w, full_h) = (of("x")?, of("y")?, of("width")?, of("height")?, of("naturalWidth")?, of("naturalHeight")?);
+                    let part = [x / full_w, y / full_h, (x + w) / full_w, (y + h) / full_h].map(|p: f64| p.clamp(0.0, 1.0));
+                    (part[2] - part[0] > 1e-6 && part[3] - part[1] > 1e-6).then_some(part)
+                });
                 let mut only = Style::default();
                 only.opacity = style.opacity;
-                let mut e = blank(Shape::Image, shown.origin(), Point::new(shown.x1, shown.y1), only);
+                let mut e = blank(Shape::Image, frame.origin(), Point::new(frame.x1, frame.y1), only);
                 e.angle = angle;
                 e.mirror = mirror;
+                e.crop = crop;
                 e.picture = Some(picture);
                 e
             }
@@ -397,7 +387,7 @@ pub fn read(text: &str) -> Result<Scene, String> {
     }
     let list = file.get("elements").and_then(Value::as_array).ok_or("The drawing has no list of shapes")?;
     let live: Vec<&Value> = list.iter().filter(|v| v.get("isDeleted").and_then(Value::as_bool) != Some(true)).collect();
-    let mut reading = Reading { ids: HashMap::new(), groups: HashMap::new(), labels: HashMap::new(), files: file.get("files"), pictures: HashMap::new(), uncropped: 0 };
+    let mut reading = Reading { ids: HashMap::new(), groups: HashMap::new(), labels: HashMap::new(), files: file.get("files"), pictures: HashMap::new() };
     for (n, &v) in live.iter().enumerate() {
         reading.ids.insert(string(v, "id"), n as u64 + 1);
     }
@@ -437,5 +427,5 @@ pub fn read(text: &str) -> Result<Scene, String> {
     for e in &mut elements {
         e.bind = e.bind.map(|b| b.filter(|b| kept.contains(&b.id)));
     }
-    Ok(Scene { elements, left_out, uncropped: reading.uncropped })
+    Ok(Scene { elements, left_out })
 }

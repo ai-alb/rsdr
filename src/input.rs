@@ -53,13 +53,13 @@ const REVEAL_ROOM: f64 = 80.0;
 impl App {
     /// A shape is being drawn, dragged or erased, so no other edit may start.
     pub(crate) fn busy(&self) -> bool {
-        self.draft.is_some() || self.selection.busy() || self.erasing.is_some() || self.lasso.is_some()
+        self.draft.is_some() || self.selection.busy() || self.erasing.is_some() || self.lasso.is_some() || self.crop_grab.is_some()
     }
 
     /// The mouse is in the middle of a change. Unlike `busy`, not so between the clicks of a
     /// line: the drawing is whole then, so it is saved and the hidden cards can be shown.
     pub(crate) fn dragging(&self) -> bool {
-        self.draft.as_ref().is_some_and(|d| !d.clicking) || self.selection.busy() || self.erasing.is_some()
+        self.draft.as_ref().is_some_and(|d| !d.clicking) || self.selection.busy() || self.erasing.is_some() || self.crop_grab.is_some()
     }
 
     pub(crate) fn set_tool(&mut self, tool: Tool) {
@@ -75,6 +75,7 @@ impl App {
 
     /// End the drag on the selection or with the eraser, if any, as one undo step.
     pub(crate) fn finish_gesture(&mut self) {
+        self.end_crop();
         self.finish_line();
         self.finish_drag();
         self.settle_link();
@@ -410,6 +411,7 @@ impl App {
 
         let now = ui.input(|i| i.time);
         let press = Press { space, shift, down, pressed: pressed && resp.contains_pointer(), pressed_at, at, now };
+        self.crop_gesture(&press, &to_drawing);
         self.point_gesture(&press, to_drawing);
 
         // on release, so a press that closed the text box does not open another at once
@@ -477,6 +479,7 @@ impl App {
                 // the ring is painted instead
                 Tool::Erase | Tool::Laser => egui::CursorIcon::None,
                 Tool::Text => egui::CursorIcon::Text,
+                Tool::Crop(_) => egui::CursorIcon::Default,
                 _ if at.is_some_and(|p| self.over_mark(p, origin)) => egui::CursorIcon::PointingHand,
                 _ => at.map_or(egui::CursorIcon::Default, |p| self.select_cursor(to_drawing(p))),
             };

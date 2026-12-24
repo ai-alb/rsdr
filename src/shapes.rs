@@ -40,6 +40,8 @@ pub struct Element {
     pub alpha: f32,
     /// A picture and where it goes: from the unit square to the coordinates of the items.
     pub picture: Option<(Arc<Picture>, Affine)>,
+    /// The part of the unit square that shows.
+    pub window: Rect,
 }
 
 impl Element {
@@ -48,7 +50,7 @@ impl Element {
         for item in &mut items {
             item.path.apply_affine(Affine::translate(-origin));
         }
-        Self { bounds, origin, items, big, alpha: 1.0, picture: None }
+        Self { bounds, origin, items, big, alpha: 1.0, picture: None, window: Rect::new(0.0, 0.0, 1.0, 1.0) }
     }
 
     /// The colours as a dark canvas shows them, for a dark export. A picture keeps its own.
@@ -62,16 +64,21 @@ impl Element {
         }
     }
 
-    /// A picture filling `rect`, then turned.
-    pub fn framed(picture: Arc<Picture>, rect: Rect, turn: Affine, mirror: [bool; 2], opacity: u8) -> Self {
+    /// The `window` of a picture filling `rect`, then turned.
+    pub fn framed(picture: Arc<Picture>, rect: Rect, turn: Affine, mirror: [bool; 2], opacity: u8, window: [f64; 4]) -> Self {
         let frame = turn * Affine::translate(rect.origin().to_vec2()) * Affine::scale_non_uniform(rect.width(), rect.height());
         // mirrored within the unit square the picture is drawn into
         let way = |m: bool| if m { -1.0 } else { 1.0 };
         let shift = |m: bool| if m { 1.0 } else { 0.0 };
         let frame = frame * Affine::new([way(mirror[0]), 0.0, 0.0, way(mirror[1]), shift(mirror[0]), shift(mirror[1])]);
-        let bounds = frame.transform_rect_bbox(Rect::new(0.0, 0.0, 1.0, 1.0));
+        // from the picture's own unit square: its window is the one that fills the box
+        let [l, t, r, b] = window;
+        let frame = frame * Affine::scale_non_uniform(1.0 / (r - l), 1.0 / (b - t)) * Affine::translate((-l, -t));
+        let window = Rect::new(l, t, r, b);
+        let bounds = frame.transform_rect_bbox(window);
         let mut made = Self::new(bounds, Vec::new(), false);
         made.picture = Some((picture, Affine::translate(-made.origin) * frame));
+        made.window = window;
         made.alpha = f32::from(opacity.min(100)) / 100.0;
         made
     }

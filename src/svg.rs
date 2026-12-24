@@ -38,7 +38,7 @@ pub fn write(elements: &[std::sync::Arc<Element>], word: bool, clear: bool, dark
             let _ = writeln!(out, "<g opacity=\"{}\">", number(f64::from(element.alpha)));
         }
         if let Some((picture, frame)) = &element.picture {
-            image(&mut out, picture, place * *frame, number_of)?;
+            image(&mut out, picture, place * *frame, number_of, element.window)?;
         }
         if word && !source.text.is_empty() && (source.shape == Shape::Text || source.shape.is_box() || source.shape.is_line()) {
             // drawn without its text, which follows as text; the same seed gives the same wobble
@@ -146,11 +146,21 @@ fn escaped(text: &str) -> String {
 }
 
 /// `unit`: from the unit square to the page.
-fn image(out: &mut String, picture: &Picture, unit: Affine, number_of: usize) -> Result<(), String> {
+fn image(out: &mut String, picture: &Picture, unit: Affine, number_of: usize, part: vello_common::kurbo::Rect) -> Result<(), String> {
     let (w, h) = (f64::from(picture.width), f64::from(picture.height));
     let [a, b, c, d, e, f] = (unit * Affine::scale_non_uniform(1.0 / w, 1.0 / h)).as_coeffs();
     // the four factors are tiny for a large picture: more decimals than for a point
     let matrix = format!("matrix({a:.9} {b:.9} {c:.9} {d:.9} {} {})", number(e), number(f));
+    if part != vello_common::kurbo::Rect::new(0.0, 0.0, 1.0, 1.0) {
+        // an inner frame shows only what is inside it
+        let (x, y) = (number(part.x0 * w), number(part.y0 * h));
+        let (wide, high) = (number(part.width() * w), number(part.height() * h));
+        let _ = write!(out, "<g transform=\"{matrix}\"><svg x=\"{x}\" y=\"{y}\" width=\"{wide}\" height=\"{high}\" viewBox=\"{x} {y} {wide} {high}\" preserveAspectRatio=\"none\">");
+        let flat = Affine::scale_non_uniform(w, h);
+        image(out, picture, flat, number_of, vello_common::kurbo::Rect::new(0.0, 0.0, 1.0, 1.0))?;
+        out.push_str("</svg></g>\n");
+        return Ok(());
+    }
     if let Some(vectors) = picture.as_vectors(&format!("p{number_of}-")) {
         let _ = writeln!(out, "<g transform=\"{matrix}\">{}</g>", vectors?);
         return Ok(());

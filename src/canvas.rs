@@ -250,9 +250,12 @@ impl Canvas {
                     Some(image) => {
                         let pixels = Affine::scale_non_uniform(1.0 / f64::from(image.width), 1.0 / f64::from(image.height));
                         let brush = ImageBrush::new(image).multiply_alpha(self.elements[i].alpha);
-                        self.frame.draw_image(brush.as_ref(), at * *frame * pixels);
+                        let w = self.elements[i].window;
+                        let (wide, high) = (f64::from(image.width), f64::from(image.height));
+                        let part = vello_common::kurbo::Rect::new(w.x0 * wide, w.y0 * high, w.x1 * wide, w.y1 * high);
+                        self.frame.fill(vello::peniko::Fill::NonZero, at * *frame * pixels, brush.as_ref(), None, &part);
                     }
-                    None => self.frame.fill(vello::peniko::Fill::NonZero, at * *frame, color(WAITING), None, &unit()),
+                    None => self.frame.fill(vello::peniko::Fill::NonZero, at * *frame, color(WAITING), None, &self.elements[i].window),
                 }
                 continue;
             }
