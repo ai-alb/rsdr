@@ -82,10 +82,10 @@ pub const CIRCLE: Symbol = on(24, &["M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"]);
 pub const STRAIGHTEN: Symbol = on(24, &["M3 19a2 2 0 1 0 4 0a2 2 0 1 0 -4 0", "M17 5a2 2 0 1 0 4 0a2 2 0 1 0 -4 0", "M6.5 17.5l11 -11"]);
 pub const FILE_OUT: Symbol = on(24, &["M14 3v4a1 1 0 0 0 1 1h4", "M11.5 21h-4.5a2 2 0 0 1 -2 -2v-14a2 2 0 0 1 2 -2h7l5 5v5", "M14 18h7", "M18 15l3 3l-3 3"]);
 pub const MORE: Symbol = on(24, &["M4 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0", "M11 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0", "M18 12a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"]);
-/// Two arrows squeezing a line: smaller, looking the same.
-pub const TO_JXL: Symbol = on(24, &["M4 12h16", "M12 3v6", "M9 6l3 3l3 -3", "M12 21v-6", "M9 18l3 -3l3 3"]);
-/// A cut gem: nothing is lost.
-pub const TO_JXL_LOSSLESS: Symbol = on(24, &["M6 5h12l3 5l-9 10l-9 -10z", "M3 10h18", "M10 10l2 10l2 -10", "M9 5l1 5", "M15 5l-1 5"]);
+/// A file with a down arrow: stored smaller.
+pub const TO_JXL: Symbol = on(24, &["M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z", "M14 2v4a2 2 0 0 0 2 2h4", "M12 18v-6", "M9 15l3 3l3 -3"]);
+/// A file with a tick: nothing is lost.
+pub const TO_JXL_LOSSLESS: Symbol = on(24, &["M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z", "M14 2v4a2 2 0 0 0 2 2h4", "M9 15l2 2l4 -4"]);
 pub const HEAD_START: Symbol = on(24, &["M4 12h16", "M9 7l-5 5l5 5"]);
 pub const HEAD_END: Symbol = on(24, &["M4 12h16", "M15 7l5 5l-5 5"]);
 pub const HEAD_BOTH: Symbol = on(24, &["M4 12h16", "M9 7l-5 5l5 5", "M15 7l5 5l-5 5"]);
