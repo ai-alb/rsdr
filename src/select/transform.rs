@@ -121,7 +121,7 @@ pub(super) fn scaled(e: &Element, scale: Scale) -> Element {
 /// A picture dragged past the opposite side is shown mirrored that way. Other shapes are
 /// mirrored by their points.
 fn mirror_crossed(new: &mut Element, scale: Scale) {
-    if new.shape == Shape::Image {
+    if matches!(new.shape, Shape::Image | Shape::Path) {
         new.mirror[0] ^= scale.x < 0.0;
         new.mirror[1] ^= scale.y < 0.0;
     }

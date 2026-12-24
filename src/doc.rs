@@ -24,6 +24,8 @@ pub enum Shape {
     Image,
     /// A named area; moving it moves what is in it. `text` is its name.
     Frame,
+    /// One painted path from an SVG, filling the box from `from` to `to`.
+    Path,
 }
 
 impl Shape {
@@ -227,9 +229,9 @@ impl Prop {
             _ if shape == Shape::Image => matches!(self, Prop::Opacity(_)),
             // a text's colour is its stroke
             Prop::Ink(_) => shape.is_box() || shape.is_line(),
-            Prop::Background(_) | Prop::Fill(_) => shape.is_box(),
+            Prop::Background(_) | Prop::Fill(_) => shape.is_box() || shape == Shape::Path,
             // a freehand stroke is hand-drawn already
-            Prop::Look(_) => shape != Shape::Pen && shape != Shape::Text,
+            Prop::Look(_) => !matches!(shape, Shape::Pen | Shape::Text | Shape::Path),
             Prop::Round(_) => matches!(shape, Shape::Rectangle | Shape::Diamond),
             Prop::Heads(..) => shape == Shape::Arrow,
             Prop::Line(_) => shape.is_line(),
@@ -332,6 +334,8 @@ pub struct Element {
     pub crop: Option<crate::crop::Window>,
     /// The frame it is in: that element's id. See `frames`.
     pub frame: Option<u64>,
+    /// Path elements only: the curves, across the unit square.
+    pub outline: Option<Arc<crate::vector::Outline>>,
 }
 
 /// Most groups one element can be in.

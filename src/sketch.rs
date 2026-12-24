@@ -36,6 +36,9 @@ fn build(e: &Element, letters: bool) -> shapes::Element {
     if let Some(picture) = &e.picture {
         return shapes::Element::framed(picture.clone(), e.rect(), e.turn(), e.mirror, e.style.opacity, crate::crop::window(e));
     }
+    if let Some(path) = &e.outline {
+        return outlined(e, path);
+    }
     let style = e.style;
     let amount = style.look.amount();
     // separate generators, so a changing number of hachure lines does not reshuffle the outline
@@ -153,6 +156,28 @@ fn build(e: &Element, letters: bool) -> shapes::Element {
     let margin = style.width + 2.0;
     let bounds = items.iter().map(|i| i.path.bounding_box()).reduce(|a, b| a.union(b)).unwrap_or_else(|| e.rect());
     let big = items.iter().map(|i| i.path.elements().len()).sum::<usize>() >= BIG;
+    let mut made = shapes::Element::new(bounds.inflate(margin, margin), items, big);
+    made.alpha = f32::from(style.opacity.min(100)) / 100.0;
+    made
+}
+
+/// A path from an SVG: its fill, then its outline, if it has a width.
+fn outlined(e: &Element, outline: &crate::vector::Outline) -> shapes::Element {
+    let style = e.style;
+    let mut path = outline.in_box(e.rect(), e.mirror);
+    if e.angle != 0.0 {
+        path.apply_affine(e.turn());
+    }
+    let bounds = path.bounding_box();
+    let mut items = Vec::new();
+    if style.fill != Fill::None {
+        items.push(Item { path: path.clone(), paint: Paint::Fill, color: style.fill_color });
+    }
+    if style.width > 0.0 {
+        items.push(Item { path: dashed(path, style.dash, style.width), paint: Paint::Stroke(style.width), color: style.stroke });
+    }
+    let big = items.iter().map(|i| i.path.elements().len()).sum::<usize>() >= BIG;
+    let margin = style.width + 2.0;
     let mut made = shapes::Element::new(bounds.inflate(margin, margin), items, big);
     made.alpha = f32::from(style.opacity.min(100)) / 100.0;
     made
@@ -486,7 +511,7 @@ mod tests {
 
     fn made(shape: Shape, fill: Fill, look: Look) -> shapes::Element {
         let style = Style { fill, look, ..Style::default() };
-        element(&Element { id: 7, shape, from: Point::new(500.0, 400.0), to: Point::new(700.0, 520.0), mid: Vec::new(), angle: 0.0, style, seed: 7, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None, crop: None, frame: None })
+        element(&Element { id: 7, shape, from: Point::new(500.0, 400.0), to: Point::new(700.0, 520.0), mid: Vec::new(), angle: 0.0, style, seed: 7, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None, crop: None, frame: None, outline: None })
     }
 
     #[test]
@@ -519,7 +544,7 @@ mod tests {
     fn corners_dashes_and_opacity() {
         let of = |round, dash, look, opacity| {
             let style = Style { round, dash, look, opacity, fill: Fill::Hatch, ..Style::default() };
-            element(&Element { id: 1, shape: Shape::Rectangle, from: Point::ZERO, to: Point::new(200.0, 120.0), mid: Vec::new(), angle: 0.0, style, seed: 1, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None, crop: None, frame: None })
+            element(&Element { id: 1, shape: Shape::Rectangle, from: Point::ZERO, to: Point::new(200.0, 120.0), mid: Vec::new(), angle: 0.0, style, seed: 1, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None, crop: None, frame: None, outline: None })
         };
         let moves = |e: &shapes::Element| e.items()[1].path.elements().iter().filter(|p| matches!(p, kurbo::PathEl::MoveTo(_))).count();
         assert_eq!(moves(&of(false, Dash::Solid, Look::Clean, 100)), 1);
@@ -548,7 +573,7 @@ mod tests {
         use Head::*;
         let of = |shape, tail, head| {
             let style = Style { tail, head, ..Style::default() };
-            element(&Element { id: 1, shape, from: Point::ZERO, to: Point::new(200.0, 0.0), mid: Vec::new(), angle: 0.0, style, seed: 1, text: String::new(), bind: [Option::None; 2], pins: Vec::new(), picture: Option::None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None, crop: None, frame: None })
+            element(&Element { id: 1, shape, from: Point::ZERO, to: Point::new(200.0, 0.0), mid: Vec::new(), angle: 0.0, style, seed: 1, text: String::new(), bind: [Option::None; 2], pins: Vec::new(), picture: Option::None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None, crop: None, frame: None, outline: None })
         };
         let bare = of(Shape::Arrow, None, None).items()[0].path.elements().len();
         for kind in [Open, Double, Half, Triangle, HollowTriangle, Diamond, HollowDiamond, Dot, HollowDot, Bar, Crow, Cross] {

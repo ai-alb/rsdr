@@ -110,6 +110,9 @@ impl App {
         if self.selection.elements(&self.drawing).any(|e| e.picture.is_some()) && line(ui, "Picture to 100 %", &self.keymap.label(Act::FullSize)) {
             self.original_size();
         }
+        if self.can_convert() && line(ui, "Convert to shapes", "") {
+            self.convert_to_shapes();
+        }
         // it throws pixels away, so it is red
         if self.can_apply_crop() && line_red(ui, "Apply crop (delete hidden parts)") {
             self.apply_crop();

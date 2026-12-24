@@ -1,9 +1,6 @@
 //! An SVG taken apart into outlines, for `Convert to shapes`. Coordinates run from 0 to 1
 //! across the picture, so an outline moves and stretches like the picture did.
 
-// not yet used: the shape that draws these comes next
-#![allow(dead_code)]
-
 use resvg::tiny_skia::{PathSegment, Point};
 use resvg::usvg::{self, Node, Paint};
 use serde_json::{json, Value};

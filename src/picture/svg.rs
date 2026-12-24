@@ -31,6 +31,11 @@ fn tree(bytes: &[u8], fonts: bool) -> Result<usvg::Tree, String> {
     usvg::Tree::from_data(bytes, &usvg::Options::default(), &resolvers).map_err(|e| format!("the SVG cannot be read: {e}"))
 }
 
+/// The parsed file, with its text as outlines.
+pub fn parsed(bytes: &[u8]) -> Result<usvg::Tree, String> {
+    tree(bytes, true)
+}
+
 /// The size it states, made smaller if a side is over `LARGEST`. No fonts are needed for it.
 pub fn size(bytes: &[u8]) -> Result<(u32, u32), String> {
     let size = std::panic::catch_unwind(|| tree(bytes, false).map(|t| t.size())).map_err(|_| "the SVG cannot be read")??;

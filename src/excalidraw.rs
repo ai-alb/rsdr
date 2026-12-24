@@ -107,6 +107,7 @@ fn blank(shape: Shape, from: Point, to: Point, style: Style) -> Element {
         note: None,
         crop: None,
         frame: None,
+        outline: None,
     }
 }
 

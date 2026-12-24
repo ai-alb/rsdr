@@ -9,6 +9,7 @@ mod bindings;
 mod book;
 mod canvas;
 mod clip;
+mod convert;
 mod copy;
 mod crop;
 mod dnd;

@@ -60,7 +60,7 @@ impl Draft {
     /// `number` is new for every shape: it is its id and fixes its wobble.
     pub fn new(shape: Shape, style: Style, number: u64, at: Point) -> Self {
         let style = if shape == Shape::Frame { frame_style(style) } else { style };
-        Self { element: Element { id: number, shape, from: at, to: at, mid: Vec::new(), angle: 0.0, style, seed: number, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None, crop: None, frame: None }, targets: None, snapping: false, guides: Vec::new(), clicking: false }
+        Self { element: Element { id: number, shape, from: at, to: at, mid: Vec::new(), angle: 0.0, style, seed: number, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None, crop: None, frame: None, outline: None }, targets: None, snapping: false, guides: Vec::new(), clicking: false }
     }
 
     /// A sticky note being dragged to its size.

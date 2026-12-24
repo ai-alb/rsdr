@@ -128,7 +128,7 @@ pub fn flip(selection: &Selection, drawing: &mut Document, across: bool) -> bool
         // lines carry their turn in their points; a box turns the other way round
         new.angle = -new.angle;
         // a picture's pixels are not points: it has to be told
-        if new.picture.is_some() {
+        if new.picture.is_some() || new.outline.is_some() {
             let side = usize::from(!across);
             new.mirror[side] = !new.mirror[side];
         }
@@ -192,7 +192,7 @@ mod tests {
         let mut d = Document::default();
         for id in 1..=n {
             let from = Point::new(id as f64 * 100.0, 0.0);
-            d.add(Element { id, shape: Shape::Line, from, to: from + Vec2::new(40.0, 10.0), mid: Vec::new(), angle: 0.0, style: Style::default(), seed: id, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None, crop: None, frame: None });
+            d.add(Element { id, shape: Shape::Line, from, to: from + Vec2::new(40.0, 10.0), mid: Vec::new(), angle: 0.0, style: Style::default(), seed: id, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None, crop: None, frame: None, outline: None });
         }
         d
     }

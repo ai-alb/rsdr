@@ -545,6 +545,12 @@ impl App {
                 self.files.note = "Press on the file button and drag it to another window".into();
             }
         }
+        if self.can_convert() {
+            heading(ui, "Vector");
+            if ui.button("Convert to shapes").on_hover_text("Make each path of the SVG a shape that can be moved and recoloured").clicked() {
+                self.convert_to_shapes();
+            }
+        }
         heading(ui, "Lock");
         if widgets::button(ui, Icon::Drawn(sym::LOCK), false, &format!("{}. Right-click it to unlock", self.keymap.tip("Keep it where it is: it cannot be picked or erased", Act::Lock))).clicked() {
             self.lock();
