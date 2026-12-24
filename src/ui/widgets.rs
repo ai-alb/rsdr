@@ -174,10 +174,33 @@ pub fn chip(ui: &mut egui::Ui, text: &str, size: f32, min: Vec2, chosen: bool, r
     resp.on_hover_text(tip)
 }
 
-/// The small name above a group of buttons.
+/// The name above a group of buttons, with a line over every group but the first.
 pub fn heading(ui: &mut egui::Ui, text: &str) {
-    ui.add_space(5.0);
-    ui.label(egui::RichText::new(text).size(12.0));
+    let p = paint_of(ui);
+    if ui.min_rect().height() > 0.0 {
+        ui.add_space(6.0);
+        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
+        ui.painter().hline(rect.x_range(), rect.center().y, Stroke::new(1.0, p.accent.gamma_multiply(0.45)));
+        ui.add_space(3.0);
+    }
+    ui.label(egui::RichText::new(text).size(13.5).color(p.accent));
+}
+
+/// Names on the left and their values on the right, in one shaded box.
+pub fn facts(ui: &mut egui::Ui, rows: &[(&str, String)]) {
+    const ROW: f32 = 24.0;
+    let p = paint_of(ui);
+    let width = ui.available_width();
+    let (card, _) = ui.allocate_exact_size(vec2(width, ROW * rows.len() as f32), Sense::hover());
+    ui.painter().rect_filled(card, 8.0, p.button);
+    for (i, (name, value)) in rows.iter().enumerate() {
+        let row = Rect::from_min_size(card.min + vec2(0.0, ROW * i as f32), vec2(width, ROW));
+        if i > 0 {
+            ui.painter().hline(row.shrink2(vec2(8.0, 0.0)).x_range(), row.top(), Stroke::new(1.0, p.line));
+        }
+        ui.painter().text(row.left_center() + vec2(8.0, 0.0), Align2::LEFT_CENTER, *name, FontId::proportional(12.0), p.faint);
+        ui.painter().text(row.right_center() - vec2(8.0, 0.0), Align2::RIGHT_CENTER, value, FontId::proportional(13.0), p.text);
+    }
 }
 
 /// One button per choice, side by side; the chosen one is highlighted.

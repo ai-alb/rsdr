@@ -251,20 +251,19 @@ impl App {
         let Some(picture) = &e.picture else { return };
         let (width, height) = (picture.width, picture.height);
         heading(ui, "Picture");
-        ui.label(format!("Type: {}", picture.kind()));
-        ui.label(format!("Resolution: {width} \u{d7} {height} px"));
-        ui.label(format!("Megapixels: {:.1}", f64::from(width) * f64::from(height) / 1e6));
-        ui.label(format!("File size: {}", size_text(picture.bytes.len())));
         // as seen at this zoom, like Shift+O; the two sides differ once stretched
         let shown = e.rect();
         let percent = 100.0 * self.view.zoom;
         let (across, down) = (shown.width() / f64::from(width) * percent, shown.height() / f64::from(height) * percent);
-        if (across - down).abs() < 0.5 {
-            ui.label(format!("Scale: {across:.0} %"));
-        } else {
-            ui.label(format!("Scale: {across:.0} % \u{d7} {down:.0} %"));
-        }
-        ui.label(format!("Angle: {:.1}\u{b0}", e.angle.to_degrees()));
+        let scale = if (across - down).abs() < 0.5 { format!("{across:.0} %") } else { format!("{across:.0} % \u{d7} {down:.0} %") };
+        widgets::facts(ui, &[
+            ("Type", picture.kind().to_string()),
+            ("Resolution", format!("{width} \u{d7} {height} px")),
+            ("Megapixels", format!("{:.1}", f64::from(width) * f64::from(height) / 1e6)),
+            ("File size", size_text(picture.bytes.len())),
+            ("Scale", scale),
+            ("Angle", format!("{:.1}\u{b0}", e.angle.to_degrees())),
+        ]);
         if self.can_reset_crop() && ui.button("Show whole picture").on_hover_text("Undo the crop: the hidden parts come back").clicked() {
             self.reset_crop();
         }
