@@ -37,6 +37,8 @@ impl Jxl {
     }
 }
 
+/// Why a picture is kept when the encoder panics.
+pub const CRASHED: &str = "the encoder crashed";
 /// Butteraugli distance of the lossy mode.
 const DISTANCE: f32 = 1.0;
 /// The encoder needs many times the picture's size in memory: past this it refuses, and the
@@ -58,7 +60,7 @@ pub fn smaller(picture: &Picture, mode: Jxl) -> Result<(Picture, usize), &'stati
         let pool = pool().ok_or("the encoder could not start")?;
         pool.install(|| encoded(&picture.bytes, mode))
     };
-    let bytes = std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).map_err(|_| "the encoder crashed")??;
+    let bytes = std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).map_err(|_| CRASHED)??;
     let mut new = Picture::new(bytes).map_err(|_| "the result could not be shown")?;
     if (new.width, new.height) != (picture.width, picture.height) {
         return Err("the result had another size");

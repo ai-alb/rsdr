@@ -45,6 +45,8 @@ struct Outcome {
     new: HashMap<u64, Arc<Picture>>,
     /// How many pictures are kept as they are, by the reason.
     kept: BTreeMap<&'static str, usize>,
+    /// Which picture crashed the encoder last and what was said; empty if none did.
+    crash: String,
     /// Bytes of all the pictures, and of them as they would be.
     before: usize,
     after: usize,
@@ -83,7 +85,7 @@ fn start(ctx: &egui::Context, mode: Jxl, pictures: Vec<Arc<Picture>>) -> Result<
     let total = pictures.len();
     let (count, stopped, ctx) = (done.clone(), stop.clone(), ctx.clone());
     let work = move || {
-        let mut outcome = Outcome { new: HashMap::new(), kept: BTreeMap::new(), before: 0, after: 0 };
+        let mut outcome = Outcome { new: HashMap::new(), kept: BTreeMap::new(), crash: String::new(), before: 0, after: 0 };
         for old in pictures {
             if stopped.load(Ordering::Relaxed) {
                 return;
@@ -95,6 +97,9 @@ fn start(ctx: &egui::Context, mode: Jxl, pictures: Vec<Arc<Picture>>) -> Result<
                     outcome.new.insert(old.id, Arc::new(new));
                 }
                 Err(why) => {
+                    if why == encode::CRASHED {
+                        outcome.crash = format!("{} {} x {}: {}", old.kind(), old.width, old.height, picture::last_crash());
+                    }
                     outcome.after += old.bytes.len();
                     *outcome.kept.entry(why).or_default() += 1;
                 }
@@ -174,6 +179,9 @@ impl App {
             };
             for (why, count) in outcome.iter().flat_map(|o| &o.kept) {
                 ui.label(format!("{count} kept: {why}"));
+            }
+            if let Some(o) = outcome.filter(|o| !o.crash.is_empty()) {
+                ui.label(&o.crash);
             }
             ui.add_space(12.0);
             ui.add_enabled_ui(outcome.is_some_and(|o| !o.new.is_empty()), |ui| {

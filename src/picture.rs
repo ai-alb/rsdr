@@ -27,6 +27,20 @@ const MOST_RUNNING: usize = 2;
 /// Name of the threads that read pictures.
 pub const THREAD: &str = "picture";
 
+/// What the last panic on a picture thread said. It is caught there, so this is the only
+/// place where the reason can be seen.
+static CRASH: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
+pub fn note_crash(text: String) {
+    if let Ok(mut last) = CRASH.lock() {
+        *last = text;
+    }
+}
+
+pub fn last_crash() -> String {
+    CRASH.lock().map(|last| last.clone()).unwrap_or_default()
+}
+
 /// A picture as it came in. Never altered; elements, undo steps and tabs share it.
 pub struct Picture {
     /// From the bytes and the origin, so the same picture from the same file is stored once.
