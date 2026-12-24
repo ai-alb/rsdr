@@ -1,8 +1,9 @@
-//! Links on shapes: the box in the side panel, the mark on the canvas, opening in the browser.
+//! Links on shapes: the box over the selected shape, the mark on the canvas, opening in the
+//! browser. Laid out as Excalidraw does it (`Hyperlink.tsx`).
 
 use std::sync::Arc;
 
-use eframe::egui::{self, vec2, Color32, Pos2, Stroke};
+use eframe::egui::{self, pos2, vec2, Align2, Color32, Pos2, Rect, Stroke, StrokeKind};
 use vello_common::kurbo::Point;
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
@@ -10,8 +11,8 @@ use windows_core::{HSTRING, PCWSTR};
 
 use crate::app::App;
 use crate::doc::Element;
-use crate::overlay::SEL;
-use crate::ui::widgets::{self, heading, BUTTON};
+use crate::ui::icons::Icon;
+use crate::ui::widgets::{self, BUTTON};
 
 /// The longest address that can be typed.
 const MOST: usize = 2000;
@@ -19,17 +20,30 @@ const MOST: usize = 2000;
 /// resize handle there), in screen points.
 const RADIUS: f32 = 8.0;
 const OUT: f32 = 18.0;
+/// The box: the width inside it, how far above the shape it floats, and how long it stays once
+/// the pointer has left both.
+const WIDTH: f32 = 370.0;
+const ABOVE: f32 = 43.0;
+const AWAY: f64 = 0.5;
 
-/// The address box of the side panel.
+/// The link box over the selected shape.
 #[derive(Default)]
 pub(crate) struct LinkBox {
-    /// The shape whose link is in the box.
+    /// The shape the box is for.
     id: Option<u64>,
     text: String,
     /// Typed, not yet put on the shape.
     dirty: bool,
-    /// `Ctrl+K`: show the panel and put the cursor in the box.
-    pub(crate) focus: bool,
+    /// `Ctrl+K` or the side panel's button asked for the address to be typed.
+    focus: bool,
+    /// The address is being typed.
+    pub(crate) editing: bool,
+    /// The cursor is still to go into the address.
+    grab: bool,
+    /// The pointer left: the box is gone until the shape is selected again.
+    hidden: bool,
+    /// Since when the pointer has been away.
+    away: Option<f64>,
 }
 
 fn field() -> egui::Id {
@@ -56,7 +70,7 @@ pub(crate) fn target(link: &str) -> Option<String> {
 
 impl App {
     /// The shape selected alone.
-    fn sole(&self) -> Option<&Arc<Element>> {
+    pub(crate) fn sole(&self) -> Option<&Arc<Element>> {
         let mut chosen = self.selection.elements(&self.drawing);
         match (chosen.next(), chosen.next()) {
             (Some(e), None) => Some(e),
@@ -82,15 +96,6 @@ impl App {
         self.revision += 1;
     }
 
-    /// Once a frame: a box left, or gone with its panel, is put on its shape.
-    pub(crate) fn link_frame(&mut self, ctx: &egui::Context) {
-        let left = !ctx.memory(|m| m.has_focus(field())) || self.sole().map(|e| e.id) != self.link_box.id;
-        if self.link_box.dirty && left {
-            self.settle_link();
-            ctx.request_repaint();
-        }
-    }
-
     pub(crate) fn ask_link(&mut self) {
         if self.sole().is_some() {
             self.link_box.focus = true;
@@ -100,34 +105,131 @@ impl App {
         }
     }
 
-    pub(crate) fn link_section(&mut self, ui: &mut egui::Ui) {
-        let Some((id, link)) = self.sole().map(|e| (e.id, e.link.clone())) else { return };
-        if self.link_box.id != Some(id) {
+    /// `Esc` in the address: keep what was typed and show it.
+    pub(crate) fn end_link_edit(&mut self) {
+        self.link_box.editing = false;
+        self.settle_link();
+    }
+
+    /// Where the shape is on screen.
+    fn on_screen(&self, e: &Element, origin: Pos2) -> Rect {
+        let area = e.extent();
+        let to_screen = self.view.affine() * e.turn();
+        let mut around = Rect::NOTHING;
+        for (x, y) in [(area.x0, area.y0), (area.x1, area.y0), (area.x1, area.y1), (area.x0, area.y1)] {
+            let p = to_screen * Point::new(x, y);
+            around.extend_with(origin + vec2(p.x as f32, p.y as f32));
+        }
+        around
+    }
+
+    /// Once a frame: the box over the selected shape. It shows for a shape with a link, and when
+    /// one is to be typed. `origin`: the canvas's corner in the window.
+    pub(crate) fn link_popup(&mut self, ctx: &egui::Context, origin: Pos2) {
+        // typed text whose box was left goes on its shape
+        let chosen = self.sole().map(|e| e.id);
+        if self.link_box.dirty && (chosen != self.link_box.id || !ctx.memory(|m| m.has_focus(field()))) {
             self.settle_link();
+            ctx.request_repaint();
             if self.link_box.dirty {
                 return;
             }
-            self.link_box = LinkBox { id: Some(id), text: link.clone(), dirty: false, focus: self.link_box.focus };
-        } else if !self.link_box.dirty {
-            // undo and redo change it under the box
-            self.link_box.text.clone_from(&link);
         }
-        heading(ui, "Link");
-        let edit = ui.add(egui::TextEdit::singleline(&mut self.link_box.text).id(field()).hint_text("Web address").desired_width(ui.available_width()).char_limit(MOST));
-        if edit.changed() {
-            self.link_box.dirty = true;
+        let Some((id, link, shape)) = self.sole().map(|e| (e.id, e.link.clone(), self.on_screen(e, origin))) else {
+            self.link_box = LinkBox::default();
+            return;
+        };
+        if self.link_box.id != Some(id) {
+            self.link_box = LinkBox { id: Some(id), focus: self.link_box.focus, ..LinkBox::default() };
         }
         if self.link_box.focus {
             self.link_box.focus = false;
-            edit.request_focus();
-            edit.scroll_to_me(None);
+            self.link_box.editing = true;
+            self.link_box.grab = true;
+            self.link_box.hidden = false;
+            self.link_box.text.clone_from(&link);
         }
-        if edit.lost_focus() {
-            self.settle_link();
+        // undo and redo change it under the box
+        if !self.link_box.editing {
+            self.link_box.text.clone_from(&link);
         }
-        if !link.is_empty() && widgets::chip(ui, "Open", 12.0, vec2(0.0, BUTTON), false, true, "Open in the browser; empty the box to remove the link").clicked() {
-            self.open_link(&link);
+        let pointer = ctx.input(|i| i.pointer.hover_pos());
+        if pointer.is_some_and(|p| !link.is_empty() && self.over_mark(p, origin)) {
+            self.link_box.hidden = false;
         }
+        let wanted = self.link_box.editing || (!link.is_empty() && !self.link_box.hidden);
+        // out of the way while the shape is dragged, or something else is open
+        if !wanted || self.busy() || self.typing.is_some() || self.chrome.menu || self.chrome.export.is_some() || egui::Popup::is_any_open(ctx) {
+            return;
+        }
+        // under the shape when there is no room over it
+        let over = shape.top() - ABOVE - 50.0 > ctx.content_rect().top() + 56.0;
+        let (pivot, at) = if over { (Align2::CENTER_BOTTOM, pos2(shape.center().x, shape.top() - ABOVE)) } else { (Align2::CENTER_TOP, pos2(shape.center().x, shape.bottom() + 16.0)) };
+        let dark = self.dark;
+        let shown = egui::Area::new(egui::Id::unique("link-popup")).order(egui::Order::Middle).pivot(pivot).fixed_pos(at).show(ctx, |ui| {
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+            widgets::frame(dark, 5.0).show(ui, |ui| self.link_row(ui, &link));
+        });
+        // gone a moment after the pointer leaves the shape and the box
+        let keep = shown.response.rect.union(shape).expand(15.0);
+        let (now, moving) = ctx.input(|i| (i.time, i.pointer.is_moving()));
+        if self.link_box.editing || pointer.is_none_or(|p| keep.contains(p)) {
+            self.link_box.away = None;
+        } else if moving || self.link_box.away.is_some() {
+            let since = *self.link_box.away.get_or_insert(now);
+            if now - since >= AWAY {
+                self.link_box.hidden = true;
+                self.link_box.away = None;
+                ctx.request_repaint();
+            } else {
+                ctx.request_repaint_after(std::time::Duration::from_secs_f64(AWAY - (now - since)));
+            }
+        }
+    }
+
+    /// The address, or the place to type it, then the buttons to change and remove it.
+    fn link_row(&mut self, ui: &mut egui::Ui, link: &str) {
+        let accent = widgets::colors(self.dark).accent;
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 4.0;
+            let room = vec2(WIDTH - 2.0 * (BUTTON + 4.0), BUTTON);
+            ui.allocate_ui_with_layout(room, egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.set_min_size(room);
+                ui.add_space(8.0);
+                if self.link_box.editing {
+                    let edit = ui.add(egui::TextEdit::singleline(&mut self.link_box.text).id(field()).frame(egui::Frame::NONE).hint_text("Type or paste your link here").desired_width(room.x - 16.0).char_limit(MOST));
+                    if edit.changed() {
+                        self.link_box.dirty = true;
+                    }
+                    if self.link_box.grab {
+                        edit.request_focus();
+                        self.link_box.grab = !edit.has_focus();
+                    } else if edit.lost_focus() {
+                        self.end_link_edit();
+                    }
+                } else if link.is_empty() {
+                    ui.weak("No link is set");
+                } else {
+                    let mut shown: String = link.chars().take(40).collect();
+                    if shown.len() < link.len() {
+                        shown.push('\u{2026}');
+                    }
+                    let words = egui::RichText::new(shown).size(13.0).color(accent).underline();
+                    if ui.add(egui::Button::new(words).frame(false)).on_hover_text(format!("Open {link}")).clicked() {
+                        self.open_link(link);
+                    }
+                }
+            });
+            if !self.link_box.editing && widgets::button(ui, Icon::Pen, false, "Change the link (Ctrl+K)").clicked() {
+                self.ask_link();
+                ui.ctx().request_repaint();
+            }
+            if !link.is_empty() && widgets::button(ui, Icon::Delete, false, "Remove the link").clicked() {
+                self.link_box.text.clear();
+                self.link_box.dirty = true;
+                self.end_link_edit();
+            }
+        });
     }
 
     fn open_link(&mut self, link: &str) {
@@ -173,12 +275,15 @@ impl App {
             if !painter.clip_rect().expand(RADIUS).contains(at) {
                 continue;
             }
-            painter.circle_filled(at, RADIUS, SEL);
-            // an arrow leaving to the top right
-            let pen = Stroke::new(1.5, Color32::WHITE);
-            painter.line_segment([at + vec2(-3.0, 3.0), at + vec2(3.0, -3.0)], pen);
-            painter.line_segment([at + vec2(-1.0, -3.0), at + vec2(3.0, -3.0)], pen);
-            painter.line_segment([at + vec2(3.0, -3.0), at + vec2(3.0, 1.0)], pen);
+            let paint = widgets::colors(self.dark);
+            let back = Rect::from_center_size(at, egui::Vec2::splat(2.0 * RADIUS));
+            painter.rect_filled(back, 4.0, paint.card);
+            painter.rect_stroke(back, 4.0, Stroke::new(1.0, paint.line), StrokeKind::Inside);
+            let pen = Stroke::new(1.5, paint.accent);
+            let line = |points: &[(f32, f32)]| painter.line(points.iter().map(|&(x, y)| at + vec2(x, y)).collect(), pen);
+            line(&[(-1.0, -3.0), (-4.0, -3.0), (-4.0, 4.0), (3.0, 4.0), (3.0, 1.0)]);
+            line(&[(-0.5, 0.5), (4.0, -4.0)]);
+            line(&[(1.0, -4.0), (4.0, -4.0), (4.0, -1.0)]);
         }
         let Some(pointer) = pointer else { return };
         if let Some(e) = self.marked(pointer, origin) {

@@ -77,11 +77,6 @@ impl App {
             self.chrome.sides = TOP | LEFT | RIGHT | BOTTOM;
             return;
         }
-        // Ctrl+K asks for the panel with the link box
-        if self.link_box.focus {
-            self.chrome.sides |= LEFT;
-            return;
-        }
         // an open colour picker or a box being typed into keeps its card
         if egui::Popup::is_any_open(ctx) || (self.typing.is_none() && ctx.text_edit_focused()) {
             return;

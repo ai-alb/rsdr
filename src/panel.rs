@@ -215,7 +215,6 @@ impl App {
         self.style_sections(ui, style, &kinds);
         if !self.selection.is_empty() {
             self.selection_sections(ui);
-            self.link_section(ui);
         }
     }
 
@@ -435,6 +434,12 @@ impl App {
             }
             if widgets::button(ui, Icon::Delete, false, "Delete the selected shapes (Del or Backspace)").clicked() {
                 self.edit(|s, d| s.delete(d));
+            }
+            if let Some(linked) = self.sole().map(|e| !e.link.is_empty()) {
+                if widgets::button(ui, Icon::Link, linked, "Link (Ctrl+K)").clicked() {
+                    self.ask_link();
+                    ui.ctx().request_repaint();
+                }
             }
             for (across, icon, tip) in [(true, Icon::FlipH, "Mirror left to right (Shift+H)"), (false, Icon::FlipV, "Mirror top to bottom (Shift+V)")] {
                 if widgets::button(ui, icon, false, tip).clicked() {

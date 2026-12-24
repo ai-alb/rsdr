@@ -219,7 +219,7 @@ impl eframe::App for App {
         self.text_box(ui.ctx(), canvas_rect);
         self.take_drops(ui.ctx(), canvas_rect.min);
         self.take_arrivals();
-        self.link_frame(ui.ctx());
+        self.link_popup(ui.ctx(), canvas_rect.min);
         self.export_window(ui.ctx());
         self.autosave();
         self.file_dialogs(ui.ctx(), frame);

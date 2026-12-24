@@ -70,6 +70,11 @@ impl App {
 
     /// Edit, view and tool keys. Returns the zoom or fit asked for.
     pub(crate) fn keys(&mut self, ctx: &egui::Context) -> Option<Command> {
+        // `egui` has already taken the cursor out of the address: the selection must stay
+        if self.link_box.editing && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+            self.end_link_edit();
+            return None;
+        }
         // letters and Backspace typed into a name box are not commands
         if ctx.text_edit_focused() {
             return None;
