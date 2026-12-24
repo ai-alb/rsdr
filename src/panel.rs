@@ -97,18 +97,27 @@ fn heads(ui: &mut egui::Ui, tail: Head, head: Head) -> Option<(Head, Head)> {
     })
 }
 
-/// Like `widgets::choices`, with letters in place of icons.
-fn words<T: PartialEq + Copy>(ui: &mut egui::Ui, title: &str, now: T, list: &[(T, &str, &str)]) -> Option<T> {
+/// Like `widgets::choices`, with letters in place of icons, for sizes in rising order: here the
+/// wheel up takes the next bigger one, as on the number field under the row.
+fn words<T: PartialOrd + Copy>(ui: &mut egui::Ui, title: &str, now: T, list: &[(T, &str, &str)]) -> Option<T> {
     let mut picked = None;
+    let mut over = false;
     heading(ui, title);
     ui.horizontal_wrapped(|ui| {
         for &(value, name, tip) in list {
-            if widgets::chip(ui, name, 12.0, egui::vec2(BUTTON, BUTTON), now == value, true, tip).clicked() {
+            let resp = widgets::chip(ui, name, 12.0, egui::vec2(BUTTON, BUTTON), now == value, true, tip);
+            over |= resp.contains_pointer();
+            if resp.clicked() {
                 picked = Some(value);
             }
         }
     });
-    picked
+    // from a size between two buttons too
+    match widgets::notches_if(ui, over) {
+        0 => picked,
+        turned if turned > 0 => list.iter().map(|c| c.0).find(|&v| v > now).or(picked),
+        _ => list.iter().map(|c| c.0).rev().find(|&v| v < now).or(picked),
+    }
 }
 
 /// A colour square, in the colour it will have on the canvas.

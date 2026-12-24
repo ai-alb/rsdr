@@ -212,18 +212,35 @@ pub fn facts(ui: &mut egui::Ui, rows: &[(&str, String)]) {
     }
 }
 
-/// One button per choice, side by side; the chosen one is highlighted.
+/// One button per choice, side by side; the chosen one is highlighted. The wheel over the row
+/// takes the neighbour: down the next, up the one before; it stops at the ends.
 pub fn choices<T: PartialEq + Copy>(ui: &mut egui::Ui, title: &str, now: T, list: &[(T, Icon, &str)]) -> Option<T> {
     let mut picked = None;
+    let mut over = false;
     heading(ui, title);
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 8.0;
         for &(value, icon, tip) in list {
-            if button(ui, icon, now == value, tip).clicked() {
+            let resp = button(ui, icon, now == value, tip);
+            over |= resp.contains_pointer();
+            if resp.clicked() {
                 picked = Some(value);
             }
         }
     });
+    let turned = notches_if(ui, over);
+    if turned != 0 && !list.is_empty() {
+        let last = list.len() - 1;
+        // a value that no button stands for (a named font) goes to the first or the last
+        let to = match list.iter().position(|c| c.0 == now) {
+            Some(at) => (at as i32 - turned).clamp(0, last as i32) as usize,
+            None if turned < 0 => 0,
+            None => last,
+        };
+        if list[to].0 != now {
+            picked = Some(list[to].0);
+        }
+    }
     picked
 }
 
@@ -292,7 +309,12 @@ pub fn popup(ui: &mut egui::Ui, anchor: &egui::Response, add: impl FnOnce(&mut e
 /// Notches the wheel was turned over `resp` this frame, up counting as more. The card under it
 /// does not scroll then. A touchpad, which reports points, only holds the card still.
 pub fn notches(ui: &egui::Ui, resp: &egui::Response) -> i32 {
-    if !resp.contains_pointer() {
+    notches_if(ui, resp.contains_pointer())
+}
+
+/// `notches` for a row of several widgets: `over` when the pointer is on one of them.
+pub fn notches_if(ui: &egui::Ui, over: bool) -> i32 {
+    if !over {
         return 0;
     }
     ui.input_mut(|i| {
