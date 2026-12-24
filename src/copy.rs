@@ -246,7 +246,11 @@ impl App {
         if self.busy() || !self.can_paste() {
             return;
         }
-        let mut copies = self.copied.shapes.clone();
+        self.place_copies(self.copied.shapes.clone(), at);
+    }
+
+    /// Put copies of `copies`, with new ids, around `at`, else in the middle of the view.
+    pub(crate) fn place_copies(&mut self, mut copies: Vec<Element>, at: Option<Point>) {
         let Some(all) = copies.iter().map(geom::bounds).reduce(|a: Rect, b| a.union(b)) else { return };
         let centre = Point::new(self.canvas_size.width / 2.0, self.canvas_size.height / 2.0);
         let by = at.unwrap_or_else(|| self.view.affine().inverse() * centre) - all.center();

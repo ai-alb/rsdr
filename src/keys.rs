@@ -170,6 +170,7 @@ impl App {
             Act::Save => self.files.ask = Some(Ask::Export),
             Act::Export => self.open_export(),
             Act::Palette => self.open_palette(),
+            Act::Library => self.open_library(),
             Act::Help => {
                 if self.typing.is_none() {
                     self.finish_gesture();

@@ -31,6 +31,7 @@ mod input;
 mod keys;
 mod insert;
 mod label;
+mod library;
 mod laser;
 mod lasso;
 mod link;

@@ -75,6 +75,7 @@ acts! {
     AlignRight, "align_right", "Align right", "Ctrl+Shift+Right";
     AlignTop, "align_top", "Align top", "Ctrl+Shift+Up";
     AlignBottom, "align_bottom", "Align bottom", "Ctrl+Shift+Down";
+    Library, "library", "Library", "Ctrl+Shift+Y";
     Open, "open", "Open / import", "Ctrl+O";
     Save, "save", "Save a copy", "Ctrl+S";
     Export, "export", "Export image", "Ctrl+Shift+E";

@@ -104,6 +104,9 @@ impl App {
         if line(ui, "Duplicate", &self.keymap.label(Act::Duplicate)) {
             self.duplicate();
         }
+        if line(ui, "Add to library", "") {
+            self.add_to_library();
+        }
         if self.selection.elements(&self.drawing).any(|e| e.picture.is_some()) && line(ui, "Picture to 100 %", &self.keymap.label(Act::FullSize)) {
             self.original_size();
         }
