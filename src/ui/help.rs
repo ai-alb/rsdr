@@ -47,7 +47,7 @@ const LEFT: &[Section] = &[
 const RIGHT: &[Section] = &[
     Section::Acts("Editor", &[Undo, Redo, Duplicate, Delete, SelectAll, CopyPicture, CopyStyle, PasteStyle, Link, Lock, Edit, Straighten, SwitchShape, FullSize]),
     Section::Acts("Arrange", &[Rotate, Lower, Raise, ToBack, ToFront, MirrorAcross, MirrorDown, Group, Ungroup, AlignLeft, AlignRight, AlignTop, AlignBottom]),
-    Section::Acts("Files", &[Open, Save, Export, Help]),
+    Section::Acts("Files", &[Open, Save, Export, Palette, Help]),
 ];
 
 const COLUMN: f32 = 460.0;

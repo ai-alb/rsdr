@@ -57,6 +57,8 @@ pub(crate) struct Chrome {
     pub menu: bool,
     /// The window with the keys is open.
     pub help: bool,
+    /// The command palette, while it is open.
+    pub palette: Option<super::palette::Palette>,
     pub keys: super::help::KeysWindow,
     /// The window with every font, while it is open.
     pub fonts: Option<FontList>,
@@ -74,7 +76,7 @@ pub(crate) struct Chrome {
 impl Chrome {
     /// A window lies over the drawing: keys and clicks are its own.
     pub(crate) fn covered(&self) -> bool {
-        self.export.is_some() || self.help || self.fonts.is_some() || self.reencode.is_some()
+        self.export.is_some() || self.help || self.palette.is_some() || self.fonts.is_some() || self.reencode.is_some()
     }
 }
 

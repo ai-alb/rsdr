@@ -25,7 +25,7 @@ impl Mode {
         self != Mode::View
             || matches!(
                 act,
-                Hand | Laser | ZoomIn | ZoomOut | Actual | Fit | ShowChosen | FillChosen | Grid | Cards | Find | CopyPicture | Save | Export | Help | ViewMode | ZenMode
+                Hand | Laser | ZoomIn | ZoomOut | Actual | Fit | ShowChosen | FillChosen | Grid | Cards | Find | CopyPicture | Save | Export | Help | Palette | ViewMode | ZenMode
             )
     }
 }

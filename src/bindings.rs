@@ -79,6 +79,7 @@ acts! {
     Save, "save", "Save a copy", "Ctrl+S";
     Export, "export", "Export image", "Ctrl+Shift+E";
     Help, "help", "This window", "Questionmark F1";
+    Palette, "palette", "Command palette", "Ctrl+Slash Ctrl+Shift+P";
 }
 
 /// A key with the modifiers held for it.

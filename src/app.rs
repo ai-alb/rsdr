@@ -268,6 +268,7 @@ impl eframe::App for App {
         self.link_popup(ui.ctx(), canvas_rect.min);
         self.search_box(ui.ctx());
         self.take_copied_picture(ui.ctx());
+        self.palette_window(ui.ctx());
         self.export_window(ui.ctx());
         self.help_window(ui.ctx());
         self.font_window(ui.ctx());
@@ -289,7 +290,7 @@ impl App {
     }
 
     /// `size`: the canvas in screen points. Zoom steps keep its centre in place.
-    fn apply(&mut self, command: Command, size: Size) {
+    pub(crate) fn apply(&mut self, command: Command, size: Size) {
         let centre = Point::new(size.width / 2.0, size.height / 2.0);
         match command {
             Command::ZoomIn => self.view.zoom_to(centre, self.view.zoom * ZOOM_STEP),

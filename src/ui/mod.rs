@@ -8,6 +8,7 @@ mod glyphs;
 pub(crate) mod help;
 mod tool_icons;
 mod menu_card;
+pub(crate) mod palette;
 mod sheet;
 mod stats;
 pub mod symbols;

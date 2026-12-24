@@ -105,7 +105,7 @@ impl App {
     }
 
     /// Do what a key stands for. Returns the zoom or fit asked for.
-    fn run(&mut self, act: Act, ctx: &egui::Context) -> Option<Command> {
+    pub(crate) fn run(&mut self, act: Act, ctx: &egui::Context) -> Option<Command> {
         match act {
             Act::Hand => self.choose_tool(Tool::Hand),
             Act::Select => self.choose_tool(Tool::Select),
@@ -169,6 +169,7 @@ impl App {
             Act::Open => self.files.ask = Some(Ask::Import),
             Act::Save => self.files.ask = Some(Ask::Export),
             Act::Export => self.open_export(),
+            Act::Palette => self.open_palette(),
             Act::Help => {
                 if self.typing.is_none() {
                     self.finish_gesture();
