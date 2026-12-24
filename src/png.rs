@@ -1,0 +1,103 @@
+//! The drawing as a PNG file: the same paths as on the canvas, drawn on the CPU, on white, in
+//! the stored (light) colours.
+
+use std::io::Cursor;
+use std::sync::Arc;
+
+use vello_common::kurbo::{Affine, Rect, Stroke};
+use vello_common::paint::{ImageSource, PaintType};
+use vello_common::peniko::color::{AlphaColor, Srgb};
+use vello_common::peniko::{Blob, ImageAlphaType, ImageBrush, ImageData, ImageFormat, ImageSampler};
+use vello_common::pixmap::Pixmap;
+use vello_cpu::{RenderContext, Resources};
+
+use crate::doc::Element;
+use crate::picture::Picture;
+use crate::shapes::{Paint, Rgb};
+use crate::sketch;
+use crate::svg::MARGIN;
+
+/// Pixels for each drawing unit, unless the drawing is too big for that.
+const SCALE: f64 = 2.0;
+/// Neither side of the file is longer than this, and the whole holds no more than `MOST_AREA`
+/// pixels (four bytes each in memory).
+const MOST_SIDE: f64 = 16384.0;
+const MOST_AREA: f64 = 64.0e6;
+
+/// The file's bytes, and its width and height.
+pub fn write(elements: &[Arc<Element>]) -> Result<(Vec<u8>, u16, u16), String> {
+    let made: Vec<_> = elements.iter().map(|e| sketch::element(e)).collect();
+    let around = made.iter().map(|e| e.bounds()).reduce(|a, b| a.union(b));
+    let around = around.ok_or("there is nothing to export")?.inflate(MARGIN, MARGIN);
+    let (scale, width, height) = size(around.width(), around.height());
+    let view = Affine::scale(scale) * Affine::translate(-around.origin().to_vec2());
+
+    let mut context = RenderContext::new(width, height);
+    context.set_paint(color([255, 255, 255], 1.0));
+    context.fill_rect(&Rect::new(0.0, 0.0, f64::from(width), f64::from(height)));
+    for element in &made {
+        let place = element.transform(view);
+        if let Some((picture, frame)) = &element.picture {
+            image(&mut context, picture, place * *frame, element.alpha)?;
+        }
+        context.set_transform(place);
+        for item in element.items() {
+            context.set_paint(color(item.color, element.alpha));
+            match item.paint {
+                Paint::Fill | Paint::Solid => context.fill_path(&item.path),
+                Paint::Stroke(line) => {
+                    context.set_stroke(Stroke::new(line));
+                    context.stroke_path(&item.path);
+                }
+            }
+        }
+    }
+    let mut pixels = Pixmap::new(width, height);
+    context.flush();
+    context.render(&mut pixels, &mut Resources::new());
+
+    // all of it is opaque on the white, so the premultiplied bytes are the plain ones
+    let rgba = image::RgbaImage::from_raw(width.into(), height.into(), pixels.data_as_u8_slice().to_vec()).ok_or("the picture could not be made")?;
+    let mut file = Cursor::new(Vec::new());
+    image::DynamicImage::ImageRgba8(rgba).into_rgb8().write_to(&mut file, image::ImageFormat::Png).map_err(|e| e.to_string())?;
+    Ok((file.into_inner(), width, height))
+}
+
+/// The scale to draw at, and the file's width and height, for a drawing of `w` by `h` units.
+fn size(w: f64, h: f64) -> (f64, u16, u16) {
+    let scale = SCALE.min(MOST_SIDE / w).min(MOST_SIDE / h).min((MOST_AREA / (w * h)).sqrt());
+    let side = |v: f64| (v * scale).ceil().clamp(1.0, MOST_SIDE) as u16;
+    (scale, side(w), side(h))
+}
+
+fn color([r, g, b]: Rgb, alpha: f32) -> AlphaColor<Srgb> {
+    AlphaColor::from_rgb8(r, g, b).multiply_alpha(alpha)
+}
+
+/// `unit`: from the unit square to the file's pixels.
+fn image(context: &mut RenderContext, picture: &Picture, unit: Affine, alpha: f32) -> Result<(), String> {
+    let [a, b, c, d, _, _] = unit.as_coeffs();
+    // no more of the picture's pixels than it covers in the file
+    let side = a.hypot(b).max(c.hypot(d)).ceil().clamp(1.0, MOST_SIDE) as u32;
+    let (w, h, rgba) = picture.pixels(side)?;
+    let data = ImageData { data: Blob::from(rgba), format: ImageFormat::Rgba8, alpha_type: ImageAlphaType::Alpha, width: w, height: h };
+    let brush = ImageBrush { image: ImageSource::from_peniko_image_data(&data), sampler: ImageSampler::default().multiply_alpha(alpha) };
+    context.set_transform(unit * Affine::scale_non_uniform(1.0 / f64::from(w), 1.0 / f64::from(h)));
+    context.set_paint(PaintType::Image(brush));
+    context.fill_rect(&Rect::new(0.0, 0.0, f64::from(w), f64::from(h)));
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn huge_drawings_are_drawn_smaller() {
+        assert_eq!(size(100.0, 50.0), (2.0, 200, 100));
+        let (scale, w, h) = size(100_000.0, 100.0);
+        assert!(scale < 0.2 && w == 16384 && h == 17, "{scale} {w} {h}");
+        let (_, w, h) = size(8000.0, 8000.0);
+        assert!(f64::from(w) * f64::from(h) <= MOST_AREA + 1.0e5);
+    }
+}

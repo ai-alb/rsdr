@@ -228,6 +228,7 @@ impl App {
             (Ask::Import, Icon::Import, "Import\u{2026}", "Add the shapes of a .rsdraw file (Ctrl+O)"),
             (Ask::Export, Icon::Export, "Export\u{2026}", "Save a copy as a .rsdraw file (Ctrl+S)"),
             (Ask::Svg, Icon::Export, "Export SVG\u{2026}", "Save the whole drawing as an SVG picture"),
+            (Ask::Png, Icon::Export, "Export PNG\u{2026}", "Save the whole drawing as a PNG picture, on white, at twice its size"),
             (Ask::Folder, Icon::Folder, "Drawings folder\u{2026}", "Choose where the drawings are kept"),
         ] {
             let line = widgets::item(ui, icon, name, tip);

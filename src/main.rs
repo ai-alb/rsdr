@@ -22,6 +22,7 @@ mod minimap;
 mod overlay;
 mod panel;
 mod picture;
+mod png;
 mod saver;
 mod select;
 mod shapes;

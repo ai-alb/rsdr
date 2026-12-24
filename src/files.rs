@@ -24,6 +24,7 @@ pub(crate) enum Ask {
     Import,
     Export,
     Svg,
+    Png,
     Folder,
     Picture,
 }
@@ -79,11 +80,11 @@ fn chosen_folder() -> Result<PathBuf, String> {
 }
 
 /// Write beside the file, then swap, so a failed write never leaves half a file.
-fn write_file(path: &Path, text: &str) -> std::io::Result<()> {
+fn write_file(path: &Path, data: &[u8]) -> std::io::Result<()> {
     let mut beside = path.as_os_str().to_owned();
     beside.push(".tmp");
     let beside = PathBuf::from(beside);
-    std::fs::write(&beside, text)?;
+    std::fs::write(&beside, data)?;
     std::fs::rename(&beside, path)
 }
 
@@ -218,8 +219,8 @@ impl App {
         match ask {
             Ask::Import => self.import(ctx, window),
             Ask::Picture => self.pick_pictures(ctx, window),
-            Ask::Export => self.export(ctx, window, false),
-            Ask::Svg => self.export(ctx, window, true),
+            Ask::Export => self.export(ctx, window, Ask::Export),
+            Ask::Svg | Ask::Png => self.export(ctx, window, ask),
             Ask::Folder => self.change_folder(ctx, window),
         }
         ctx.request_repaint();
@@ -236,19 +237,30 @@ impl App {
         self.bring_in(ctx, paths);
     }
 
-    /// A copy as a `.rsdraw` file, or as SVG.
-    fn export(&mut self, ctx: &egui::Context, window: &eframe::Frame, svg: bool) {
+    /// A copy as a `.rsdraw` file (`Ask::Export`), or as an SVG or PNG picture.
+    fn export(&mut self, ctx: &egui::Context, window: &eframe::Frame, kind: Ask) {
         let name = self.book.sheet(self.book.current).map_or_else(String::new, |s| file_name(&s.name));
-        let dialog = if svg { rfd::FileDialog::new().add_filter("SVG picture", &["svg"]) } else { drawing_dialog() };
-        let name = if svg { name.replace(".rsdraw", ".svg") } else { name };
+        let (dialog, name) = match kind {
+            Ask::Svg => (rfd::FileDialog::new().add_filter("SVG picture", &["svg"]), name.replace(".rsdraw", ".svg")),
+            Ask::Png => (rfd::FileDialog::new().add_filter("PNG picture", &["png"]), name.replace(".rsdraw", ".png")),
+            _ => (drawing_dialog(), name),
+        };
         let Some(path) = dialog.set_parent(window).set_file_name(name).save_file() else { return };
         let elements = self.drawing.elements.clone();
         let (done, outcome) = mpsc::channel();
         let ctx = ctx.clone();
         std::thread::spawn(move || {
-            let text = if svg { crate::svg::write(&elements) } else { Ok(format::write(&elements)) };
-            let said = match text.and_then(|text| write_file(&path, &text).map_err(|e| e.to_string())) {
-                Ok(()) => format!("Exported to {}", path.display()),
+            // the file's bytes, and what to add to the message about them
+            let made = match kind {
+                Ask::Svg => crate::svg::write(&elements).map(|text| (text.into_bytes(), String::new())),
+                // a broken picture must end as a message, not as silence
+                Ask::Png => std::panic::catch_unwind(|| crate::png::write(&elements))
+                    .unwrap_or_else(|_| Err("the picture could not be drawn".into()))
+                    .map(|(bytes, w, h)| (bytes, format!(" ({w} x {h})"))),
+                _ => Ok((format::write(&elements).into_bytes(), String::new())),
+            };
+            let said = match made.and_then(|(bytes, more)| write_file(&path, &bytes).map(|()| more).map_err(|e| e.to_string())) {
+                Ok(more) => format!("Exported to {}{more}", path.display()),
                 Err(e) => format!("Export failed: {e}"),
             };
             // nobody is listening if the app has closed
@@ -284,7 +296,7 @@ impl App {
                 }
                 self.files.folder = folder;
                 let remembered = home().and_then(|home| {
-                    write_file(&home.join(POINTER), &self.files.folder.to_string_lossy()).map_err(|e| e.to_string())
+                    write_file(&home.join(POINTER), self.files.folder.to_string_lossy().as_bytes()).map_err(|e| e.to_string())
                 });
                 if let Err(e) = remembered {
                     self.files.note = format!("The folder choice will be forgotten on close: {e}");
@@ -317,7 +329,7 @@ impl App {
         for sheet in state.book.sheets.iter().filter(|s| !s.elements.is_empty()) {
             while yes(format!("\"{}\" is not saved. Save a copy to a file?", sheet.name)) {
                 let Some(path) = drawing_dialog().set_file_name(file_name(&sheet.name)).save_file() else { continue };
-                match write_file(&path, &format::write(&sheet.elements)) {
+                match write_file(&path, format::write(&sheet.elements).as_bytes()) {
                     Ok(()) => break,
                     Err(e) => message(format!("The copy could not be written: {e}")),
                 }

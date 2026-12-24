@@ -754,7 +754,7 @@ dependencies = [
  "unicode-general-category",
  "unicode-properties",
  "unicode-segmentation",
- "vello_cpu",
+ "vello_cpu 0.4.0",
 ]
 
 [[package]]
@@ -2642,7 +2642,7 @@ dependencies = [
 
 [[package]]
 name = "rsdraw"
-version = "0.56.0"
+version = "0.57.0"
 dependencies = [
  "avif-decode",
  "avif-parse",
@@ -2656,6 +2656,7 @@ dependencies = [
  "skrifa 0.50.0",
  "vello",
  "vello_common 0.5.0",
+ "vello_cpu 0.5.0",
  "vello_gpu",
  "wgpu",
  "windows",
@@ -3300,6 +3301,20 @@ dependencies = [
  "glifo 0.5.0",
  "hashbrown 0.17.2",
  "vello_common 0.4.0",
+]
+
+[[package]]
+name = "vello_cpu"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4ae9fbd409e3130cedb84ba0ffbd473e41d2031698520faa053bcafd2bfe4fe5"
+dependencies = [
+ "bytemuck",
+ "fearless_simd",
+ "fearless_simd_macros",
+ "glifo 0.6.0",
+ "hashbrown 0.17.2",
+ "vello_common 0.5.0",
 ]
 
 [[package]]

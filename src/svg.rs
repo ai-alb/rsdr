@@ -11,7 +11,7 @@ use crate::shapes::{Item, Paint, Rgb};
 use crate::sketch;
 
 /// White space around the drawing, in drawing units.
-const MARGIN: f64 = 16.0;
+pub(crate) const MARGIN: f64 = 16.0;
 
 pub fn write(elements: &[std::sync::Arc<Element>]) -> Result<String, String> {
     let made: Vec<_> = elements.iter().map(|e| sketch::element(e)).collect();
