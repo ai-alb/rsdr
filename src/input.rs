@@ -91,6 +91,15 @@ impl App {
         self.edit(|s, d| s.ungroup(d));
     }
 
+    pub(crate) fn lock(&mut self) {
+        self.edit(|s, d| s.lock(d));
+    }
+
+    pub(crate) fn unlock_all(&mut self) {
+        self.set_tool(Tool::Select);
+        self.edit(|s, d| s.unlock_all(d));
+    }
+
     pub(crate) fn align(&mut self, how: Align) {
         self.edit(|s, d| s.align(d, how));
     }

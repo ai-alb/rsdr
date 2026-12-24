@@ -197,14 +197,18 @@ impl App {
         self.set_tool(Tool::Select);
         let mut next = self.next_seed;
         self.edit(|selection, drawing| {
+            let before = drawing.elements.len();
             let mut ids = Vec::with_capacity(elements.len());
             let mut elements = elements;
             links::renumber(&mut elements, &mut next);
             for element in elements {
-                ids.push(element.id);
+                // an imported shape may come locked: it is not selected then
+                if !element.locked {
+                    ids.push(element.id);
+                }
                 drawing.add(element);
             }
-            let any = !ids.is_empty();
+            let any = !ids.is_empty() || drawing.elements.len() > before;
             selection.choose(ids);
             any
         });

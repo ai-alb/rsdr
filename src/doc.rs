@@ -255,6 +255,8 @@ pub struct Element {
     pub link: String,
     /// The groups it is in, innermost first.
     pub groups: Vec<u64>,
+    /// Left where it is: cannot be picked, marked or erased.
+    pub locked: bool,
 }
 
 /// Most groups one element can be in.

@@ -84,7 +84,7 @@ impl App {
             _ if over_shapes => None,
             Some(e) if e.shape.is_box() => Some(e.id),
             Some(_) => return false,
-            None => self.drawing.elements.iter().rev().find(|e| links::inside(e, at)).map(|e| e.id),
+            None => self.drawing.elements.iter().rev().find(|e| !e.locked && links::inside(e, at)).map(|e| e.id),
         };
         match boxed {
             Some(id) => self.start_typing(id, before),
@@ -93,7 +93,7 @@ impl App {
                 self.next_seed += 1;
                 // the pointer is in the middle of the first line
                 let from = at - Vec2::new(0.0, self.style.size * 0.625);
-                let mut element = Element { id, shape: Shape::Text, from, to: from, mid: Vec::new(), angle: 0.0, style: self.style, seed: id, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new() };
+                let mut element = Element { id, shape: Shape::Text, from, to: from, mid: Vec::new(), angle: 0.0, style: self.style, seed: id, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false };
                 element.fit();
                 self.drawing.add(element);
                 self.start_typing(id, before);

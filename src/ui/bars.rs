@@ -8,6 +8,7 @@ use super::icons::Icon;
 use super::minimap_card::MiniMap;
 use super::reveal::{self, Area, BOTTOM, LEFT, RIGHT, TOP};
 use super::widgets::{self, BAR, MENU_WIDTH, PANEL_WIDTH};
+use crate::select::any_locked;
 use crate::app::{App, Command};
 use crate::doc::Shape;
 use crate::files::Ask;
@@ -252,6 +253,10 @@ impl App {
             if widgets::cross_at(ui, at, "Close the menu").clicked() {
                 self.chrome.menu = false;
             }
+        }
+        if any_locked(&self.drawing) && widgets::chip(ui, "Unlock all", 13.0, vec2(0.0, widgets::BUTTON), false, true, "Unlock every locked shape and select them").clicked() {
+            self.unlock_all();
+            self.chrome.menu = false;
         }
         widgets::divider(ui);
         if let Some(light) = widgets::pair(ui, "Theme", !self.dark, ["Light", "Dark"], ["Light interface and canvas", "Dark interface and canvas"]) {

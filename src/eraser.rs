@@ -61,7 +61,7 @@ impl Eraser {
         let mut changed = false;
         for e in drawing.elements.iter() {
             // the mark is looked at first: it is cheaper than the hit test
-            if self.marked.contains_key(&e.id) != restore || !geom::hit(e, at, reach) {
+            if e.locked || self.marked.contains_key(&e.id) != restore || !geom::hit(e, at, reach) {
                 continue;
             }
             // a group goes and stays as a whole
@@ -137,7 +137,7 @@ mod tests {
     fn drawing() -> Document {
         let mut d = Document::default();
         for (id, x) in [(1, 0.0), (2, 100.0), (3, 200.0)] {
-            d.add(Element { id, shape: Shape::Line, from: Point::new(x, -10.0), to: Point::new(x, 10.0), mid: Vec::new(), angle: 0.0, style: Style::default(), seed: id, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new() });
+            d.add(Element { id, shape: Shape::Line, from: Point::new(x, -10.0), to: Point::new(x, 10.0), mid: Vec::new(), angle: 0.0, style: Style::default(), seed: id, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false });
         }
         d
     }

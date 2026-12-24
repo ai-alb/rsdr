@@ -133,12 +133,12 @@ impl Selection {
 
     pub fn all(&mut self, drawing: &Document) {
         self.points = None;
-        self.ids = drawing.elements.iter().map(|e| e.id).collect();
+        self.ids = drawing.elements.iter().filter(|e| !e.locked).map(|e| e.id).collect();
     }
 
     /// Forget elements that are gone (after undo or redo).
     pub fn prune(&mut self, drawing: &Document) {
-        let alive: BTreeSet<u64> = drawing.elements.iter().map(|e| e.id).collect();
+        let alive: BTreeSet<u64> = drawing.elements.iter().filter(|e| !e.locked).map(|e| e.id).collect();
         self.ids.retain(|id| alive.contains(id));
     }
 
@@ -420,7 +420,7 @@ impl Selection {
                 let mut ids = base.clone();
                 // a group only as a whole
                 let outside: BTreeSet<u64> = drawing.elements.iter().filter(|e| !inside(geom::bounds(e))).filter_map(|e| e.groups.last().copied()).collect();
-                let whole = drawing.elements.iter().filter(|e| inside(geom::bounds(e)) && e.groups.last().is_none_or(|g| !outside.contains(g)));
+                let whole = drawing.elements.iter().filter(|e| !e.locked && inside(geom::bounds(e)) && e.groups.last().is_none_or(|g| !outside.contains(g)));
                 ids.extend(whole.map(|e| e.id));
                 self.ids = ids;
                 false
@@ -482,6 +482,8 @@ mod align;
 pub use align::Align;
 mod edits;
 mod groups;
+mod lock;
+pub use lock::any_locked;
 pub use groups::members;
 mod nodes;
 use nodes::node_moved;

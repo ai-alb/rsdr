@@ -5,6 +5,7 @@ use eframe::egui::{self, vec2, Align2};
 
 use crate::app::App;
 use crate::doc::{LineShape, Shape};
+use crate::select::any_locked;
 use crate::tools::Tool;
 
 /// Below the toolbar.
@@ -42,6 +43,7 @@ impl App {
                     } else {
                         "Drag a dot to move or add a point, double-click a point to remove it, {S} to straighten, {Enter} edits points"
                     }),
+                    (None, _) if any_locked(&self.drawing) => Some("{Space}+drag to move the view; locked shapes are unlocked from the menu"),
                     (None, _) => Some("{Space}+drag to move the view"),
                     _ => Some("Hold {W} and move to rotate; {Ctrl+G} group, {Ctrl+Shift+G} ungroup"),
                 }

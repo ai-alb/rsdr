@@ -111,6 +111,9 @@ impl App {
                         self.paste_style();
                     }
                 }
+                if shift && i.key_pressed(egui::Key::L) {
+                    self.lock();
+                }
                 if i.key_pressed(egui::Key::K) {
                     self.ask_link();
                 }

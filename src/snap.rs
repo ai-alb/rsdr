@@ -233,7 +233,7 @@ mod tests {
 
     fn square(id: u64, x: f64, y: f64) -> Arc<Element> {
         let from = Point::new(x, y);
-        Arc::new(Element { id, shape: Shape::Rectangle, from, to: from + Vec2::new(100.0, 100.0), mid: Vec::new(), angle: 0.0, style: Style::default(), seed: id, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new() })
+        Arc::new(Element { id, shape: Shape::Rectangle, from, to: from + Vec2::new(100.0, 100.0), mid: Vec::new(), angle: 0.0, style: Style::default(), seed: id, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false })
     }
 
     fn moving(targets: &Targets, r: Rect, free: [bool; 2]) -> (Vec2, Vec<Guide>) {
