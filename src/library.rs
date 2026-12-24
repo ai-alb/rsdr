@@ -7,7 +7,7 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 
 use crate::format;
-use crate::shapes::Element;
+use crate::doc::Element;
 
 const FILE: &str = "library.json";
 const APP: &str = "rsdraw-library";

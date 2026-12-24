@@ -14,7 +14,7 @@ use crate::app::App;
 use crate::library::{self, Item};
 use crate::links;
 use crate::png::{self, Preview};
-use crate::shapes::Element;
+use crate::doc::Element;
 
 const CELL: Vec2 = vec2(132.0, 100.0);
 const ACROSS: usize = 4;
