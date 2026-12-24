@@ -213,6 +213,13 @@ impl Selection {
         geom::pick(&drawing.elements, at, HIT_REACH / zoom).is_some()
     }
 
+    /// Whether `at` is inside the frame round the selection, where a drag moves all of it.
+    /// Not for a frame shape alone: a marquee must be able to start inside it.
+    pub fn in_frame(&self, drawing: &Document, at: Point) -> bool {
+        let lone_frame = self.ids.len() == 1 && self.elements(drawing).any(|e| e.shape == Shape::Frame);
+        !lone_frame && self.frame(drawing).is_some_and(|f| f.rect.contains(f.turn().inverse() * at))
+    }
+
     /// The button went down at `at`.
     pub fn press(&mut self, drawing: &Document, at: Point, shift: bool, zoom: f64) {
         let handle = self.handle_at(drawing, at, zoom);
@@ -266,6 +273,8 @@ impl Selection {
                 click = Some(id);
             }
             Action::Move { click }
+        } else if !shift && self.in_frame(drawing, at) {
+            Action::Move { click: None }
         } else {
             if !shift {
                 self.ids.clear();

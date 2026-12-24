@@ -535,7 +535,7 @@ impl App {
                     egui::CursorIcon::ResizeNeSw
                 }
             }
-            None if Selection::over_shape(&self.drawing, at, zoom) => egui::CursorIcon::Move,
+            None if Selection::over_shape(&self.drawing, at, zoom) || self.selection.in_frame(&self.drawing, at) => egui::CursorIcon::Move,
             None => egui::CursorIcon::Default,
         }
     }

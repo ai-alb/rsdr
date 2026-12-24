@@ -184,7 +184,7 @@ impl App {
                     picture::size_text(o.after)
                 )),
             };
-            for o in outcome {
+            if let Some(o) = outcome {
                 for (why, count) in &o.kept {
                     let sizes = if *why == encode::NOT_SMALLER {
                         format!(" ({} now, {} as JXL)", picture::size_text(o.bigger.0), picture::size_text(o.bigger.1))
