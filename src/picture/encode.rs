@@ -1,11 +1,12 @@
 //! Re-encoding a picture as JPEG XL as it comes in. The original bytes are dropped, so every
 //! result is read back first; on any doubt the picture stays as it was.
 
-use image::metadata::Orientation;
+use std::sync::OnceLock;
+
 use image::{DynamicImage, ImageDecoder, ImageFormat};
 use jxl_encoder::{LosslessConfig, LossyConfig, PixelLayout};
 
-use super::{jxl, Picture};
+use super::{jxl, Picture, THREAD};
 
 /// What a drawing does with the pictures that are added to it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -51,7 +52,11 @@ pub fn applied(picture: Picture, mode: Jxl) -> (Picture, usize) {
 /// The smaller JPEG XL picture and the bytes it saves, if there is one.
 pub fn smaller(picture: &Picture, mode: Jxl) -> Option<(Picture, usize)> {
     // the encoder is young: a panic in it leaves the picture as it was
-    let bytes = std::panic::catch_unwind(|| encoded(&picture.bytes, mode)).ok()??;
+    let run = || {
+        let pool = pool()?;
+        pool.install(|| encoded(&picture.bytes, mode))
+    };
+    let bytes = std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).ok()??;
     let mut new = Picture::new(bytes).ok()?;
     if (new.width, new.height) != (picture.width, picture.height) {
         return None;
@@ -61,6 +66,12 @@ pub fn smaller(picture: &Picture, mode: Jxl) -> Option<(Picture, usize)> {
         new = new.from_file(origin.clone());
     }
     Some((new, saved))
+}
+
+/// The encoder's threads, named like a picture thread so a caught panic stays silent.
+fn pool() -> Option<&'static rayon::ThreadPool> {
+    static POOL: OnceLock<Option<rayon::ThreadPool>> = OnceLock::new();
+    POOL.get_or_init(|| rayon::ThreadPoolBuilder::new().thread_name(|_| THREAD.into()).build().ok()).as_ref()
 }
 
 /// The JPEG XL bytes, only if they are good and smaller. SVG, GIF, AVIF, JXL and animations
@@ -78,14 +89,10 @@ fn encoded(bytes: &[u8], mode: Jxl) -> Option<Vec<u8>> {
     (out.len() < bytes.len()).then_some(out)
 }
 
-/// A JPEG packed smaller, from which the same file can be rebuilt. A turned one is left: the
-/// encoder writes no turn, so other programs would show it on its side.
+/// A JPEG packed smaller, from which the same file can be rebuilt. Its turn and colour
+/// profile are written into the JXL too.
 fn repacked(bytes: &[u8]) -> Option<Vec<u8>> {
-    let (mut decoder, turn) = super::decoder(bytes).ok()?;
-    if turn != Orientation::NoTransforms || decoder.icc_profile().ok()?.is_some() {
-        return None;
-    }
-    let jpeg = jxl_encoder::jpeg::read_jpeg(bytes).ok()?;
+    let jpeg = jxl_encoder::jpeg::read_jpeg(bytes, None, None).ok()?;
     let out = jxl_encoder::jpeg::encode_jpeg_to_jxl_container(&jpeg).ok()?;
     (jxl::rebuilt_jpeg(&out)? == bytes && jxl::decode(&out).is_ok()).then_some(out)
 }
