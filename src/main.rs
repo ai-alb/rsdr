@@ -1,5 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+// the `json!` of a saved shape has more fields than the default limit takes
+#![recursion_limit = "256"]
+
 mod app;
 mod arrange;
 mod bindings;
