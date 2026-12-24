@@ -35,8 +35,8 @@ pub(crate) struct Copied {
 }
 
 /// The shapes as pixels, as the PNG export with these settings would hold them.
-fn pixels(elements: &[std::sync::Arc<Element>], clear: bool, dark: bool, scale: f64) -> Result<egui::ColorImage, String> {
-    let (bytes, _, _) = crate::png::write(elements, clear, dark, scale)?;
+fn pixels(elements: &[std::sync::Arc<Element>], area: Option<vello_common::kurbo::Rect>, clear: bool, dark: bool, scale: f64) -> Result<egui::ColorImage, String> {
+    let (bytes, _, _) = crate::png::write(elements, area, clear, dark, scale)?;
     let image = image::load_from_memory(&bytes).map_err(|e| e.to_string())?.into_rgba8();
     let size = [image.width() as usize, image.height() as usize];
     Ok(egui::ColorImage::from_rgba_unmultiplied(size, image.as_raw()))
@@ -126,12 +126,12 @@ impl App {
         if self.busy() {
             return;
         }
-        let elements: Vec<_> = if self.selection.is_empty() {
-            self.drawing.elements.to_vec()
+        let (elements, area) = if self.selection.is_empty() {
+            (self.drawing.elements.to_vec(), None)
         } else {
-            self.selection.elements(&self.drawing).cloned().collect()
+            self.selection.to_export(&self.drawing)
         };
-        if elements.is_empty() {
+        if elements.is_empty() && area.is_none() {
             self.files.note = "Copy as picture: the drawing is empty".into();
             return;
         }
@@ -140,7 +140,7 @@ impl App {
         let ctx = ctx.clone();
         std::thread::spawn(move || {
             // a broken picture must end as a message, not as silence
-            let made = std::panic::catch_unwind(|| pixels(&elements, choice.clear, choice.dark, f64::from(choice.scale)))
+            let made = std::panic::catch_unwind(|| pixels(&elements, area, choice.clear, choice.dark, f64::from(choice.scale)))
                 .unwrap_or_else(|_| Err("the picture could not be drawn".into()));
             let _ = done.send(made);
             ctx.request_repaint();

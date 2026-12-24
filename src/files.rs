@@ -270,12 +270,14 @@ impl App {
     fn export(&mut self, ctx: &egui::Context, window: &eframe::Frame, kind: Ask) {
         let choice = self.files.choice;
         // the .rsdraw copy always holds the whole drawing
-        let elements = if choice.selected && !matches!(kind, Ask::Export) {
-            Arc::new(self.selection.elements(&self.drawing).cloned().collect())
+        let (elements, area) = if choice.selected && !matches!(kind, Ask::Export) {
+            let (chosen, area) = self.selection.to_export(&self.drawing);
+            (Arc::new(chosen), area)
         } else {
-            self.drawing.elements.clone()
+            (self.drawing.elements.clone(), None)
         };
-        if choice.selected && elements.is_empty() {
+        // an empty frame still makes a (blank) picture
+        if choice.selected && elements.is_empty() && area.is_none() {
             self.files.note = "Nothing is selected to export".into();
             return;
         }
@@ -291,9 +293,9 @@ impl App {
         std::thread::spawn(move || {
             // the file's bytes, and what to add to the message about them
             let made = match kind {
-                Ask::Svg | Ask::Word => crate::svg::write(&elements, matches!(kind, Ask::Word), choice.clear, choice.dark).map(|text| (text.into_bytes(), String::new())),
+                Ask::Svg | Ask::Word => crate::svg::write(&elements, area, matches!(kind, Ask::Word), choice.clear, choice.dark).map(|text| (text.into_bytes(), String::new())),
                 // a broken picture must end as a message, not as silence
-                Ask::Png => std::panic::catch_unwind(|| crate::png::write(&elements, choice.clear, choice.dark, f64::from(choice.scale)))
+                Ask::Png => std::panic::catch_unwind(|| crate::png::write(&elements, area, choice.clear, choice.dark, f64::from(choice.scale)))
                     .unwrap_or_else(|_| Err("the picture could not be drawn".into()))
                     .map(|(bytes, w, h)| (bytes, format!(" ({w} x {h})"))),
                 _ => Ok((format::write(&elements).into_bytes(), String::new())),

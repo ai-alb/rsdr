@@ -54,17 +54,18 @@ impl App {
         if window.key != Some(key) {
             window.key = Some(key);
             window.shown = None;
-            let elements = if choice.selected {
-                Arc::new(self.selection.elements(&self.drawing).cloned().collect())
+            let (elements, area) = if choice.selected {
+                let (chosen, area) = self.selection.to_export(&self.drawing);
+                (Arc::new(chosen), area)
             } else {
-                self.drawing.elements.clone()
+                (self.drawing.elements.clone(), None)
             };
             let box_of = (VIEW * ctx.pixels_per_point()).round();
             let (done, coming) = mpsc::channel();
             let ctx = ctx.clone();
             std::thread::spawn(move || {
                 // a broken picture must end as a message, not as silence
-                let made = std::panic::catch_unwind(|| png::preview(&elements, choice.clear, choice.dark, f64::from(box_of.x), f64::from(box_of.y)))
+                let made = std::panic::catch_unwind(|| png::preview(&elements, area, choice.clear, choice.dark, f64::from(box_of.x), f64::from(box_of.y)))
                     .unwrap_or_else(|_| Err("the picture could not be drawn".into()));
                 // nobody is listening if the window was closed
                 let _ = done.send(made);
@@ -114,7 +115,7 @@ impl App {
                 ui.set_width(SIDE);
                 ui.spacing_mut().item_spacing = vec2(0.0, 8.0);
                 let out = &mut self.files.choice;
-                let which = [part("All", "The whole drawing"), part("Selected", "Only the selected shapes")];
+                let which = [part("All", "The whole drawing"), part("Selected", "Only the selected shapes; one frame alone: what is inside its edges")];
                 if let Some(i) = sheet::switch(ui, None, "Export", usize::from(out.selected), which) {
                     out.selected = i == 1;
                 }

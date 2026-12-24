@@ -5,7 +5,7 @@
 
 use std::fmt::Write as _;
 
-use vello_common::kurbo::{Affine, BezPath, PathEl, Point};
+use vello_common::kurbo::{Affine, BezPath, PathEl, Point, Rect};
 
 use crate::doc::TextAlign;
 use crate::doc::{Element, Shape};
@@ -18,14 +18,15 @@ use crate::theme::{self, Role};
 /// White space around the drawing, in drawing units.
 pub(crate) const MARGIN: f64 = 16.0;
 
-/// `word`: text stays text. `clear`: no white behind the drawing.
-pub fn write(elements: &[std::sync::Arc<Element>], word: bool, clear: bool, dark: bool) -> Result<String, String> {
+/// `area`: the box to cut to, else all of it with a margin. `word`: text stays text. `clear`: no
+/// white behind the drawing.
+pub fn write(elements: &[std::sync::Arc<Element>], area: Option<Rect>, word: bool, clear: bool, dark: bool) -> Result<String, String> {
     let mut made: Vec<_> = elements.iter().map(|e| sketch::element(e)).collect();
     if dark {
         made.iter_mut().for_each(crate::shapes::Element::darken);
     }
-    let around = made.iter().map(|e| e.bounds()).reduce(|a, b| a.union(b));
-    let around = around.ok_or("there is nothing to export")?.inflate(MARGIN, MARGIN);
+    let around = area.or_else(|| made.iter().map(|e| e.bounds()).reduce(|a, b| a.union(b)).map(|r| r.inflate(MARGIN, MARGIN)));
+    let around = around.ok_or("there is nothing to export")?;
     let (w, h) = (number(around.width()), number(around.height()));
     let mut out = format!("<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"{w}\" height=\"{h}\" viewBox=\"0 0 {w} {h}\">\n");
     if !clear {

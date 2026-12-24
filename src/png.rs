@@ -25,8 +25,8 @@ const MOST_AREA: f64 = 64.0e6;
 
 /// The file's bytes, and its width and height. `most`: pixels for each drawing unit, unless
 /// the drawing is too big for that.
-pub fn write(elements: &[Arc<Element>], clear: bool, dark: bool, most: f64) -> Result<(Vec<u8>, u16, u16), String> {
-    let (made, around) = sketched(elements, dark)?;
+pub fn write(elements: &[Arc<Element>], area: Option<Rect>, clear: bool, dark: bool, most: f64) -> Result<(Vec<u8>, u16, u16), String> {
+    let (made, around) = sketched(elements, area, dark)?;
     let (scale, width, height) = size(around.width(), around.height(), most);
     let back = (!clear).then(|| theme::background(dark));
     let mut bytes = draw(&made, around, back, scale, width, height)?;
@@ -53,8 +53,8 @@ pub struct Preview {
 }
 
 /// The drawing fitted into `wide` by `high` pixels, never more than twice its own size.
-pub fn preview(elements: &[Arc<Element>], clear: bool, dark: bool, wide: f64, high: f64) -> Result<Preview, String> {
-    let (made, around) = sketched(elements, dark)?;
+pub fn preview(elements: &[Arc<Element>], area: Option<Rect>, clear: bool, dark: bool, wide: f64, high: f64) -> Result<Preview, String> {
+    let (made, around) = sketched(elements, area, dark)?;
     let most = (wide / around.width()).min(high / around.height()).min(2.0);
     let (scale, width, height) = size(around.width(), around.height(), most);
     let back = (!clear).then(|| theme::background(dark));
@@ -68,14 +68,14 @@ pub fn size_of(around: [f64; 2], most: f64) -> (u16, u16) {
     (width, height)
 }
 
-/// The paths of the elements, and the box of the drawing with its margin.
-fn sketched(elements: &[Arc<Element>], dark: bool) -> Result<(Vec<shapes::Element>, Rect), String> {
+/// The paths of the elements, and the box drawn: `area`, else that of the drawing with its margin.
+fn sketched(elements: &[Arc<Element>], area: Option<Rect>, dark: bool) -> Result<(Vec<shapes::Element>, Rect), String> {
     let mut made: Vec<_> = elements.iter().map(|e| sketch::element(e)).collect();
     if dark {
         made.iter_mut().for_each(shapes::Element::darken);
     }
-    let around = made.iter().map(|e| e.bounds()).reduce(|a, b| a.union(b));
-    let around = around.ok_or("there is nothing to export")?.inflate(MARGIN, MARGIN);
+    let around = area.or_else(|| made.iter().map(|e| e.bounds()).reduce(|a, b| a.union(b)).map(|r| r.inflate(MARGIN, MARGIN)));
+    let around = around.ok_or("there is nothing to export")?;
     Ok((made, around))
 }
 
