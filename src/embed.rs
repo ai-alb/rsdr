@@ -1,5 +1,6 @@
 //! The drawing carried inside an exported picture, so that the picture can be opened and edited
-//! again: a `tEXt` chunk in a PNG, a `<metadata>` element in an SVG. No `egui` here.
+//! again: a `tEXt` chunk in a PNG, a `<metadata>` element in an SVG. Excalidraw's exports carry
+//! theirs the same way, packed with zlib; those are read, never written. No `egui` here.
 
 use crate::format;
 
@@ -10,6 +11,10 @@ const OPEN: &str = "<metadata id=\"rsdraw\">";
 const CLOSE: &str = "</metadata>";
 /// The closing chunk of a PNG: length, name and check sum.
 const END: usize = 12;
+/// Excalidraw's keyword in a PNG and its payload mark in an SVG.
+const THEIRS: &str = "application/vnd.excalidraw+json";
+/// The most a packed scene may unpack to: a small file must not fill the memory.
+const MOST: usize = 256 * 1024 * 1024;
 
 fn crc(bytes: &[u8]) -> u32 {
     !bytes.iter().fold(!0u32, |crc, &b| (0..8).fold(crc ^ u32::from(b), |c, _| (c >> 1) ^ (0xEDB8_8320 & (c & 1).wrapping_neg())))
@@ -37,23 +42,64 @@ pub fn svg(mut text: String, scene: &str) -> String {
     text
 }
 
-/// The drawing inside a picture file, if it carries one.
-pub fn find(bytes: &[u8]) -> Option<String> {
-    let data = if let Some(mut rest) = bytes.strip_prefix(PNG) {
-        loop {
-            let length = u32::from_be_bytes(rest.get(..4)?.try_into().ok()?) as usize;
-            let chunk = rest.get(4..length.checked_add(8)?)?;
-            if let Some(data) = chunk.strip_prefix(b"tEXt").and_then(|c| c.strip_prefix(KEY)) {
-                break std::str::from_utf8(data).ok()?;
-            }
-            rest = rest.get(length.checked_add(12)?..)?;
+/// The text of the PNG's `tEXt` chunk named `key` (the keyword with its closing zero).
+fn chunk<'a>(mut rest: &'a [u8], key: &[u8]) -> Option<&'a [u8]> {
+    loop {
+        let length = u32::from_be_bytes(rest.get(..4)?.try_into().ok()?) as usize;
+        let chunk = rest.get(4..length.checked_add(8)?)?;
+        if let Some(data) = chunk.strip_prefix(b"tEXt").and_then(|c| c.strip_prefix(key)) {
+            return Some(data);
         }
-    } else {
-        let text = std::str::from_utf8(bytes).ok()?;
-        let after = &text[text.find(OPEN)? + OPEN.len()..];
-        &after[..after.find(CLOSE)?]
-    };
+        rest = rest.get(length.checked_add(12)?..)?;
+    }
+}
+
+/// The drawing inside a picture file, if it carries one: ours, or an Excalidraw scene.
+pub fn find(bytes: &[u8]) -> Option<String> {
+    if let Some(rest) = bytes.strip_prefix(PNG) {
+        if let Some(data) = chunk(rest, KEY) {
+            return plain(std::str::from_utf8(data).ok()?);
+        }
+        let key = [THEIRS.as_bytes(), &[0]].concat();
+        // a `tEXt` chunk holds Latin-1: each byte is the character of the same number
+        return unpack(&latin(chunk(rest, &key)?));
+    }
+    let text = std::str::from_utf8(bytes).ok()?;
+    if let Some(at) = text.find(OPEN) {
+        let after = &text[at + OPEN.len()..];
+        return plain(&after[..after.find(CLOSE)?]);
+    }
+    if !text.contains(&format!("payload-type:{THEIRS}")) {
+        return None;
+    }
+    let after = text.split_once("<!-- payload-start -->")?.1;
+    let data = format::unbase64(after.split_once("<!-- payload-end -->")?.0.trim())?;
+    // version 2 holds a byte a character, version 1 (unmarked) holds UTF-8
+    let json = if text.contains("<!-- payload-version:2 -->") { latin(&data) } else { String::from_utf8(data).ok()? };
+    unpack(&json)
+}
+
+fn plain(data: &str) -> Option<String> {
     String::from_utf8(format::unbase64(data.trim())?).ok()
+}
+
+fn latin(bytes: &[u8]) -> String {
+    bytes.iter().map(|&b| char::from(b)).collect()
+}
+
+/// Excalidraw's wrapper (`data/encode.ts`): `encoded` holds a byte a character, zlib when
+/// `compressed`. Its oldest files hold the scene itself, unwrapped.
+fn unpack(json: &str) -> Option<String> {
+    let value: serde_json::Value = serde_json::from_str(json).ok()?;
+    let Some(encoded) = value.get("encoded") else {
+        return (value.get("type")?.as_str()? == "excalidraw").then(|| json.to_string());
+    };
+    if value.get("encoding")?.as_str()? != "bstring" {
+        return None;
+    }
+    let bytes: Vec<u8> = encoded.as_str()?.chars().map(u8::try_from).collect::<Result<_, _>>().ok()?;
+    let bytes = if value.get("compressed")?.as_bool()? { miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(&bytes, MOST).ok()? } else { bytes };
+    String::from_utf8(bytes).ok()
 }
 
 #[cfg(test)]

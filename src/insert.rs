@@ -178,6 +178,8 @@ fn read(sources: Vec<Source>, place: Place) -> Read {
             _ => None,
         };
         let (drawing, picture) = match scene {
+            // an Excalidraw scene is placed by `shapes_of`; ours is moved here
+            Some(scene) if excalidraw::is_scene(&scene) => (Some(shapes_of(&scene, place, &mut more)), None),
             Some(scene) => (Some(format::read(&scene).map(|shapes| centred(shapes, place))), None),
             None => (drawing, picture),
         };

@@ -2956,7 +2956,7 @@ dependencies = [
 
 [[package]]
 name = "rsdraw"
-version = "1.24.0"
+version = "1.25.0"
 dependencies = [
  "avif-decode",
  "avif-parse",
@@ -2964,6 +2964,7 @@ dependencies = [
  "eframe",
  "image",
  "jxl-oxide",
+ "miniz_oxide 0.9.1",
  "parley",
  "resvg",
  "rfd",
