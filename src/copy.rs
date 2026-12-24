@@ -1,4 +1,4 @@
-//! Copy, cut and paste of shapes, and pictures leaving the app as files.
+//! Copy, cut and paste of shapes and of their style, and pictures leaving the app as files.
 
 use std::sync::Arc;
 
@@ -6,8 +6,9 @@ use eframe::egui;
 use vello_common::kurbo::{Point, Rect};
 
 use crate::app::App;
+use crate::arrange;
 use crate::dnd::out;
-use crate::doc::Element;
+use crate::doc::{Element, Prop, Style};
 use crate::geom;
 use crate::links;
 use crate::picture::Picture;
@@ -20,6 +21,27 @@ pub(crate) struct Copied {
     /// V went down as an ordinary key. `egui` keeps back the press of Ctrl+V, so a release
     /// without a press is a paste.
     v_down: bool,
+    /// The style taken with `Copy style`.
+    pub(crate) style: Option<Style>,
+}
+
+/// Every setting of `s`. The background comes before the fill, which it would otherwise set.
+fn settings(s: Style) -> [Prop; 13] {
+    [
+        Prop::Stroke(s.stroke),
+        Prop::Background(s.fill_color),
+        Prop::Fill(s.fill),
+        Prop::Round(s.round),
+        Prop::Pressure(s.pressure),
+        Prop::Width(s.width),
+        Prop::Dash(s.dash),
+        Prop::Look(s.look),
+        Prop::Opacity(s.opacity),
+        Prop::Heads(s.tail, s.head),
+        Prop::Line(s.line),
+        Prop::Face(s.face),
+        Prop::Size(s.size),
+    ]
 }
 
 /// The pictures among the shapes, each once.
@@ -36,6 +58,33 @@ fn pictures(shapes: &[Element]) -> Vec<Arc<Picture>> {
 impl App {
     fn chosen(&self) -> Vec<Element> {
         self.selection.elements(&self.drawing).map(|e| Element::clone(e)).collect()
+    }
+
+    /// Ctrl+Alt+C: keep the style of the lowest selected shape.
+    pub(crate) fn copy_style(&mut self) {
+        let style = self.selection.elements(&self.drawing).next().map(|e| e.style);
+        self.files.note = match style {
+            Some(style) => {
+                self.copied.style = Some(style);
+                "Style copied".into()
+            }
+            None => "Copy style: select a shape first".into(),
+        };
+    }
+
+    /// Ctrl+Alt+V: give the kept style to the selected shapes, as far as each has the setting.
+    pub(crate) fn paste_style(&mut self) {
+        let Some(style) = self.copied.style else {
+            self.files.note = "Paste style: copy one first (Ctrl+Alt+C)".into();
+            return;
+        };
+        self.edit(|s, d| {
+            let before = d.elements.clone();
+            for prop in settings(style) {
+                arrange::restyle(s, d, prop);
+            }
+            *before != *d.elements
+        });
     }
 
     /// Ctrl+C, Ctrl+X and Ctrl+V.

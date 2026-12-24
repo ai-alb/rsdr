@@ -103,6 +103,14 @@ impl App {
                         }
                     }
                 }
+                if i.modifiers.alt {
+                    if i.key_pressed(egui::Key::C) {
+                        self.copy_style();
+                    }
+                    if i.key_pressed(egui::Key::V) {
+                        self.paste_style();
+                    }
+                }
                 if i.key_pressed(egui::Key::K) {
                     self.ask_link();
                 }

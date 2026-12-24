@@ -429,5 +429,16 @@ impl App {
                 }
             }
         });
+        heading(ui, "Style");
+        ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 8.0;
+            let size = egui::vec2(0.0, BUTTON);
+            if widgets::chip(ui, "Copy style", 12.0, size, false, true, "Keep this shape\u{2019}s style (Ctrl+Alt+C)").clicked() {
+                self.copy_style();
+            }
+            if self.copied.style.is_some() && widgets::chip(ui, "Paste style", 12.0, size, false, true, "Give the kept style to the selected shapes (Ctrl+Alt+V)").clicked() {
+                self.paste_style();
+            }
+        });
     }
 }
