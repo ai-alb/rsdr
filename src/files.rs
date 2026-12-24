@@ -179,7 +179,7 @@ impl App {
             self.files.note = done;
             self.files.export = None;
         }
-        if self.files.saver.is_none() || self.busy() {
+        if self.files.saver.is_none() || self.dragging() {
             return;
         }
         let state = self.state();

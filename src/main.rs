@@ -8,6 +8,7 @@ mod clip;
 mod copy;
 mod dnd;
 mod doc;
+mod draw;
 mod editor;
 mod elbow;
 mod eraser;

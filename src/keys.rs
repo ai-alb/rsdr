@@ -34,7 +34,7 @@ impl App {
 
     /// Enter: type in the selected box or text; on a line, into point mode and out again.
     fn enter_key(&mut self) {
-        if self.busy() {
+        if self.finish_line() || self.busy() {
             return;
         }
         if self.selection.editable_line(&self.drawing).is_some() {
@@ -48,6 +48,7 @@ impl App {
     fn escape(&mut self) {
         if self.typing.is_some() {
             self.finish_typing();
+        } else if self.finish_line() {
         } else if self.draft.take().is_some() {
         } else if let Some(eraser) = self.erasing.take() {
             // dropped without finishing: everything stays, only the fading goes

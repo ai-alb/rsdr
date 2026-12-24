@@ -15,6 +15,9 @@ const NARROW: f32 = 900.0;
 
 impl App {
     fn hint_text(&self) -> Option<&'static str> {
+        if self.draft.as_ref().is_some_and(|d| d.clicking) {
+            return Some("Click to set a point; double-click, {Enter} or {Esc} to finish");
+        }
         if self.typing.is_some() {
             return Some("{Esc} or {Ctrl+Enter} to finish");
         }
@@ -23,8 +26,8 @@ impl App {
             Tool::Text => Some("Click to type; with Select, double-click does the same"),
             Tool::Erase => Some("Hold {Alt} to unmark"),
             Tool::Draw(Shape::Pen) => Some("Drag to draw, release to finish"),
-            Tool::Draw(Shape::Arrow) => Some("Drag to draw, {A} again for the next arrow type; {Alt} fixes an end on its spot, {Ctrl} leaves it unattached"),
-            Tool::Draw(Shape::Line) => Some("Drag to draw; hold {Shift} for 15\u{b0} steps"),
+            Tool::Draw(Shape::Arrow) => Some("Drag, or click point by point; {A} again for the next arrow type; {Alt} fixes an end on its spot, {Ctrl} leaves it unattached"),
+            Tool::Draw(Shape::Line) => Some("Drag, or click point by point; hold {Shift} for 15\u{b0} steps"),
             Tool::Draw(_) => Some("Drag to draw; hold {Shift} for equal sides"),
             Tool::Select => {
                 if self.selection.keyed() {

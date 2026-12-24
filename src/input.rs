@@ -1,20 +1,15 @@
 //! Mouse: draw, select, move the view; and the edits the keys and buttons ask for.
 
-use std::collections::BTreeSet;
-use std::sync::Arc;
-
 use eframe::egui;
 use vello_common::kurbo::{Point, Vec2};
 
 use crate::app::App;
 use crate::arrange::{self, Order};
-use crate::doc::{Dash, Document, Prop, Shape};
+use crate::doc::{Document, Prop};
 use crate::eraser::Eraser;
-use crate::links;
 use crate::select::{Align, Handle, Selection};
 use crate::flowchart;
-use crate::snap::Targets;
-use crate::tools::{Draft, Tool};
+use crate::tools::Tool;
 
 /// Screen points kept between the window's edge and a shape brought into view.
 const REVEAL_ROOM: f64 = 80.0;
@@ -23,6 +18,12 @@ impl App {
     /// A shape is being drawn, dragged or erased, so no other edit may start.
     pub(crate) fn busy(&self) -> bool {
         self.draft.is_some() || self.selection.busy() || self.erasing.is_some()
+    }
+
+    /// The mouse is in the middle of a change. Unlike `busy`, not so between the clicks of a
+    /// line: the drawing is whole then, so it is saved and the hidden cards can be shown.
+    pub(crate) fn dragging(&self) -> bool {
+        self.draft.as_ref().is_some_and(|d| !d.clicking) || self.selection.busy() || self.erasing.is_some()
     }
 
     pub(crate) fn set_tool(&mut self, tool: Tool) {
@@ -36,6 +37,7 @@ impl App {
 
     /// End the drag on the selection or with the eraser, if any, as one undo step.
     pub(crate) fn finish_gesture(&mut self) {
+        self.finish_line();
         self.finish_drag();
         self.settle_link();
     }
@@ -255,77 +257,9 @@ impl App {
         self.file_drag(ui.ctx(), down, at);
         self.context_menu(resp, to_drawing);
 
-        if let Tool::Draw(shape) = self.tool {
-            // the pen starts on the press, so that a tap leaves a dot
-            let starts = if shape == Shape::Pen { pressed && resp.contains_pointer() } else { resp.drag_started_by(egui::PointerButton::Primary) };
-            if !space && starts && self.draft.is_none() {
-                // the drag starts where the button went down, not where the movement was noticed
-                if let Some(p) = pressed_at.or(at) {
-                    self.selection.clear();
-                    let mut draft = Draft::new(shape, self.style, self.next_seed, to_drawing(p));
-                    draft.snapping = snapping;
-                    draft.aim(Targets::new(&self.drawing.elements, &BTreeSet::new()), view.zoom);
-                    self.draft = Some(draft);
-                    self.next_seed += 1;
-                }
-            }
-        }
-        if let Some(draft) = &mut self.draft {
-            draft.snapping = snapping;
-            // every movement since the last frame, so a quick stroke keeps its bends. A stroke with
-            // pressure takes one point a frame: the gap between points is its measure of speed
-            let style = draft.element().style;
-            let by_speed = style.pressure && style.dash == Dash::Solid;
-            if draft.element().shape == Shape::Pen && !by_speed && !pressed {
-                ui.input(|i| {
-                    for event in &i.events {
-                        if let egui::Event::PointerMoved(p) = event {
-                            draft.drag(to_drawing(*p), false, view.zoom);
-                        }
-                    }
-                });
-            }
-            if let Some(p) = at {
-                draft.drag(to_drawing(p), shift, view.zoom);
-            }
-            // also ends the shape if the release itself was never seen (window lost the mouse)
-            if !down {
-                let made = draft.is_meant(view.zoom).then(|| draft.element().clone());
-                self.draft = None;
-                if let Some(element) = made {
-                    let (id, shape) = (element.id, element.shape);
-                    let before = self.drawing.elements.clone();
-                    self.drawing.add(element);
-                    if shape.is_line() {
-                        let elements = Arc::make_mut(&mut self.drawing.elements).as_mut_slice();
-                        if free {
-                            // an elbow arrow still needs its route
-                            links::update(elements);
-                        } else {
-                            links::attach(elements, id, [true, true], view.zoom, fixed);
-                        }
-                    }
-                    self.history.record(before, &self.drawing.elements);
-                    self.revision += 1;
-                    // the pen stays: writing takes many strokes
-                    if !self.keep_tool && shape != Shape::Pen {
-                        self.tool = Tool::Select;
-                        self.selection.only(id);
-                    }
-                }
-            }
-        }
-        // a line or arrow is shown attached while it is drawn, as it will be once let go
-        let attached = self
-            .draft
-            .as_ref()
-            .filter(|d| d.element().shape.is_line() && d.is_meant(view.zoom))
-            .map(|d| links::preview(&self.drawing.elements, d.element(), view.zoom, free, fixed));
-        let now = attached.as_ref().or_else(|| self.draft.as_ref().map(Draft::element));
-        if now != self.shown_draft.as_deref() {
-            self.shown_draft = now.map(|e| Arc::new(e.clone()));
-            self.revision += 1;
-        }
+        // asked before a line is ended: the double-click that ends it must not also edit it
+        let selecting = self.tool == Tool::Select;
+        self.draw_gesture(ui, resp, to_drawing, snapping);
 
         // W held: moving the mouse turns the selection, no button or handle needed
         let (turn_pressed, turn_down) = ui.input(|i| {
@@ -393,7 +327,7 @@ impl App {
             }
         }
 
-        if self.tool == Tool::Select && !space && resp.double_clicked_by(egui::PointerButton::Primary) {
+        if selecting && !space && resp.double_clicked_by(egui::PointerButton::Primary) {
             if let Some(p) = at.filter(|&p| !self.over_mark(p, origin)) {
                 let (at, zoom) = (to_drawing(p), view.zoom);
                 // on text or on nothing: type. On a line: remove the point there

@@ -87,7 +87,7 @@ impl App {
         let (pointer, down, pressed, window) =
             ctx.input(|i| (i.pointer.hover_pos(), i.pointer.any_down(), i.pointer.any_pressed(), i.content_rect()));
         let window = [window.min.x, window.min.y, window.max.x, window.max.y];
-        let held = (down && !pressed) || self.busy();
+        let held = (down && !pressed) || self.dragging();
         self.chrome.sides = reveal::open(self.chrome.sides, pointer.map(|p| (p.x, p.y)), window, &self.chrome.cards, held);
     }
 

@@ -3,13 +3,15 @@
 
 use vello_common::kurbo::{Point, Vec2};
 
-use crate::doc::{Element, Shape, Style, MOST_BENDS};
+use crate::doc::{Element, LineShape, Shape, Style, MOST_BENDS};
 use crate::snap::{Guide, Targets};
 
 /// Drags that end closer to their start than this many screen points are thrown away.
 const TINY: f64 = 3.0;
 /// A freehand stroke takes a new point once the pointer is this many screen points from the last.
 const SPACING: f64 = 1.2;
+/// A click this many screen points from the last point of a clicked line ends it.
+const CLICK_NEAR: f64 = 8.0;
 /// Shift turns lines in steps of this angle.
 const ANGLE_STEP: f64 = std::f64::consts::PI / 12.0;
 
@@ -32,12 +34,15 @@ pub struct Draft {
     /// The ends snap to other shapes.
     pub snapping: bool,
     guides: Vec<Guide>,
+    /// A line put down point by point with clicks: `from` and `mid` are set, `to` follows
+    /// the pointer.
+    pub clicking: bool,
 }
 
 impl Draft {
     /// `number` is new for every shape: it is its id and fixes its wobble.
     pub fn new(shape: Shape, style: Style, number: u64, at: Point) -> Self {
-        Self { element: Element { id: number, shape, from: at, to: at, mid: Vec::new(), angle: 0.0, style, seed: number, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false }, targets: None, snapping: false, guides: Vec::new() }
+        Self { element: Element { id: number, shape, from: at, to: at, mid: Vec::new(), angle: 0.0, style, seed: number, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false }, targets: None, snapping: false, guides: Vec::new(), clicking: false }
     }
 
     /// Give the shape things to snap to and pull its start onto them. The pen never snaps.
@@ -63,8 +68,10 @@ impl Draft {
             return;
         }
         self.guides.clear();
+        let anchor = self.anchor();
         self.element.to = match &self.targets {
-            _ if constrain => constrained(self.element.shape, self.element.from, to),
+            // a line's step is taken from its last set point
+            _ if constrain => constrained(self.element.shape, anchor, to),
             Some(targets) if self.snapping => {
                 let (to, guides) = targets.snap_point(to, zoom);
                 self.guides = guides;
@@ -72,6 +79,33 @@ impl Draft {
             }
             _ => to,
         };
+    }
+
+    /// The last point of a line that is set; the start of any other shape.
+    fn anchor(&self) -> Point {
+        let e = &self.element;
+        if e.shape.is_line() { e.mid.last().copied().unwrap_or(e.from) } else { e.from }
+    }
+
+    /// A click while a line is put down: sets the point under the pointer. True if that ends
+    /// the line: the click was on the last point, or the line has an elbow route, which only
+    /// has two ends.
+    pub fn click(&mut self, zoom: f64) -> bool {
+        if self.element.to.distance(self.anchor()) * zoom <= CLICK_NEAR {
+            self.end_at_last();
+            return true;
+        }
+        if self.element.style.line == LineShape::Elbow || self.element.mid.len() >= MOST_BENDS {
+            return true;
+        }
+        self.element.mid.push(self.element.to);
+        false
+    }
+
+    /// Drop the point that follows the pointer: the line ends on the last one set.
+    pub fn end_at_last(&mut self) {
+        self.element.to = self.element.mid.pop().unwrap_or(self.element.from);
+        self.guides.clear();
     }
 
     fn extend(&mut self, to: Point, zoom: f64) {
@@ -97,7 +131,12 @@ impl Draft {
             return true;
         }
         let d = self.element.to - self.element.from;
-        let size = if self.element.shape.is_line() { d.hypot() } else { d.x.abs().max(d.y.abs()) };
+        let size = if self.element.shape.is_line() {
+            // a clicked line may come back to its start
+            self.element.mid.iter().fold(d.hypot(), |far, p| far.max(p.distance(self.element.from)))
+        } else {
+            d.x.abs().max(d.y.abs())
+        };
         size * zoom > TINY
     }
 }
