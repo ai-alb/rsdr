@@ -59,7 +59,7 @@ pub fn grow(drawing: &mut Document, id: u64, way: Vec2, next: &mut u64) -> Optio
 
     drawing.add(added);
     drawing.add(line);
-    links::update(Arc::make_mut(&mut drawing.elements));
+    links::update(Arc::make_mut(&mut drawing.elements).as_mut_slice());
     Some(new_box)
 }
 
