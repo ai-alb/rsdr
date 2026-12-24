@@ -1,6 +1,6 @@
 //! The window with every key and drag. A key is changed by clicking it.
 
-use eframe::egui::{self, pos2, vec2, Align2, Color32, CursorIcon, FontId, Rect, Sense, Stroke, StrokeKind};
+use eframe::egui::{self, pos2, vec2, Align2, Color32, CornerRadius, CursorIcon, FontId, Rect, Sense, Stroke, StrokeKind};
 
 use super::sheet;
 use super::widgets::{self, colors, Paint, RED};
@@ -56,6 +56,10 @@ const NARROW: f32 = 400.0;
 const GAP: f32 = 24.0;
 const ROW: f32 = 36.0;
 const CAP: f32 = 24.0;
+/// The filled bar with a section's name.
+const HEAD: f32 = 34.0;
+/// Between one section and the next.
+const BETWEEN: f32 = 22.0;
 
 fn cap_width(painter: &egui::Painter, word: &str) -> f32 {
     (painter.layout_no_wrap(word.to_owned(), FontId::proportional(12.0), Color32::WHITE).size().x + 12.0).max(CAP)
@@ -137,18 +141,19 @@ fn act_row(ui: &mut egui::Ui, p: &Paint, map: &Keymap, waiting: Option<(Act, usi
     }
 }
 
-/// A heading and a box with one line for each row.
+/// A box with the name in a filled bar on top and one line for each row.
 fn section(ui: &mut egui::Ui, p: &Paint, map: &Keymap, waiting: Option<(Act, usize)>, part: &Section, width: f32, ask: &mut Option<Ask>) {
     let (name, rows) = match part {
         Section::Acts(name, acts) => (*name, acts.len()),
         Section::Fixed(name, fixed) => (*name, fixed.len()),
     };
-    let (head, _) = ui.allocate_exact_size(vec2(width, 28.0), Sense::hover());
-    ui.painter().text(head.left_center(), Align2::LEFT_CENTER, name, FontId::proportional(17.0), p.text);
-    let (card, _) = ui.allocate_exact_size(vec2(width, ROW * rows as f32), Sense::hover());
-    ui.painter().rect_stroke(card, 8.0, Stroke::new(1.0, p.line), StrokeKind::Outside);
+    let (card, _) = ui.allocate_exact_size(vec2(width, HEAD + ROW * rows as f32), Sense::hover());
+    let head = Rect::from_min_size(card.min, vec2(width, HEAD));
+    ui.painter().rect_filled(head, CornerRadius { nw: 8, ne: 8, sw: 0, se: 0 }, p.accent);
+    ui.painter().text(head.left_center() + vec2(12.0, 0.0), Align2::LEFT_CENTER, name, FontId::proportional(16.0), p.accent_ink);
+    ui.painter().rect_stroke(card, 8.0, Stroke::new(1.0, p.accent), StrokeKind::Outside);
     for i in 0..rows {
-        let row = Rect::from_min_size(card.min + vec2(0.0, ROW * i as f32), vec2(width, ROW));
+        let row = Rect::from_min_size(card.min + vec2(0.0, HEAD + ROW * i as f32), vec2(width, ROW));
         if !ui.is_rect_visible(row) {
             continue;
         }
@@ -169,7 +174,7 @@ fn section(ui: &mut egui::Ui, p: &Paint, map: &Keymap, waiting: Option<(Act, usi
             }
         }
     }
-    ui.add_space(14.0);
+    ui.add_space(BETWEEN);
 }
 
 impl App {
