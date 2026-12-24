@@ -11,12 +11,16 @@ use crate::files::Ask;
 use crate::select::any_locked;
 
 /// Width inside the menu card.
-pub(super) const WIDTH: f32 = 272.0;
+pub(super) const WIDTH: f32 = 288.0;
 
 impl App {
     pub(super) fn menu(&mut self, ui: &mut egui::Ui, command: &mut Option<Command>) {
         ui.spacing_mut().item_spacing.y = 0.0;
-        let mut first = None;
+        // the name, and the cross on a line of its own so it belongs to no entry
+        if sheet::header(ui, "rsdraw", "Close the menu") {
+            self.chrome.menu = false;
+        }
+        widgets::divider(ui);
         for (ask, glyph, name, act, tip) in [
             (Some(Ask::Picture), Glyph::Picture, "Insert picture\u{2026}", None, "Add PNG, JPG, WebP, GIF, AVIF, JXL or SVG pictures; dragging files onto the window works too"),
             (Some(Ask::Import), Glyph::Open, "Open / import\u{2026}", Some(Act::Open), "Add the shapes of a .rsdraw file"),
@@ -26,20 +30,12 @@ impl App {
         ] {
             let keys = act.map_or_else(String::new, |a| self.keymap.label(a));
             let line = sheet::line(ui, Some(glyph), name, &keys, tip);
-            first.get_or_insert(line.rect);
             if line.clicked() {
                 self.chrome.menu = false;
                 match ask {
                     Some(ask) => self.files.ask = Some(ask),
                     None => self.open_export(),
                 }
-            }
-        }
-        // the first line has no shortcut: the cross sits where one would be
-        if let Some(line) = first {
-            let at = egui::Rect::from_center_size(line.right_center() - vec2(14.0, 0.0), vec2(20.0, 20.0));
-            if widgets::cross_at(ui, at, "Close the menu").clicked() {
-                self.chrome.menu = false;
             }
         }
         if any_locked(&self.drawing) && widgets::chip(ui, "Unlock all", 13.0, vec2(0.0, widgets::BUTTON), false, true, "Unlock every locked shape and select them").clicked() {
@@ -68,17 +64,17 @@ impl App {
         if let Some(i) = sheet::switch(ui, Some(Glyph::Map), "Minimap", usize::from(!self.minimap), map) {
             self.minimap = i == 0;
         }
-        let tips = [self.keymap.tip("Show cards only near the pointer", Act::Cards), self.keymap.tip("Keep all cards on screen", Act::Cards)];
+        let tips = [self.keymap.tip("Show toolbars only near the pointer", Act::Cards), self.keymap.tip("Keep all toolbars on screen", Act::Cards)];
         let cards = [part("Auto-hide", &tips[0]), part("Always", &tips[1])];
-        if let Some(i) = sheet::switch(ui, Some(Glyph::Cards), "Cards", usize::from(!self.autohide), cards) {
+        if let Some(i) = sheet::switch(ui, Some(Glyph::Cards), "Toolbars", usize::from(!self.autohide), cards) {
             self.autohide = i == 0;
         }
 
         widgets::divider(ui);
         sheet::section(ui, "DRAWING");
         let tips = [self.keymap.tip("Go back to Select with the new shape selected", Act::KeepTool), self.keymap.tip("Stay with the drawing tool", Act::KeepTool)];
-        let then = [part("Select", &tips[0]), part("Same", &tips[1])];
-        if let Some(i) = sheet::switch(ui, Some(Glyph::Pointer), "Then use", usize::from(self.keep_tool), then) {
+        let then = [part("Select", &tips[0]), part("Keep tool", &tips[1])];
+        if let Some(i) = sheet::switch(ui, Some(Glyph::Pointer), "After draw", usize::from(self.keep_tool), then) {
             self.keep_tool = i == 1;
         }
         let snap = [part("On", "Snap to other shapes while dragging (Ctrl flips)"), part("Off", "No snapping (Ctrl flips)")];

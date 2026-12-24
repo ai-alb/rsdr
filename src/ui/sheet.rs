@@ -7,8 +7,20 @@ use super::glyphs::{self, Glyph};
 use super::tool_icons;
 use super::widgets::colors;
 
-/// Width of a switch; all are as wide, so they line up.
+/// Width of a switch in the export window; all are as wide, so they line up.
 pub const SWITCH: f32 = 156.0;
+/// Width of a switch beside an icon, in the menu.
+const SMALL_SWITCH: f32 = 148.0;
+
+/// The title line of the menu, with the cross at its right end. Returns whether that was clicked.
+pub fn header(ui: &mut egui::Ui, title: &str, close: &str) -> bool {
+    let p = colors(ui.visuals().dark_mode);
+    let width = ui.available_width();
+    let (row, _) = ui.allocate_exact_size(vec2(width, 32.0), Sense::hover());
+    ui.painter().text(row.left_center() + vec2(10.0, 0.0), Align2::LEFT_CENTER, title, FontId::proportional(15.0), p.text);
+    let at = square(row.right_center() - vec2(16.0, 0.0), 24.0);
+    super::widgets::cross_at(ui, at, close).clicked()
+}
 
 /// The box of the menu and of the export window.
 pub fn frame(dark: bool, margin: egui::Margin) -> egui::Frame {
@@ -29,9 +41,9 @@ pub fn line(ui: &mut egui::Ui, glyph: Option<Glyph>, text: &str, keys: &str, tip
     }
     let left = row.left_center();
     match glyph {
-        Some(glyph) => glyphs::paint(ui.painter(), square(left + vec2(19.0, 0.0), 18.0), glyph, p.text),
+        Some(glyph) => glyphs::paint(ui.painter(), square(left + vec2(19.0, 0.0), 18.0), glyph, p.soft),
         // the one row without a glyph of its own: the keys
-        None => tool_icons::paint(ui.painter(), square(left + vec2(19.0, 0.0), 18.0), tool_icons::HELP, p.text),
+        None => tool_icons::paint(ui.painter(), square(left + vec2(19.0, 0.0), 18.0), tool_icons::HELP, p.soft),
     }
     ui.painter().text(left + vec2(40.0, 0.0), Align2::LEFT_CENTER, text, FontId::proportional(14.0), p.text);
     ui.painter().text(row.right_center() - vec2(10.0, 0.0), Align2::RIGHT_CENTER, keys, FontId::proportional(11.0), p.faint);
@@ -64,7 +76,9 @@ pub fn part<'a>(name: &'a str, tip: &'a str) -> Part<'a> {
 pub fn switch<const N: usize>(ui: &mut egui::Ui, glyph: Option<Glyph>, title: &str, chosen: usize, parts: [Part<'_>; N]) -> Option<usize> {
     let p = colors(ui.visuals().dark_mode);
     let width = ui.available_width();
-    let (row, _) = ui.allocate_exact_size(vec2(width, 40.0), Sense::hover());
+    // in the menu a setting is a line as high as the others
+    let (high, wide) = if glyph.is_some() { (36.0, SMALL_SWITCH) } else { (40.0, SWITCH) };
+    let (row, _) = ui.allocate_exact_size(vec2(width, high), Sense::hover());
     let painter = ui.painter().clone();
     let left = row.left_center();
     if let Some(glyph) = glyph {
@@ -72,13 +86,13 @@ pub fn switch<const N: usize>(ui: &mut egui::Ui, glyph: Option<Glyph>, title: &s
     }
     let words = if glyph.is_some() { 40.0 } else { 0.0 };
     painter.text(left + vec2(words, 0.0), Align2::LEFT_CENTER, title, FontId::proportional(14.0), p.text);
-    let right = row.right() - if glyph.is_some() { 4.0 } else { 0.0 };
-    let track = Rect::from_min_max(pos2(right - SWITCH, row.center().y - 16.0), pos2(right, row.center().y + 16.0));
-    painter.rect_filled(track, 8.0, p.track);
-    let each = (SWITCH - 4.0) / N as f32;
+    let right = row.right() - if glyph.is_some() { 6.0 } else { 0.0 };
+    let track = Rect::from_min_max(pos2(right - wide, row.center().y - 14.0), pos2(right, row.center().y + 14.0));
+    painter.rect_stroke(track, 8.0, Stroke::new(1.0, p.line), StrokeKind::Inside);
+    let each = (wide - 4.0) / N as f32;
     let mut picked = None;
     for (i, part) in parts.into_iter().enumerate() {
-        let at = Rect::from_min_size(track.min + vec2(2.0 + each * i as f32, 2.0), vec2(each, 28.0));
+        let at = Rect::from_min_size(track.min + vec2(2.0 + each * i as f32, 2.0), vec2(each, 24.0));
         let resp = ui.interact(at, ui.scope_id().with((title, i)), Sense::click());
         let on = chosen == i;
         if on {
