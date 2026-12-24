@@ -11,6 +11,7 @@ use crate::doc::{Document, Element, Head, Prop, Shape};
 use crate::eraser::Eraser;
 use crate::select::{Align, Handle, Selection};
 use crate::flowchart;
+use crate::geom;
 use crate::tools::Tool;
 
 /// An arrow end without a head gets one, like that of the other end if it has one; an end with
@@ -167,6 +168,21 @@ impl App {
             self.revision += 1;
         }
         dropped
+    }
+
+    /// Select only the grouped shape under `at`, if more than it is selected. `false`: there is
+    /// no such shape.
+    fn pick_in_group(&mut self, at: Point, zoom: f64) -> bool {
+        if self.busy() {
+            return false;
+        }
+        let Some(id) = geom::pick(&self.drawing.elements, at, 8.0 / zoom) else { return false };
+        let grouped = self.drawing.elements.iter().any(|e| e.id == id && !e.groups.is_empty());
+        let several = self.selection.len() > 1 && self.selection.elements(&self.drawing).any(|e| e.id == id);
+        if grouped && several {
+            self.selection.only(id);
+        }
+        grouped && several
     }
 
     /// Alt+arrow: select the linked shape in that direction.
@@ -389,6 +405,10 @@ impl App {
         if selecting && !space && resp.double_clicked_by(egui::PointerButton::Primary) {
             if let Some(p) = at.filter(|&p| !self.over_mark(p, origin)) {
                 let (at, zoom) = (to_drawing(p), view.zoom);
+                // on a shape of a selected group: that one alone
+                if self.pick_in_group(at, zoom) {
+                    return;
+                }
                 // on text, a shape, a line or nothing: type. On a point of a line: remove it
                 // on a pinned piece of an elbow arrow: release it
                 let mut released = false;
