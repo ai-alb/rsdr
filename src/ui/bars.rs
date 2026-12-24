@@ -305,8 +305,11 @@ impl App {
         if !self.files.note.is_empty() {
             egui::Area::new(egui::Id::unique("notice")).order(egui::Order::Middle).anchor(Align2::CENTER_BOTTOM, vec2(0.0, -lift)).show(ctx, |ui| {
                 ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-                widgets::frame(self.dark, 10.0).fill(widgets::NOTICE).show(ui, |ui| {
-                    ui.colored_label(widgets::ON_NOTICE, self.files.note.as_str());
+                // the other theme's card: stands out from everything else without a loud colour
+                let inverse = widgets::colors(!self.dark);
+                let frame = widgets::frame(self.dark, 0.0).fill(inverse.card).inner_margin(egui::Margin::symmetric(16, 10));
+                frame.show(ui, |ui| {
+                    ui.label(egui::RichText::new(self.files.note.as_str()).size(13.0).color(inverse.text));
                 });
             });
         }
