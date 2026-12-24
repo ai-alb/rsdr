@@ -7,6 +7,7 @@ use vello_common::kurbo::Point;
 
 use crate::app::App;
 use crate::arrange::Order;
+use crate::dnd;
 use crate::geom;
 use crate::select::{any_locked, locked_at};
 use crate::tools::Tool;
@@ -81,6 +82,8 @@ impl App {
     /// A right click selects what is under it, unless that is selected already.
     fn menu_opens(&mut self, at: Point) {
         self.copied.menu_at = at;
+        // asked once here, not every frame the menu is open
+        self.copied.menu_files = !self.can_paste() && !dnd::clipboard_files().is_empty();
         match geom::pick(&self.drawing.elements, at, REACH / self.view.zoom) {
             Some(id) => {
                 if !self.selection.elements(&self.drawing).any(|e| e.id == id) {
@@ -123,10 +126,23 @@ impl App {
         });
     }
 
-    fn empty_lines(&mut self, ui: &mut egui::Ui, at: Point) {
-        if self.can_paste() && line(ui, "Paste", "Ctrl+V") {
-            self.paste_copied(Some(at));
+    /// `Paste`: what was copied here, else files copied in Explorer.
+    fn paste_line(&mut self, ui: &mut egui::Ui, at: Point) {
+        if self.can_paste() {
+            if line(ui, "Paste", "Ctrl+V") {
+                self.paste_copied(Some(at));
+            }
+        } else if self.copied.menu_files && line(ui, "Paste", "Ctrl+V") {
+            // read again: the clipboard may have changed since the menu opened
+            let paths = dnd::clipboard_files();
+            if !paths.is_empty() && !self.busy() {
+                self.bring_in_at(ui.ctx(), paths, at);
+            }
         }
+    }
+
+    fn empty_lines(&mut self, ui: &mut egui::Ui, at: Point) {
+        self.paste_line(ui, at);
         if line(ui, "Paste Mermaid as shapes", "") {
             self.paste_mermaid(at);
         }
@@ -148,9 +164,7 @@ impl App {
         if line(ui, "Copy as picture", &self.keymap.label(Act::CopyPicture)) {
             self.copy_as_picture(ui.ctx());
         }
-        if self.can_paste() && line(ui, "Paste", "Ctrl+V") {
-            self.paste_copied(Some(at));
-        }
+        self.paste_line(ui, at);
         if line(ui, "Duplicate", &self.keymap.label(Act::Duplicate)) {
             self.duplicate();
         }

@@ -271,6 +271,13 @@ impl App {
         self.arrive(ctx, self.place(), move |place| read(sources, place));
     }
 
+    /// As `bring_in`, around `at` in drawing units.
+    pub(crate) fn bring_in_at(&mut self, ctx: &egui::Context, paths: Vec<PathBuf>, at: Point) {
+        let sources = paths.into_iter().map(Source::Path).collect();
+        let place = Place { middle: at, ..self.place() };
+        self.arrive(ctx, place, move |place| read(sources, place));
+    }
+
     /// Once a frame: put in what was dropped on the window, where it was dropped.
     pub(crate) fn take_drops(&mut self, ctx: &egui::Context, canvas: egui::Pos2) {
         while !self.busy() {

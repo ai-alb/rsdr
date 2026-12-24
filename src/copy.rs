@@ -28,6 +28,8 @@ pub(crate) struct Copied {
     pub(crate) style: Option<Style>,
     /// Where the right-click menu was opened, in drawing units.
     pub(crate) menu_at: Point,
+    /// The clipboard held files, and nothing copied here, when that menu opened.
+    pub(crate) menu_files: bool,
     /// Pictures about to be dragged out as files.
     leaving: Option<Leaving>,
     /// A picture of shapes being drawn for the clipboard.
