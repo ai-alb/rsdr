@@ -70,8 +70,8 @@ impl App {
     }
 
     /// A click with the text tool, or a double click with Select: edit the text under `at`, or
-    /// start a new one there. A double click in a box shape edits its label. `false`: a line or
-    /// stroke is there.
+    /// start a new one there. A double click in a box shape or on a line edits its label. `false`:
+    /// a stroke or picture is there.
     pub(crate) fn type_at(&mut self, at: Point, over_shapes: bool) -> bool {
         if self.busy() || self.typing.is_some() {
             return false;
@@ -83,7 +83,7 @@ impl App {
         let boxed = match under {
             Some(e) if e.shape == Shape::Text => Some(e.id),
             _ if over_shapes => None,
-            Some(e) if e.shape.is_box() => Some(e.id),
+            Some(e) if e.shape.is_box() || e.shape.is_line() => Some(e.id),
             Some(_) => return false,
             None => self.drawing.elements.iter().rev().find(|e| !e.locked && links::inside(e, at)).map(|e| e.id),
         };
@@ -191,7 +191,7 @@ impl App {
         let zoom = self.view.zoom;
         let rect = element.rect();
         // free text grows from its corner; a label is centred in its shape and wraps to it
-        let wrap = element.shape.is_box().then(|| label::room(&element));
+        let wrap = (element.shape.is_box() || element.shape.is_line()).then(|| label::room(&element));
         let origin = match wrap {
             Some(room) => label::corner(&element, text::wrapped_height(&element.text, element.style.face, element.style.size, room)),
             None => rect.origin(),
@@ -220,6 +220,16 @@ impl App {
             self.finish_typing();
             return;
         }
+        // the line under its label is whole while typing: the canvas colour covers it
+        let cover = (element.shape.is_line() && !element.text.is_empty()).then(|| {
+            let hole = label::area(&element);
+            let on_screen = |p: Point| {
+                let p = self.view.affine() * p;
+                canvas.min + egui::vec2(p.x as f32, p.y as f32)
+            };
+            let [r, g, b] = theme::background(self.dark);
+            (egui::Rect::from_two_pos(on_screen(hole.origin()), on_screen(Point::new(hole.x1, hole.y1))), egui::Color32::from_rgb(r, g, b))
+        });
         let mut typed = element.text.clone();
         let box_id = egui::Id::unique(("typing", id));
         let shown = egui::Area::new(box_id)
@@ -228,6 +238,9 @@ impl App {
             .constrain(false)
             .show(ctx, |ui| {
                 ui.set_clip_rect(canvas);
+                if let Some((hole, colour)) = cover {
+                    ui.painter().rect_filled(hole, 0.0, colour);
+                }
                 let mut layouter = |ui: &egui::Ui, buffer: &dyn egui::TextBuffer, _wrap: f32| {
                     let mut job = egui::text::LayoutJob::single_section(buffer.as_str().to_owned(), format.clone());
                     job.wrap.max_width = if wrap.is_some() { width } else { f32::INFINITY };

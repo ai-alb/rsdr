@@ -218,8 +218,8 @@ impl Prop {
             Prop::Line(_) => shape.is_line(),
             Prop::Pressure(_) => shape == Shape::Pen,
             // a box shape has these for its label
-            Prop::Face(_) | Prop::Size(_) => shape == Shape::Text || shape.is_box(),
-            Prop::Align(_) => shape == Shape::Text || shape.is_box(),
+            Prop::Face(_) | Prop::Size(_) => shape == Shape::Text || shape.is_box() || shape.is_line(),
+            Prop::Align(_) => shape == Shape::Text || shape.is_box() || shape.is_line(),
             Prop::VAlign(_) => shape.is_box(),
             Prop::Width(_) | Prop::Dash(_) => shape != Shape::Text,
             _ => true,

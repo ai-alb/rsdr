@@ -36,12 +36,10 @@ pub fn write(elements: &[std::sync::Arc<Element>], word: bool, clear: bool) -> R
         if let Some((picture, frame)) = &element.picture {
             image(&mut out, picture, place * *frame, number_of)?;
         }
-        if word && !source.text.is_empty() && (source.shape == Shape::Text || source.shape.is_box()) {
+        if word && !source.text.is_empty() && (source.shape == Shape::Text || source.shape.is_box() || source.shape.is_line()) {
             // drawn without its text, which follows as text; the same seed gives the same wobble
             if source.shape != Shape::Text {
-                let mut bare = Element::clone(source);
-                bare.text = String::new();
-                let bare = sketch::element(&bare);
+                let bare = sketch::without_letters(source);
                 let place = bare.transform(Affine::translate(-around.origin().to_vec2()));
                 for item in bare.items() {
                     path(&mut out, item, place);

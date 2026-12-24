@@ -46,6 +46,9 @@ fn inside(p: Point, poly: &[Point; 4]) -> bool {
 pub fn hit(e: &Element, p: Point, tolerance: f64) -> bool {
     let reach = tolerance + e.style.width / 2.0;
     if e.shape.is_line() {
+        if !e.text.is_empty() && crate::label::area(e).contains(p) {
+            return true;
+        }
         if e.mid.is_empty() {
             return to_segment(p, e.from, e.to) <= reach;
         }

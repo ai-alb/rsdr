@@ -366,7 +366,7 @@ impl App {
         if selecting && !space && resp.double_clicked_by(egui::PointerButton::Primary) {
             if let Some(p) = at.filter(|&p| !self.over_mark(p, origin)) {
                 let (at, zoom) = (to_drawing(p), view.zoom);
-                // on text or on nothing: type. On a line: remove the point there
+                // on text, a shape, a line or nothing: type. On a point of a line: remove it
                 // on a pinned piece of an elbow arrow: release it
                 let mut released = false;
                 self.edit(|s, d| {
@@ -381,8 +381,16 @@ impl App {
                         toggled
                     });
                 }
-                if !released && !toggled && !self.type_at(at, false) {
-                    self.edit(|s, d| s.remove_node(d, at, zoom));
+                // on a point of the selected line: remove it. Elsewhere on a line: its label
+                let mut removed = false;
+                if !released && !toggled {
+                    self.edit(|s, d| {
+                        removed = s.remove_node(d, at, zoom);
+                        removed
+                    });
+                }
+                if !released && !toggled && !removed {
+                    self.type_at(at, false);
                 }
             }
         }

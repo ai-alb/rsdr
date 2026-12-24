@@ -22,6 +22,16 @@ const TRIANGLE_ANGLE: f64 = 0.4;
 const BIG: usize = 100_000;
 
 pub fn element(e: &Element) -> shapes::Element {
+    build(e, true)
+}
+
+/// A shape or line without the letters of its label, which are written apart. A line keeps the
+/// gap for them.
+pub fn without_letters(e: &Element) -> shapes::Element {
+    build(e, false)
+}
+
+fn build(e: &Element, letters: bool) -> shapes::Element {
     if let Some(picture) = &e.picture {
         return shapes::Element::framed(picture.clone(), e.rect(), e.turn(), e.mirror, e.style.opacity);
     }
@@ -70,6 +80,10 @@ pub fn element(e: &Element) -> shapes::Element {
             }
         }
         outline = dashed(outline, style.dash, style.width);
+        // the line stops short of its label
+        if !e.text.is_empty() {
+            outline = crate::label::cut(&outline, crate::label::area(e));
+        }
         // the heads are never broken up
         let mut solid = BezPath::new();
         head(&mut outline, &mut solid, tip, e.to, end, size, amount, &mut rng);
@@ -99,7 +113,7 @@ pub fn element(e: &Element) -> shapes::Element {
         outline = dashed(outline, style.dash, style.width);
     }
     items.push(Item { path: outline, paint: Paint::Stroke(style.width), color: style.stroke });
-    if e.shape.is_box() && !e.text.is_empty() {
+    if letters && (e.shape.is_box() || e.shape.is_line()) && !e.text.is_empty() {
         items.push(Item { path: crate::label::outline(e), paint: Paint::Solid, color: style.stroke });
     }
     // a shape too small for any hachure line has an empty path, whose box would be at the origin

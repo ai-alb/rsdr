@@ -43,11 +43,11 @@ impl App {
                     (Some(e), None) if e.picture.is_some() => Some("{Ctrl}+drag for the file, or {Ctrl+X}; {Shift+O} full size; {W} rotates"),
                     (Some(_), None) if self.selection.editing_points(&self.drawing) => Some("Click a point, {Shift} adds; drag, {Del} deletes, {Ctrl+D} copies; {Esc} to finish"),
                     (Some(e), None) if e.shape.is_line() => Some(if e.style.line == LineShape::Elbow {
-                        "Drag a piece to move it, double-click to release it"
+                        "Drag a piece to move it, double-click to release it or to add text"
                     } else if e.mid.is_empty() {
-                        "Drag a dot to move or add a point, with {Shift} for 15\u{b0} steps; double-click an arrow's end for its head; {Enter} edits points"
+                        "Drag a dot to move or add a point, with {Shift} for 15\u{b0} steps; double-click the line for text, an arrow's end for its head; {Enter} edits points"
                     } else {
-                        "Drag a dot to move or add a point, double-click a point to remove it, {S} to straighten, {Enter} edits points"
+                        "Drag a dot to move or add a point, double-click a point to remove it, the line for text; {S} straightens, {Enter} edits points"
                     }),
                     (None, _) if any_locked(&self.drawing) => Some("{Space}+drag to move the view; right-click a locked shape to unlock it"),
                     (None, _) => Some("{Space}+drag to move the view"),

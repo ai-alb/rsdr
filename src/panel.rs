@@ -166,7 +166,7 @@ fn colours(ui: &mut egui::Ui, title: &str, now: Rgb, quick: &[Rgb], all: &[Rgb],
 
 /// Whether the shape has letters in it.
 fn is_lettered(e: &Element) -> bool {
-    e.shape == Shape::Text || (e.shape.is_box() && !e.text.is_empty())
+    e.shape == Shape::Text || ((e.shape.is_box() || e.shape.is_line()) && !e.text.is_empty())
 }
 
 impl App {
