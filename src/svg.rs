@@ -111,7 +111,7 @@ fn path(out: &mut String, item: &Item, place: Affine) {
     placed.apply_affine(place);
     let (d, color) = (data(&placed), hex(item.color));
     let _ = match item.paint {
-        Paint::Fill | Paint::Solid => writeln!(out, "<path d=\"{d}\" fill=\"{color}\"/>"),
+        Paint::Fill | Paint::Solid | Paint::Paper | Paint::Shade => writeln!(out, "<path d=\"{d}\" fill=\"{color}\"/>"),
         // round ends and joins, as the canvas draws them
         Paint::Stroke(width) => writeln!(out, "<path d=\"{d}\" fill=\"none\" stroke=\"{color}\" stroke-width=\"{}\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>", number(width)),
     };

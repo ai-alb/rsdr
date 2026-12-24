@@ -94,7 +94,11 @@ fn build(e: &Element, letters: bool) -> shapes::Element {
         }
     } else {
         let r = e.rect();
-        let radius = if style.round && e.shape == Shape::Rectangle { corner_radius(r) } else { 0.0 };
+        let radius = match (style.round && e.shape == Shape::Rectangle, e.note) {
+            (false, _) => 0.0,
+            (true, Some(_)) => crate::note::corner_radius(r),
+            (true, None) => corner_radius(r),
+        };
         let soft = style.round && e.shape == Shape::Diamond;
         let corners = polygon(e.shape, r).map(|c| if radius > 0.0 { rounded(r, radius) } else if soft { diamond::polygon(r) } else { c.to_vec() });
         let curves = if radius > 0.0 { Some(true_curves(r, radius)) } else if soft { Some(diamond::true_curves(r)) } else { None };
@@ -108,8 +112,8 @@ fn build(e: &Element, letters: bool) -> shapes::Element {
             }
             let mut shadow = path.clone();
             shadow.apply_affine(vello_common::kurbo::Affine::translate((crate::note::SHADOW, crate::note::SHADOW)));
-            items.push(Item { path: shadow, paint: Paint::Fill, color: crate::note::SHADE });
-            items.push(Item { path, paint: Paint::Fill, color: style.fill_color });
+            items.push(Item { path: shadow, paint: Paint::Shade, color: crate::note::SHADE });
+            items.push(Item { path, paint: Paint::Paper, color: style.fill_color });
         } else if style.fill != Fill::None {
             items.push(fill(e, r, corners.as_deref(), curves.as_ref(), &mut fill_rng));
         }

@@ -19,6 +19,22 @@ pub enum Paint {
     Stroke(f64),
     /// Filled, in the colour of an outline (a solid arrowhead).
     Solid,
+    /// A sticky note's paper, filled.
+    Paper,
+    /// The shadow under a note, filled.
+    Shade,
+}
+
+impl Paint {
+    /// How a dark canvas is to map the colour.
+    pub fn role(self) -> Role {
+        match self {
+            Paint::Fill => Role::Fill,
+            Paint::Stroke(_) | Paint::Solid => Role::Stroke,
+            Paint::Paper => Role::Paper,
+            Paint::Shade => Role::Shade,
+        }
+    }
 }
 
 pub struct Item {
@@ -56,11 +72,7 @@ impl Element {
     /// The colours as a dark canvas shows them, for a dark export. A picture keeps its own.
     pub fn darken(&mut self) {
         for item in &mut self.items {
-            let role = match item.paint {
-                Paint::Fill => Role::Fill,
-                Paint::Stroke(_) | Paint::Solid => Role::Stroke,
-            };
-            item.color = theme::shown(item.color, role, true);
+            item.color = theme::shown(item.color, item.paint.role(), true);
         }
     }
 
@@ -108,7 +120,7 @@ impl Element {
         let area = area - self.origin;
         let cut = |item: &Item| {
             let path = match item.paint {
-                Paint::Fill | Paint::Solid => clip::fill(&item.path, area),
+                Paint::Fill | Paint::Solid | Paint::Paper | Paint::Shade => clip::fill(&item.path, area),
                 Paint::Stroke(width) => clip::stroke(&item.path, area.inflate(width * 2.0, width * 2.0)),
             };
             Item { path, paint: item.paint, color: item.color }

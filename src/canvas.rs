@@ -14,7 +14,7 @@ use vello::peniko::{Blob, ImageAlphaType, ImageBrush, ImageData, ImageFormat};
 use crate::doc::{self, Document};
 use crate::picture::{self, Copies, Pixels};
 use crate::sketch;
-use crate::theme::{self, Role};
+use crate::theme;
 use crate::view::grid_lines;
 use crate::shapes::{visible, Element, Item, Paint, Rgb};
 
@@ -317,17 +317,13 @@ fn color(c: Rgb) -> Color {
 
 /// The colour to draw an item with.
 fn paint(item: &Item, alpha: f32, dark: bool) -> Color {
-    let role = match item.paint {
-        Paint::Fill => Role::Fill,
-        Paint::Stroke(_) | Paint::Solid => Role::Stroke,
-    };
-    color(theme::shown(item.color, role, dark)).multiply_alpha(alpha)
+    color(theme::shown(item.color, item.paint.role(), dark)).multiply_alpha(alpha)
 }
 
 fn encode(scene: &mut vello::Scene, view: Affine, items: &[Item], alpha: f32, dark: bool) {
     for item in items {
         match item.paint {
-            Paint::Fill | Paint::Solid => scene.fill(vello::peniko::Fill::NonZero, view, paint(item, alpha, dark), None, &item.path),
+            Paint::Fill | Paint::Solid | Paint::Paper | Paint::Shade => scene.fill(vello::peniko::Fill::NonZero, view, paint(item, alpha, dark), None, &item.path),
             Paint::Stroke(width) => scene.stroke(&Stroke::new(width), view, paint(item, alpha, dark), None, &item.path),
         }
     }
@@ -380,7 +376,7 @@ fn build<'a>(scene: &mut vello_gpu::Scene, dark: bool, view: Affine, lines: Opti
         for item in element.items() {
             scene.set_paint(paint(item, element.alpha, dark));
             match item.paint {
-                Paint::Fill | Paint::Solid => scene.fill_path(&item.path),
+                Paint::Fill | Paint::Solid | Paint::Paper | Paint::Shade => scene.fill_path(&item.path),
                 Paint::Stroke(width) => {
                     scene.set_stroke(Stroke::new(width));
                     scene.stroke_path(&item.path);

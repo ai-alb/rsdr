@@ -102,7 +102,7 @@ fn draw(made: &[shapes::Element], cuts: &[Option<BezPath>], around: Rect, back: 
         for item in element.items() {
             context.set_paint(color(item.color, element.alpha));
             match item.paint {
-                Paint::Fill | Paint::Solid => context.fill_path(&item.path),
+                Paint::Fill | Paint::Solid | Paint::Paper | Paint::Shade => context.fill_path(&item.path),
                 Paint::Stroke(line) => {
                     context.set_stroke(Stroke::new(line));
                     context.stroke_path(&item.path);

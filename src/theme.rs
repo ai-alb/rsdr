@@ -8,6 +8,10 @@ use crate::shapes::Rgb;
 pub enum Role {
     Fill,
     Stroke,
+    /// A sticky note's paper: on a dark canvas, Excalidraw's filter and not the fill rule.
+    Paper,
+    /// The shadow under a note: on a dark canvas it has to stay darker than the canvas.
+    Shade,
 }
 
 pub fn background(dark: bool) -> Rgb {
@@ -32,6 +36,12 @@ pub fn shown(color: Rgb, role: Role, dark: bool) -> Rgb {
         return color;
     }
     let [r, g, b] = color.map(|c| f64::from(c) / 255.0);
+    match role {
+        Role::Paper => return neutral([r, g, b]),
+        // black at 16 % on the dark canvas
+        Role::Shade => return background(true).map(|c| byte(f64::from(c) / 255.0 * 0.84)),
+        Role::Fill | Role::Stroke => {}
+    }
     let (max, min) = (r.max(g).max(b), r.min(g).min(b));
     let chroma = max - min;
     // black ink, white and greys: CSS "invert(93%) hue-rotate(180deg)"
@@ -50,8 +60,8 @@ pub fn shown(color: Rgb, role: Role, dark: bool) -> Rgb {
     } / 6.0;
     // strokes stay as bright as drawn (never darker than 52 %); fills go from pastel to a rich mid-tone
     let l = match role {
-        Role::Fill => 0.3 + 0.3 * (1.0 - l),
         Role::Stroke => l.clamp(0.52, 0.75),
+        _ => 0.3 + 0.3 * (1.0 - l),
     };
     from_hsl(hue, s, l)
 }

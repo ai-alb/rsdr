@@ -24,6 +24,11 @@ pub const PAPER: Rgb = [255, 223, 107];
 pub const SHADE: Rgb = [214, 214, 214];
 /// How far the shadow lies down and to the right.
 pub const SHADOW: f64 = 3.0;
+/// The paper's corners, as Excalidraw rounds a note: far less than a rectangle's.
+pub fn corner_radius(r: Rect) -> f64 {
+    (r.width().min(r.height()) * 0.04).min(16.0)
+}
+
 /// Space between the paper's edge and the letters.
 pub const PAD: f64 = 16.0;
 /// Height of the row the date stands in.
@@ -137,7 +142,8 @@ pub fn stamp(e: &Element) -> Option<(String, Point)> {
     let text = label(e.note?.day, today() / 10_000)?;
     let wide = crate::text::measure(&text, Face::Sans, DATE).x;
     // the baseline lies 14 above the bottom edge
-    Some((text, Point::new(rect.x1 - PAD - wide, rect.y1 - 14.0 - DATE)))
+    let baseline = crate::text::lines(&text, Face::Sans, DATE, None).0.first().map_or(DATE, |line| line.1);
+    Some((text, Point::new(rect.x1 - PAD - wide, rect.y1 - 14.0 - baseline)))
 }
 
 /// The date's letters.
