@@ -28,8 +28,6 @@ pub struct Paint {
     pub text: Color32,
     pub faint: Color32,
     pub line: Color32,
-    /// The track of a switch, and the words not chosen in it.
-    pub track: Color32,
     pub soft: Color32,
 }
 
@@ -47,7 +45,6 @@ pub fn colors(dark: bool) -> Paint {
             text: c(227, 227, 232),
             faint: c(154, 154, 166),
             line: c(61, 61, 72),
-            track: c(23, 23, 28),
             soft: c(195, 195, 204),
         }
     } else {
@@ -62,7 +59,6 @@ pub fn colors(dark: bool) -> Paint {
             text: c(27, 27, 31),
             faint: c(110, 110, 120),
             line: c(222, 222, 228),
-            track: c(236, 235, 241),
             soft: c(74, 74, 84),
         }
     }
