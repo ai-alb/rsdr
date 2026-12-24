@@ -250,16 +250,9 @@ impl Canvas {
                     Some(image) => {
                         let pixels = Affine::scale_non_uniform(1.0 / f64::from(image.width), 1.0 / f64::from(image.height));
                         let brush = ImageBrush::new(image).multiply_alpha(self.elements[i].alpha);
-                        match &self.elements[i].mask {
-                            // the outline filled with the picture, which lies where it did
-                            Some(mask) => self.frame.fill(vello::peniko::Fill::NonZero, at, brush.as_ref(), Some(*frame * pixels), mask),
-                            None => self.frame.draw_image(brush.as_ref(), at * *frame * pixels),
-                        }
+                        self.frame.draw_image(brush.as_ref(), at * *frame * pixels);
                     }
-                    None => match &self.elements[i].mask {
-                        Some(mask) => self.frame.fill(vello::peniko::Fill::NonZero, at, color(WAITING), None, mask),
-                        None => self.frame.fill(vello::peniko::Fill::NonZero, at * *frame, color(WAITING), None, &unit()),
-                    },
+                    None => self.frame.fill(vello::peniko::Fill::NonZero, at * *frame, color(WAITING), None, &unit()),
                 }
                 continue;
             }
@@ -364,14 +357,9 @@ fn build<'a>(scene: &mut vello_gpu::Scene, dark: bool, view: Affine, lines: Opti
     for element in elements {
         scene.set_transform(element.transform(view));
         if let Some((_, frame)) = &element.picture {
+            scene.set_transform(element.transform(view) * *frame);
             scene.set_paint(color(WAITING));
-            match &element.mask {
-                Some(mask) => scene.fill_path(mask),
-                None => {
-                    scene.set_transform(element.transform(view) * *frame);
-                    scene.fill_rect(&unit());
-                }
-            }
+            scene.fill_rect(&unit());
         }
         for item in element.items() {
             scene.set_paint(paint(item, element.alpha, dark));
