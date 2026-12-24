@@ -12,8 +12,6 @@ pub const BUTTON: f32 = 32.0;
 pub const BAR: f32 = 36.0;
 /// Width inside the style card.
 pub const PANEL_WIDTH: f32 = 200.0;
-/// Width inside the menu card.
-pub const MENU_WIDTH: f32 = 224.0;
 const SWATCH: f32 = 24.0;
 
 /// The colours of the interface.
@@ -30,6 +28,9 @@ pub struct Paint {
     pub text: Color32,
     pub faint: Color32,
     pub line: Color32,
+    /// The track of a switch, and the words not chosen in it.
+    pub track: Color32,
+    pub soft: Color32,
 }
 
 pub fn colors(dark: bool) -> Paint {
@@ -44,8 +45,10 @@ pub fn colors(dark: bool) -> Paint {
             accent: c(168, 165, 255),
             accent_ink: c(18, 18, 18),
             text: c(227, 227, 232),
-            faint: c(139, 139, 149),
+            faint: c(154, 154, 166),
             line: c(61, 61, 72),
+            track: c(23, 23, 28),
+            soft: c(195, 195, 204),
         }
     } else {
         Paint {
@@ -59,6 +62,8 @@ pub fn colors(dark: bool) -> Paint {
             text: c(27, 27, 31),
             faint: c(110, 110, 120),
             line: c(222, 222, 228),
+            track: c(236, 235, 241),
+            soft: c(74, 74, 84),
         }
     }
 }
@@ -192,61 +197,6 @@ pub fn choices<T: PartialEq + Copy>(ui: &mut egui::Ui, title: &str, now: T, list
         }
     });
     picked
-}
-
-/// A setting with two answers: its name, then both words in one outline, the chosen one filled.
-/// `now` is true when the first word holds. Returns the answer clicked.
-pub fn pair(ui: &mut egui::Ui, title: &str, now: bool, names: [&str; 2], tips: [&str; 2]) -> Option<bool> {
-    choice(ui, title, usize::from(!now), names, tips).map(|i| i == 0)
-}
-
-/// The same with any number of answers: `chosen` is filled, and the one clicked is returned.
-pub fn choice<const N: usize>(ui: &mut egui::Ui, title: &str, chosen: usize, names: [&str; N], tips: [&str; N]) -> Option<usize> {
-    let p = paint_of(ui);
-    let width = ui.available_width();
-    let (row, _) = ui.allocate_exact_size(vec2(width, BUTTON), Sense::hover());
-    let painter = ui.painter().clone();
-    painter.text(row.left_center() + vec2(8.0, 0.0), Align2::LEFT_CENTER, title, FontId::proportional(13.0), p.text);
-    let galleys = names.map(|n| painter.layout_no_wrap(n.to_owned(), FontId::proportional(12.0), Color32::PLACEHOLDER));
-    let widths: [f32; N] = std::array::from_fn(|i| (galleys[i].size().x + 18.0).max(32.0));
-    let right = row.right() - 8.0;
-    let outline = Rect::from_min_max(pos2(right - widths.iter().sum::<f32>() - 4.0, row.center().y - 14.0), pos2(right, row.center().y + 14.0));
-    painter.rect_stroke(outline, 8.0, Stroke::new(1.0, p.line), StrokeKind::Inside);
-    let mut left = outline.left() + 2.0;
-    let mut picked = None;
-    for (i, galley) in galleys.into_iter().enumerate() {
-        let part = Rect::from_min_size(pos2(left, outline.top() + 2.0), vec2(widths[i], 24.0));
-        left += widths[i];
-        let resp = ui.interact(part, ui.scope_id().with((title, i)), Sense::click());
-        let chosen = chosen == i;
-        if chosen {
-            painter.rect_filled(part, 6.0, p.accent);
-        } else if resp.hovered() {
-            painter.rect_filled(part, 6.0, p.hover);
-        }
-        let ink = if chosen { p.accent_ink } else { p.text };
-        painter.galley(part.center() - galley.size() / 2.0, galley, ink);
-        resp.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, chosen, names[i]));
-        if resp.on_hover_text(tips[i]).clicked() {
-            picked = Some(i);
-        }
-    }
-    picked
-}
-
-/// A line of the menu: an icon and words, the whole width.
-pub fn item(ui: &mut egui::Ui, icon: Icon, text: &str, tip: &str) -> egui::Response {
-    let p = paint_of(ui);
-    let width = ui.available_width();
-    let (row, resp) = ui.allocate_exact_size(vec2(width, BUTTON), Sense::click());
-    if resp.hovered() {
-        ui.painter().rect_filled(row, 6.0, p.hover);
-    }
-    let at = Rect::from_center_size(row.left_center() + vec2(18.0, 0.0), Vec2::splat(18.0));
-    icons::paint(ui.painter(), at, icon, p.text);
-    ui.painter().text(row.left_center() + vec2(38.0, 0.0), Align2::LEFT_CENTER, text, FontId::proportional(13.0), p.text);
-    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, text));
-    resp.on_hover_text(tip)
 }
 
 /// The thin line between groups of the menu.

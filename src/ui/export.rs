@@ -1,0 +1,204 @@
+//! The export window: what the picture will look like, what goes into it, and the three kinds of
+//! file. The preview is drawn off the UI thread.
+
+use std::sync::mpsc::{self, Receiver};
+use std::sync::Arc;
+
+use eframe::egui::{self, pos2, vec2, Color32, Rect, Sense, Stroke, StrokeKind};
+
+use super::sheet::{self, part};
+use super::widgets::{self, colors};
+use crate::app::App;
+use crate::files::Ask;
+use crate::png::{self, Preview};
+
+/// The largest preview, in points.
+const VIEW: egui::Vec2 = vec2(412.0, 354.0);
+/// Width of the column of settings.
+const SIDE: f32 = 264.0;
+const GAP: f32 = 24.0;
+
+/// What a preview was made from: it is made again when any of this changes.
+#[derive(Clone, Copy, PartialEq)]
+struct Key {
+    revision: usize,
+    selected: bool,
+    clear: bool,
+}
+
+/// The export window while it is open.
+#[derive(Default)]
+pub(crate) struct Window {
+    key: Option<Key>,
+    coming: Option<Receiver<Result<Preview, String>>>,
+    shown: Option<Result<(egui::TextureHandle, [f64; 2]), String>>,
+}
+
+impl App {
+    /// Open the window, with whatever was being typed or dragged finished first.
+    pub(crate) fn open_export(&mut self) {
+        if self.typing.is_some() {
+            self.finish_typing();
+        }
+        self.finish_gesture();
+        self.chrome.menu = false;
+        self.chrome.export = Some(Window::default());
+    }
+
+    /// Start a new preview if what goes into the picture changed, and take one that is ready.
+    fn preview(&mut self, ctx: &egui::Context, window: &mut Window) {
+        let choice = self.files.choice;
+        let key = Key { revision: self.revision, selected: choice.selected, clear: choice.clear };
+        if window.key != Some(key) {
+            window.key = Some(key);
+            window.shown = None;
+            let elements = if choice.selected {
+                Arc::new(self.selection.elements(&self.drawing).cloned().collect())
+            } else {
+                self.drawing.elements.clone()
+            };
+            let box_of = (VIEW * ctx.pixels_per_point()).round();
+            let (done, coming) = mpsc::channel();
+            let ctx = ctx.clone();
+            std::thread::spawn(move || {
+                // a broken picture must end as a message, not as silence
+                let made = std::panic::catch_unwind(|| png::preview(&elements, choice.clear, f64::from(box_of.x), f64::from(box_of.y)))
+                    .unwrap_or_else(|_| Err("the picture could not be drawn".into()));
+                // nobody is listening if the window was closed
+                let _ = done.send(made);
+                ctx.request_repaint();
+            });
+            window.coming = Some(coming);
+        }
+        if let Some(made) = window.coming.as_ref().and_then(|r| r.try_recv().ok()) {
+            window.coming = None;
+            window.shown = Some(made.map(|p| {
+                let image = egui::ColorImage::from_rgba_premultiplied([p.width.into(), p.height.into()], &p.rgba);
+                (ctx.load_texture("export-preview", image, egui::TextureOptions::LINEAR), p.around)
+            }));
+        }
+    }
+
+    /// Once a frame, over everything else.
+    pub(crate) fn export_window(&mut self, ctx: &egui::Context) {
+        let Some(mut window) = self.chrome.export.take() else { return };
+        self.preview(ctx, &mut window);
+        let dark = self.dark;
+        let screen = ctx.content_rect();
+        // the preview gives way first in a small window
+        let wide = (screen.width() - SIDE - GAP - 96.0).clamp(160.0, VIEW.x);
+        let high = (screen.height() - 160.0).clamp(160.0, VIEW.y);
+        let mut close = false;
+        let mut ask = None;
+        let frame = sheet::frame(dark, egui::Margin::symmetric(24, 20));
+        let modal = egui::Modal::new(egui::Id::unique("export")).frame(frame).show(ctx, |ui| {
+            let p = colors(dark);
+            let width = wide + GAP + SIDE;
+            ui.set_width(width);
+            ui.spacing_mut().item_spacing = vec2(0.0, 12.0);
+            let (top, _) = ui.allocate_exact_size(vec2(width, 32.0), Sense::hover());
+            ui.painter().text(top.left_center(), egui::Align2::LEFT_CENTER, "Export image", egui::FontId::proportional(20.0), p.accent);
+            let cross = Rect::from_min_size(pos2(top.right() - 32.0, top.top()), vec2(32.0, 32.0));
+            ui.painter().rect_filled(cross, 8.0, p.button);
+            close |= widgets::cross_at(ui, cross, "Close (Esc)").clicked();
+            let (body, _) = ui.allocate_exact_size(vec2(width, high + 26.0), Sense::hover());
+
+            let left = Rect::from_min_size(body.min, vec2(wide, high));
+            let caption = self.preview_box(ui, left, &window);
+            ui.painter().text(pos2(left.center().x, body.bottom()), egui::Align2::CENTER_BOTTOM, caption, egui::FontId::proportional(12.0), p.faint);
+
+            let right = Rect::from_min_max(pos2(body.right() - SIDE, body.top()), body.max);
+            ui.scope_builder(egui::UiBuilder::new().max_rect(right), |ui| {
+                ui.set_width(SIDE);
+                ui.spacing_mut().item_spacing = vec2(0.0, 8.0);
+                let out = &mut self.files.choice;
+                let which = [part("All", "The whole drawing"), part("Selected", "Only the selected shapes")];
+                if let Some(i) = sheet::switch(ui, None, "Export", usize::from(out.selected), which) {
+                    out.selected = i == 1;
+                }
+                let behind = [part("White", "On white"), part("None", "See-through background")];
+                if let Some(i) = sheet::switch(ui, None, "Background", usize::from(out.clear), behind) {
+                    out.clear = i == 1;
+                }
+                let sizes = [part("1x", "PNG at the drawing's size"), part("2x", "PNG at twice the drawing's size"), part("3x", "PNG at three times the drawing's size")];
+                if let Some(i) = sheet::switch(ui, None, "PNG size", usize::from(out.scale.clamp(1, 3)) - 1, sizes) {
+                    out.scale = i as u8 + 1;
+                }
+                // the buttons stand at the bottom of the column
+                ui.add_space((ui.available_height() - 3.0 * 40.0 - 2.0 * 8.0).max(0.0));
+                let any = !self.files.choice.selected || !self.selection.is_empty();
+                ui.add_enabled_ui(any, |ui| {
+                    for (kind, name, filled, tip) in [
+                        (Ask::Png, "PNG", true, "Save a PNG picture"),
+                        (Ask::Svg, "SVG", false, "Save an SVG picture that looks the same everywhere"),
+                        (Ask::Word, "SVG for Word", false, "Save a small SVG with real text, to insert into Word"),
+                    ] {
+                        if sheet::big(ui, name, filled, tip).clicked() {
+                            ask = Some(kind);
+                        }
+                    }
+                });
+            });
+        });
+        close |= modal.should_close();
+        if let Some(kind) = ask {
+            // the window goes, so that the outcome can be seen
+            self.files.ask = Some(kind);
+            ctx.request_repaint();
+        } else if !close {
+            self.chrome.export = Some(window);
+        }
+    }
+
+    /// The preview in `area`. Returns the line that goes under it.
+    fn preview_box(&self, ui: &mut egui::Ui, area: Rect, window: &Window) -> String {
+        let choice = self.files.choice;
+        let p = colors(self.dark);
+        let painter = ui.painter_at(area);
+        painter.rect_filled(area, 10.0, if choice.clear { p.button } else { Color32::WHITE });
+        if choice.clear {
+            // squares show what is see-through
+            const STEP: f32 = 12.0;
+            let inside = area.shrink(10.0);
+            for x in 0..(inside.width() / STEP) as usize {
+                for y in 0..(inside.height() / STEP) as usize {
+                    if (x + y) % 2 == 0 {
+                        let at = inside.min + vec2(x as f32, y as f32) * STEP;
+                        painter.rect_filled(Rect::from_min_size(at, egui::Vec2::splat(STEP)), 0.0, Color32::from_gray(150));
+                    }
+                }
+            }
+        }
+        let name = self.book.sheet(self.book.current).map_or("", |s| s.name.as_str());
+        let empty = choice.selected && self.selection.is_empty();
+        let message = |text: &str| {
+            let ink = if choice.clear { p.text } else { Color32::from_gray(110) };
+            painter.text(area.center(), egui::Align2::CENTER_CENTER, text, egui::FontId::proportional(13.0), ink);
+        };
+        let caption = match &window.shown {
+            _ if empty => {
+                message("Nothing is selected");
+                name.to_owned()
+            }
+            Some(Ok((texture, around))) => {
+                let size = texture.size_vec2() / ui.ctx().pixels_per_point();
+                let room = area.shrink(10.0);
+                let size = size * (room.width() / size.x).min(room.height() / size.y).min(1.0);
+                let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+                painter.image(texture.id(), Rect::from_center_size(area.center(), size), whole, Color32::WHITE);
+                let (w, h) = png::size_of(*around, f64::from(choice.scale));
+                format!("{name} \u{b7} {w} \u{d7} {h} px")
+            }
+            Some(Err(e)) => {
+                message(e);
+                name.to_owned()
+            }
+            None => {
+                message("Drawing the preview\u{2026}");
+                name.to_owned()
+            }
+        };
+        painter.rect_stroke(area, 10.0, Stroke::new(1.0, p.line), StrokeKind::Inside);
+        caption
+    }
+}

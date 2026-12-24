@@ -4,14 +4,14 @@ use std::time::Duration;
 
 use eframe::egui::{self, vec2, Align2};
 
+use super::export::Window;
 use super::icons::Icon;
 use super::minimap_card::MiniMap;
 use super::reveal::{self, Area, BOTTOM, LEFT, RIGHT, TOP};
-use super::widgets::{self, BAR, MENU_WIDTH, PANEL_WIDTH};
-use crate::select::any_locked;
+use super::widgets::{self, BAR, PANEL_WIDTH};
+use super::{menu_card, sheet};
 use crate::app::{App, Command};
 use crate::doc::Shape;
-use crate::files::Ask;
 use crate::tools::Tool;
 
 /// Space between a card and the side of the window.
@@ -45,6 +45,8 @@ pub(crate) struct Chrome {
     cards: Vec<(u8, Area)>,
     /// The menu card is open.
     pub menu: bool,
+    /// The export window, while it is open.
+    pub export: Option<Window>,
     /// `Tab` was pressed: switch auto-hide.
     pub tab: bool,
     /// Time since the last frame, for the menu.
@@ -147,11 +149,7 @@ impl App {
         }
         let side_height = (window.height() - UNDER - GAP - 70.0).max(120.0);
         if self.chrome.menu {
-            let at = card(ctx, "menu", Align2::LEFT_TOP, vec2(GAP, UNDER), dark, 8.0, |ui| {
-                ui.set_width(MENU_WIDTH);
-                ui.set_max_height(side_height);
-                egui::ScrollArea::vertical().max_height(side_height).show(ui, |ui| self.menu(ui, &mut command));
-            });
+            let at = self.menu_area(ctx, side_height);
             placed.push((TOP | LEFT, at));
         } else if shows(LEFT) && self.has_style() {
             // leave room for the minimap under it
@@ -175,6 +173,20 @@ impl App {
         self.hint(ctx);
         self.chrome.cards = placed;
         command
+    }
+
+    /// The menu card, scrolling in a low window.
+    fn menu_area(&mut self, ctx: &egui::Context, height: f32) -> Area {
+        let dark = self.dark;
+        let shown = egui::Area::new(egui::Id::unique("menu")).order(egui::Order::Middle).anchor(Align2::LEFT_TOP, vec2(GAP, UNDER)).show(ctx, |ui| {
+            ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
+            sheet::frame(dark, egui::Margin::same(8)).show(ui, |ui| {
+                ui.set_width(menu_card::WIDTH);
+                egui::ScrollArea::vertical().max_height(height).show(ui, |ui| self.menu(ui));
+            });
+        });
+        let r = shown.response.rect;
+        [r.min.x, r.min.y, r.max.x, r.max.y]
     }
 
     /// Zoom, then undo and redo, then fit and minimap: three cards side by side.
@@ -224,82 +236,6 @@ impl App {
             });
         });
         [zoom, history, view]
-    }
-
-    fn menu(&mut self, ui: &mut egui::Ui, command: &mut Option<Command>) {
-        ui.spacing_mut().item_spacing.y = 2.0;
-        let mut top = None;
-        for (ask, icon, name, tip) in [
-            (Ask::Picture, Icon::Import, "Insert picture\u{2026}", "Add PNG, JPG, WebP, GIF, AVIF or SVG pictures; dragging files onto the window works too"),
-            (Ask::Import, Icon::Import, "Import\u{2026}", "Add the shapes of a .rsdraw file (Ctrl+O)"),
-            (Ask::Export, Icon::Export, "Export\u{2026}", "Save a copy as a .rsdraw file (Ctrl+S)"),
-            (Ask::Svg, Icon::Export, "Export SVG\u{2026}", "Save an SVG picture that looks the same everywhere"),
-            (Ask::Word, Icon::Export, "SVG for Word\u{2026}", "Save a small SVG with real text, to insert into Word"),
-            (Ask::Png, Icon::Export, "Export PNG\u{2026}", "Save a PNG picture"),
-            (Ask::Folder, Icon::Folder, "Drawings folder\u{2026}", "Choose where the drawings are kept"),
-        ] {
-            let line = widgets::item(ui, icon, name, tip);
-            top.get_or_insert(line.rect);
-            if line.clicked() {
-                self.files.ask = Some(ask);
-                self.chrome.menu = false;
-            }
-        }
-        if widgets::item(ui, Icon::Fit, "Fit the drawing", "Zoom to fit the drawing (Shift+1)").clicked() {
-            *command = Some(Command::Fit);
-        }
-        if let Some(line) = top {
-            let at = egui::Rect::from_center_size(line.right_center() - vec2(14.0, 0.0), vec2(20.0, 20.0));
-            if widgets::cross_at(ui, at, "Close the menu").clicked() {
-                self.chrome.menu = false;
-            }
-        }
-        if any_locked(&self.drawing) && widgets::chip(ui, "Unlock all", 13.0, vec2(0.0, widgets::BUTTON), false, true, "Unlock every locked shape and select them").clicked() {
-            self.unlock_all();
-            self.chrome.menu = false;
-        }
-        widgets::divider(ui);
-        let out = &mut self.files.choice;
-        if let Some(all) = widgets::pair(ui, "Export", !out.selected, ["All", "Selected"], ["SVG and PNG take the whole drawing", "SVG and PNG take only the selected shapes"]) {
-            out.selected = !all;
-        }
-        if let Some(white) = widgets::pair(ui, "Behind", !out.clear, ["White", "None"], ["SVG and PNG on white", "SVG and PNG with a see-through background"]) {
-            out.clear = !white;
-        }
-        let scales = ["PNG at the drawing's size", "PNG at twice the drawing's size", "PNG at three times the drawing's size"];
-        if let Some(i) = widgets::choice(ui, "PNG size", usize::from(out.scale) - 1, ["1x", "2x", "3x"], scales) {
-            out.scale = i as u8 + 1;
-        }
-        widgets::divider(ui);
-        if let Some(light) = widgets::pair(ui, "Theme", !self.dark, ["Light", "Dark"], ["Light interface and canvas", "Dark interface and canvas"]) {
-            self.set_dark(ui.ctx(), !light);
-        }
-        if let Some(v) = widgets::pair(ui, "Grid", self.grid, ["Show", "Hide"], ["Show the grid (G)", "Hide the grid (G)"]) {
-            self.grid = v;
-        }
-        if let Some(v) = widgets::pair(ui, "Cards", self.autohide, ["Auto-hide", "Always"], ["Show cards only near the pointer (Tab)", "Keep all cards on screen (Tab)"]) {
-            self.autohide = v;
-        }
-        if let Some(v) = widgets::pair(ui, "Minimap", self.minimap, ["Show", "Hide"], ["Show the minimap", "Hide the minimap"]) {
-            self.minimap = v;
-        }
-        let then = ["Go back to Select with the new shape selected (Q)", "Stay with the drawing tool (Q)"];
-        if let Some(v) = widgets::pair(ui, "Then use", !self.keep_tool, ["Select", "Same"], then) {
-            self.keep_tool = !v;
-        }
-        let snap = ["Snap to other shapes while dragging (Ctrl flips)", "No snapping (Ctrl flips)"];
-        if let Some(v) = widgets::pair(ui, "Snapping", self.snap, ["On", "Off"], snap) {
-            self.snap = v;
-        }
-        widgets::divider(ui);
-        ui.horizontal(|ui| {
-            self.save_line(ui);
-            let times = format!("\u{b7} {} of {} \u{b7} {:.2} ms", self.canvas.times.shown, self.canvas.total(), self.canvas.times.cpu);
-            ui.weak(times).on_hover_text(format!("Shapes drawn, canvas CPU time. Frame interval {:.1} ms", self.chrome.interval));
-        });
-        if self.canvas.fallback {
-            ui.weak("Big drawing: drawn with vello_gpu");
-        }
     }
 
     /// Messages that must not hide: a failed save, which stays, and the outcome of an action,

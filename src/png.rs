@@ -13,7 +13,7 @@ use vello_cpu::{RenderContext, Resources};
 
 use crate::doc::Element;
 use crate::picture::Picture;
-use crate::shapes::{Paint, Rgb};
+use crate::shapes::{self, Paint, Rgb};
 use crate::sketch;
 use crate::svg::MARGIN;
 
@@ -25,18 +25,63 @@ const MOST_AREA: f64 = 64.0e6;
 /// The file's bytes, and its width and height. `most`: pixels for each drawing unit, unless
 /// the drawing is too big for that.
 pub fn write(elements: &[Arc<Element>], clear: bool, most: f64) -> Result<(Vec<u8>, u16, u16), String> {
+    let (made, around) = sketched(elements)?;
+    let (scale, width, height) = size(around.width(), around.height(), most);
+    let mut bytes = draw(&made, around, clear, scale, width, height)?;
+    if clear {
+        unpremultiply(&mut bytes);
+    }
+    // on white all of it is opaque, so the premultiplied bytes are the plain ones
+    let rgba = image::RgbaImage::from_raw(width.into(), height.into(), bytes).ok_or("the picture could not be made")?;
+    let rgba = image::DynamicImage::ImageRgba8(rgba);
+    let made = if clear { rgba } else { rgba.into_rgb8().into() };
+    let mut file = Cursor::new(Vec::new());
+    made.write_to(&mut file, image::ImageFormat::Png).map_err(|e| e.to_string())?;
+    Ok((file.into_inner(), width, height))
+}
+
+/// A small drawing of what `write` would make, for the export window.
+pub struct Preview {
+    /// Premultiplied pixels.
+    pub rgba: Vec<u8>,
+    pub width: u16,
+    pub height: u16,
+    /// Width and height of what is exported, in drawing units.
+    pub around: [f64; 2],
+}
+
+/// The drawing fitted into `wide` by `high` pixels, never more than twice its own size.
+pub fn preview(elements: &[Arc<Element>], clear: bool, wide: f64, high: f64) -> Result<Preview, String> {
+    let (made, around) = sketched(elements)?;
+    let most = (wide / around.width()).min(high / around.height()).min(2.0);
+    let (scale, width, height) = size(around.width(), around.height(), most);
+    let rgba = draw(&made, around, clear, scale, width, height)?;
+    Ok(Preview { rgba, width, height, around: [around.width(), around.height()] })
+}
+
+/// The width and height of the file `write` makes for a drawing of `around` units.
+pub fn size_of(around: [f64; 2], most: f64) -> (u16, u16) {
+    let (_, width, height) = size(around[0], around[1], most);
+    (width, height)
+}
+
+/// The paths of the elements, and the box of the drawing with its margin.
+fn sketched(elements: &[Arc<Element>]) -> Result<(Vec<shapes::Element>, Rect), String> {
     let made: Vec<_> = elements.iter().map(|e| sketch::element(e)).collect();
     let around = made.iter().map(|e| e.bounds()).reduce(|a, b| a.union(b));
     let around = around.ok_or("there is nothing to export")?.inflate(MARGIN, MARGIN);
-    let (scale, width, height) = size(around.width(), around.height(), most);
-    let view = Affine::scale(scale) * Affine::translate(-around.origin().to_vec2());
+    Ok((made, around))
+}
 
+/// The premultiplied pixels of the drawing.
+fn draw(made: &[shapes::Element], around: Rect, clear: bool, scale: f64, width: u16, height: u16) -> Result<Vec<u8>, String> {
+    let view = Affine::scale(scale) * Affine::translate(-around.origin().to_vec2());
     let mut context = RenderContext::new(width, height);
     if !clear {
         context.set_paint(color([255, 255, 255], 1.0));
         context.fill_rect(&Rect::new(0.0, 0.0, f64::from(width), f64::from(height)));
     }
-    for element in &made {
+    for element in made {
         let place = element.transform(view);
         if let Some((picture, frame)) = &element.picture {
             image(&mut context, picture, place * *frame, element.alpha)?;
@@ -57,17 +102,7 @@ pub fn write(elements: &[Arc<Element>], clear: bool, most: f64) -> Result<(Vec<u
     context.flush();
     context.render(&mut pixels, &mut Resources::new());
 
-    let mut bytes = pixels.data_as_u8_slice().to_vec();
-    if clear {
-        unpremultiply(&mut bytes);
-    }
-    // on white all of it is opaque, so the premultiplied bytes are the plain ones
-    let rgba = image::RgbaImage::from_raw(width.into(), height.into(), bytes).ok_or("the picture could not be made")?;
-    let rgba = image::DynamicImage::ImageRgba8(rgba);
-    let made = if clear { rgba } else { rgba.into_rgb8().into() };
-    let mut file = Cursor::new(Vec::new());
-    made.write_to(&mut file, image::ImageFormat::Png).map_err(|e| e.to_string())?;
-    Ok((file.into_inner(), width, height))
+    Ok(pixels.data_as_u8_slice().to_vec())
 }
 
 /// Colours that were multiplied by their alpha, as PNG wants them: not.

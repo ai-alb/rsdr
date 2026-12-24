@@ -74,9 +74,14 @@ impl App {
         if ctx.text_edit_focused() {
             return None;
         }
+        // the export window takes `Esc` itself, and nothing reaches the drawing behind it
+        if self.chrome.export.is_some() {
+            return None;
+        }
         // copy, cut and paste come as events of their own
         self.clipboard_keys(ctx);
-        ctx.input(|i| {
+        let mut open_export = false;
+        let command = ctx.input(|i| {
             let ctrl = i.modifiers.command;
             let shift = i.modifiers.shift;
             let alt = i.modifiers.alt;
@@ -99,6 +104,9 @@ impl App {
                 self.escape();
             }
             if ctrl {
+                if shift && i.key_pressed(egui::Key::E) {
+                    open_export = true;
+                }
                 if i.key_pressed(egui::Key::Z) {
                     if shift {
                         self.redo();
@@ -224,6 +232,11 @@ impl App {
             } else {
                 None
             }
-        })
+        });
+        // outside `input`: opening looks at the context again
+        if open_export {
+            self.open_export();
+        }
+        command
     }
 }

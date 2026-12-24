@@ -136,7 +136,7 @@ impl eframe::App for App {
 
     /// `Tab` switches auto-hide. It is taken before `egui` sees it and moves the keyboard focus.
     fn raw_input_hook(&mut self, ctx: &egui::Context, raw: &mut egui::RawInput) {
-        if ctx.text_edit_focused() {
+        if ctx.text_edit_focused() || self.chrome.export.is_some() {
             return;
         }
         raw.events.retain(|event| match event {
@@ -220,6 +220,7 @@ impl eframe::App for App {
         self.take_drops(ui.ctx(), canvas_rect.min);
         self.take_arrivals();
         self.link_frame(ui.ctx());
+        self.export_window(ui.ctx());
         self.autosave();
         self.file_dialogs(ui.ctx(), frame);
         // an overflow answer is read by drawing one more frame
