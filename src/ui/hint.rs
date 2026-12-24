@@ -51,7 +51,7 @@ impl App {
                     }),
                     (None, _) if any_locked(&self.drawing) => Some("{Space}+drag to move the view; right-click a locked shape to unlock it"),
                     (None, _) => Some("{Space}+drag to move the view; {Ctrl+F} finds text"),
-                    _ => Some("Hold {W} and move to rotate; {Ctrl+G} group, {Ctrl+Shift+G} ungroup"),
+                    _ => Some("Hold {W} and move to rotate; {Ctrl+G} group, {Ctrl+Shift+G} ungroup; {Shift+3} zooms to them"),
                 }
             }
         }

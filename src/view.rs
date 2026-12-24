@@ -46,9 +46,14 @@ impl View {
 
     /// The view that centres `content` in a canvas of `size`. Empty drawing: the start view.
     pub fn fit(content: Option<Rect>, size: Size) -> Self {
+        Self::fit_within(content, size, FIT_MAX_ZOOM)
+    }
+
+    /// As `fit`, zooming in no further than `most`.
+    pub fn fit_within(content: Option<Rect>, size: Size, most: f64) -> Self {
         let Some(b) = content else { return Self::default() };
         let room = |side: f64, taken: f64| (side - MARGIN * 2.0) / taken.max(1.0);
-        let zoom = room(size.width, b.width()).min(room(size.height, b.height())).min(FIT_MAX_ZOOM).clamp(MIN_ZOOM, MAX_ZOOM);
+        let zoom = room(size.width, b.width()).min(room(size.height, b.height())).min(most).clamp(MIN_ZOOM, MAX_ZOOM);
         let offset = Vec2::new(size.width / 2.0, size.height / 2.0) - b.center().to_vec2() * zoom;
         Self { zoom, offset }
     }

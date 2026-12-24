@@ -247,6 +247,10 @@ impl App {
                 Some(Command::ZoomIn)
             } else if (!ctrl && i.key_pressed(egui::Key::Z)) || (ctrl && i.key_pressed(egui::Key::Num0)) {
                 Some(Command::Actual)
+            } else if shift && i.key_pressed(egui::Key::Num2) {
+                Some(Command::Chosen(false))
+            } else if shift && i.key_pressed(egui::Key::Num3) {
+                Some(Command::Chosen(true))
             } else if i.key_pressed(egui::Key::Exclamationmark) || (shift && i.key_pressed(egui::Key::Num1)) {
                 Some(Command::Fit)
             } else {

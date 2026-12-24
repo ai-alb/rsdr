@@ -12,6 +12,7 @@ use crate::doc::{self, Document, Style};
 use crate::editor::{self, Typing};
 use crate::eraser::Eraser;
 use crate::files::Files;
+use crate::geom;
 use crate::history::History;
 use crate::link::LinkBox;
 use crate::overlay;
@@ -31,6 +32,8 @@ pub(crate) enum Command {
     ZoomOut,
     Actual,
     Fit,
+    /// Show the selected shapes. `true`: as large as they go, `false`: no larger than 100 %.
+    Chosen(bool),
 }
 
 /// The fields `input.rs` works on are shared with it.
@@ -248,6 +251,13 @@ impl App {
             Command::ZoomOut => self.view.zoom_to(centre, self.view.zoom / ZOOM_STEP),
             Command::Actual => self.view.zoom_to(centre, 1.0),
             Command::Fit => self.view = View::fit(self.canvas.bounds(), size),
+            Command::Chosen(fill) => {
+                let area = self.selection.elements(&self.drawing).map(|e| geom::bounds(e)).reduce(|a, b| a.union(b));
+                match area {
+                    Some(area) => self.view = View::fit_within(Some(area), size, if fill { f64::MAX } else { 1.0 }),
+                    None => self.files.note = "Zoom to selection: select something first".into(),
+                }
+            }
         }
     }
 }
