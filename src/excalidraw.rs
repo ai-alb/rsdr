@@ -33,7 +33,9 @@ pub struct Scene {
 /// Whether the text is meant as an Excalidraw drawing.
 pub fn is_scene(text: &str) -> bool {
     let text = text.trim_start_matches('\u{feff}').trim_start();
-    text.starts_with('{') && text.contains("\"elements\"") && (text.contains("\"excalidraw/clipboard\"") || text.contains("\"excalidraw\""))
+    // our own files may hold the word as a text or a link
+    let ours = text.contains("\"app\":\"rsdraw\"");
+    text.starts_with('{') && !ours && text.contains("\"elements\"") && (text.contains("\"excalidraw/clipboard\"") || text.contains("\"excalidraw\""))
 }
 
 fn number(v: &Value, key: &str) -> Option<f64> {
