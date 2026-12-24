@@ -1,4 +1,5 @@
 //! Mouse and keys: draw, select, move the view; and the edits they and the buttons ask for.
+//! Just over 500 lines since links; a split is due as its own change.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -33,6 +34,11 @@ impl App {
 
     /// End the drag on the selection or with the eraser, if any, as one undo step.
     pub(crate) fn finish_gesture(&mut self) {
+        self.finish_drag();
+        self.settle_link();
+    }
+
+    fn finish_drag(&mut self) {
         if let Some(eraser) = self.erasing.take() {
             if let Some(before) = eraser.finish(&mut self.drawing) {
                 self.history.record(before, &self.drawing.elements);
@@ -265,7 +271,10 @@ impl App {
         // a press counts even if the button is already up again in the same frame
         if self.tool == Tool::Select && !space && pressed && resp.contains_pointer() && !self.selection.busy() {
             if let Some(p) = pressed_at.or(at) {
-                self.selection.press(&self.drawing, to_drawing(p), shift, view.zoom);
+                // the mark of a link opens it and selects nothing
+                if !self.press_mark(p, origin) {
+                    self.selection.press(&self.drawing, to_drawing(p), shift, view.zoom);
+                }
             }
         }
         if self.selection.busy() {
@@ -315,7 +324,7 @@ impl App {
         }
 
         if self.tool == Tool::Select && !space && resp.double_clicked_by(egui::PointerButton::Primary) {
-            if let Some(p) = at {
+            if let Some(p) = at.filter(|&p| !self.over_mark(p, origin)) {
                 let (at, zoom) = (to_drawing(p), view.zoom);
                 // on text or on nothing: type. On a line: remove the point there
                 // on a pinned piece of an elbow arrow: release it
@@ -346,6 +355,7 @@ impl App {
                 // the ring is painted instead
                 Tool::Erase => egui::CursorIcon::None,
                 Tool::Text => egui::CursorIcon::Text,
+                _ if at.is_some_and(|p| self.over_mark(p, origin)) => egui::CursorIcon::PointingHand,
                 _ => at.map_or(egui::CursorIcon::Default, |p| self.select_cursor(to_drawing(p))),
             };
             ui.ctx().set_cursor_icon(cursor);
@@ -395,6 +405,9 @@ impl App {
                 }
                 if i.key_pressed(egui::Key::Y) {
                     self.redo();
+                }
+                if i.key_pressed(egui::Key::K) {
+                    self.ask_link();
                 }
                 if i.key_pressed(egui::Key::A) {
                     self.select_all();

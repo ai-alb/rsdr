@@ -14,8 +14,9 @@ const APP: &str = "rsdraw";
 /// Version 1 had no corners, dashes or opacity; version 2 no arrowhead kinds;
 /// version 3 no text; version 4 no ids or attached ends;
 /// version 6 no elbow arrows; version 7 no pinned pieces; version 8 no pictures;
-/// version 9 no mirrored pictures; version 10 no pen pressure; version 11 no fixed ends.
-const VERSION: u64 = 12;
+/// version 9 no mirrored pictures; version 10 no pen pressure; version 11 no fixed ends;
+/// version 12 no links.
+const VERSION: u64 = 13;
 /// The longest text of one element, in bytes.
 pub const MOST_TEXT: usize = 100_000;
 /// Coordinates further out than this are a damaged file.
@@ -149,6 +150,7 @@ pub fn write(elements: &[Arc<Element>]) -> String {
                 "size": e.style.size,
                 "picture": e.picture.as_ref().map(|p| p.id),
                 "flipX": e.mirror[0], "flipY": e.mirror[1],
+                "link": e.link,
             })
         })
         .collect();
@@ -259,7 +261,12 @@ fn element(v: &Value, pictures: &HashMap<u64, Arc<Picture>>) -> Option<Element> 
     let typed = v.get("text").map_or(Some(""), Value::as_str)?.to_string();
     let flag = |key: &str| v.get(key).map_or(Some(false), Value::as_bool);
     let mirror = [flag("flipX")?, flag("flipY")?];
+    let link = v.get("link").map_or(Some(""), Value::as_str)?.to_string();
+    if link.len() > MOST_TEXT {
+        return None;
+    }
     let mut e = Element {
+        link,
         mirror,
         mid,
         pins,
@@ -313,12 +320,12 @@ mod tests {
     #[test]
     fn a_file_reads_back_as_written() {
         let style = Style { fill: Fill::Hatch, look: Look::Rough, round: true, dash: Dash::Dotted, opacity: 30, line: LineShape::Curved, tail: Head::Dot, head: Head::Crow, ..Style::default() };
-        let e = Element { id: 0, shape: Shape::Diamond, from: Point::new(-3.5, 0.1), to: Point::new(100.0, 40.0), mid: vec![Point::new(7.5, -2.0)], angle: 0.7, style, seed: 9, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2] };
+        let e = Element { id: 0, shape: Shape::Diamond, from: Point::new(-3.5, 0.1), to: Point::new(100.0, 40.0), mid: vec![Point::new(7.5, -2.0)], angle: 0.7, style, seed: 9, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new() };
         let text = write(&[Arc::new(e.clone())]);
         assert_eq!(read(&text), Ok(vec![e]));
         assert!(read(&text.replace("diamond", "star")).is_err());
         assert!(read(&text.replace("100.0", "1e300")).is_err());
-        assert!(read(&text.replace("\"version\":12", "\"version\":13")).is_err());
+        assert!(read(&text.replace("\"version\":13", "\"version\":14")).is_err());
         assert!(read(&text.replace("dotted", "wavy")).is_err());
         let old = r#"{"app":"rsdraw","version":1,"elements":[{"type":"line","x0":0,"y0":0,"x1":1,"y1":1,"angle":0,"stroke":[0,0,0],"fillColor":[0,0,0],"fill":"none","width":2,"look":"clean","seed":1}]}"#;
         assert_eq!(read(old).map(|e| (e[0].style.dash, e[0].style.opacity)), Ok((Dash::Solid, 100)));
@@ -329,7 +336,7 @@ mod tests {
 
     #[test]
     fn attached_ends_come_back() {
-        let mut e = Element { id: 4, shape: Shape::Arrow, from: Point::ZERO, to: Point::new(10.0, 0.0), mid: Vec::new(), angle: 0.0, style: Style::default(), seed: 4, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2] };
+        let mut e = Element { id: 4, shape: Shape::Arrow, from: Point::ZERO, to: Point::new(10.0, 0.0), mid: Vec::new(), angle: 0.0, style: Style::default(), seed: 4, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new() };
         e.bind = [None, Some(Bind { id: 2, fx: -1.0, fy: 0.25, inside: true, fixed: true })];
         let text = write(&[Arc::new(e.clone())]);
         assert_eq!(read(&text), Ok(vec![e]));
@@ -339,7 +346,7 @@ mod tests {
     #[test]
     fn text_comes_back_with_its_font_and_size() {
         let style = Style { face: Face::Code, size: 52.0, ..Style::default() };
-        let mut e = Element { id: 0, shape: Shape::Text, from: Point::new(5.0, 6.0), to: Point::new(5.0, 6.0), mid: Vec::new(), angle: 0.0, style, seed: 3, text: "one\ntwo \"three\"".into(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2] };
+        let mut e = Element { id: 0, shape: Shape::Text, from: Point::new(5.0, 6.0), to: Point::new(5.0, 6.0), mid: Vec::new(), angle: 0.0, style, seed: 3, text: "one\ntwo \"three\"".into(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new() };
         e.fit();
         assert_eq!(read(&write(&[Arc::new(e.clone())])).unwrap(), [e]);
     }
@@ -359,7 +366,7 @@ mod tests {
         let mut bytes = std::io::Cursor::new(Vec::new());
         image::RgbaImage::new(3, 2).write_to(&mut bytes, image::ImageFormat::Png).unwrap();
         let picture = Some(Arc::new(Picture::new(bytes.into_inner()).unwrap()));
-        let e = Element { id: 1, shape: Shape::Image, from: Point::ZERO, to: Point::new(3.0, 2.0), mid: Vec::new(), angle: 0.0, style: Style::default(), seed: 1, text: String::new(), bind: [None; 2], pins: Vec::new(), picture, mirror: [false; 2] };
+        let e = Element { id: 1, shape: Shape::Image, from: Point::ZERO, to: Point::new(3.0, 2.0), mid: Vec::new(), angle: 0.0, style: Style::default(), seed: 1, text: String::new(), bind: [None; 2], pins: Vec::new(), picture, mirror: [false; 2], link: String::new() };
         // two elements, one stored picture
         let text = write(&[Arc::new(e.clone()), Arc::new(e.clone())]);
         assert_eq!(text.matches("iVBOR").count(), 1);

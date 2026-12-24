@@ -251,6 +251,8 @@ pub struct Element {
     /// Image elements only: the picture is shown mirrored left to right, and top to bottom,
     /// within its own box, before the turn.
     pub mirror: [bool; 2],
+    /// A web or mail address opened from the mark at the shape's corner; empty: none.
+    pub link: String,
 }
 
 /// Most pinned pieces of one elbow arrow.

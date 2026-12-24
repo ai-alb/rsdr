@@ -13,6 +13,7 @@ use crate::editor::{self, Typing};
 use crate::eraser::Eraser;
 use crate::files::Files;
 use crate::history::History;
+use crate::link::LinkBox;
 use crate::overlay;
 use crate::select::Selection;
 use crate::tabs::Tabs;
@@ -65,6 +66,7 @@ pub struct App {
     pub(crate) draft: Option<Draft>,
     /// The text being typed.
     pub(crate) typing: Option<Typing>,
+    pub(crate) link_box: LinkBox,
     /// The eraser drag under way.
     pub(crate) erasing: Option<Eraser>,
     /// The draft as it is shown; replaced only when the draft changes.
@@ -104,6 +106,7 @@ impl App {
             style: Style::default(),
             draft: None,
             typing: None,
+            link_box: LinkBox::default(),
             erasing: None,
             shown_draft: None,
             next_seed: 1,
@@ -197,6 +200,7 @@ impl eframe::App for App {
                     None => self.selection.attaching(&self.drawing),
                 };
                 overlay::targets(&ui.painter_at(rect), rect.min, self.view, &self.drawing, &attaching);
+                self.link_marks(&ui.painter_at(rect), rect.min, resp.hover_pos());
                 let moving_view = resp.dragged_by(egui::PointerButton::Middle) || resp.dragged_by(egui::PointerButton::Secondary) || ui.input(|i| i.key_down(egui::Key::Space));
                 if self.tool == Tool::Erase && !moving_view {
                     let now = ui.input(|i| i.time);
@@ -212,6 +216,7 @@ impl eframe::App for App {
         self.text_box(ui.ctx(), canvas_rect);
         self.take_drops(ui.ctx(), canvas_rect.min);
         self.take_arrivals();
+        self.link_frame(ui.ctx());
         self.autosave();
         self.file_dialogs(ui.ctx(), frame);
         // an overflow answer is read by drawing one more frame

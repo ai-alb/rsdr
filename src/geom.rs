@@ -90,7 +90,7 @@ mod tests {
 
     fn made(shape: Shape, fill: Fill, angle: f64) -> Element {
         let style = Style { fill, ..Style::default() };
-        Element { id: 1, shape, from: Point::ZERO, to: Point::new(100.0, 40.0), mid: Vec::new(), angle, style, seed: 1, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2] }
+        Element { id: 1, shape, from: Point::ZERO, to: Point::new(100.0, 40.0), mid: Vec::new(), angle, style, seed: 1, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new() }
     }
 
     #[test]

@@ -18,6 +18,7 @@ mod history;
 mod input;
 mod insert;
 mod label;
+mod link;
 mod links;
 mod minimap;
 mod overlay;

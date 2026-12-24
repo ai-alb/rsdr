@@ -11,7 +11,7 @@ use crate::select::{Handle, Selection, PAD, TURN_GAP};
 use crate::snap::Guide;
 use crate::view::View;
 
-const SEL: Color32 = Color32::from_rgb(43, 108, 240);
+pub(crate) const SEL: Color32 = Color32::from_rgb(43, 108, 240);
 /// Half the size of a handle, in screen points.
 const KNOB: f32 = 4.5;
 const GUIDE: Color32 = Color32::from_rgb(255, 107, 107);

@@ -213,6 +213,7 @@ impl App {
         self.style_sections(ui, style, &kinds);
         if !self.selection.is_empty() {
             self.selection_sections(ui);
+            self.link_section(ui);
         }
     }
 
