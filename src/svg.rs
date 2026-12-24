@@ -6,6 +6,7 @@ use std::fmt::Write as _;
 
 use vello_common::kurbo::{Affine, BezPath, PathEl, Point};
 
+use crate::doc::TextAlign;
 use crate::doc::{Element, Shape};
 use crate::picture::Picture;
 use crate::shapes::{Item, Paint, Rgb};
@@ -99,12 +100,19 @@ fn path(out: &mut String, item: &Item, place: Affine) {
 /// The element's text, one `<text>` for each line. `place`: from its upright form to the page.
 fn words(out: &mut String, e: &Element, place: Affine) {
     let (face, size) = (e.style.face, e.style.size);
-    // a label is centred in its shape and wraps; a text starts at its left edge
+    // a label wraps inside its shape; a text takes the box of its letters
     let label = e.shape != Shape::Text;
     let (lines, height) = text::lines(&e.text, face, size, label.then(|| crate::label::room(e)));
-    let at = if label { Point::new(e.rect().center().x, e.rect().center().y - height / 2.0) } else { e.rect().origin() };
+    let (corner, width) = if label { (crate::label::corner(e, height), crate::label::room(e)) } else { (e.rect().origin(), e.rect().width()) };
+    let part = e.style.align.part(e.shape);
+    let at = Point::new(corner.x + width * part, corner.y);
+    let anchor = match e.style.align.on(e.shape) {
+        TextAlign::Right => " text-anchor=\"end\"",
+        TextAlign::Centre => " text-anchor=\"middle\"",
+        _ => "",
+    };
     let [a, b, c, d, x, y] = place.as_coeffs();
-    let _ = writeln!(out, "<g transform=\"matrix({a:.9} {b:.9} {c:.9} {d:.9} {} {})\" font-family=\"{}\" font-size=\"{}\" fill=\"{}\"{}>", number(x), number(y), text::name(face), number(size), hex(e.style.stroke), if label { " text-anchor=\"middle\"" } else { "" });
+    let _ = writeln!(out, "<g transform=\"matrix({a:.9} {b:.9} {c:.9} {d:.9} {} {})\" font-family=\"{}\" font-size=\"{}\" fill=\"{}\"{}>", number(x), number(y), text::name(face), number(size), hex(e.style.stroke), anchor);
     for (line, baseline) in lines {
         let _ = writeln!(out, "<text x=\"{}\" y=\"{}\" xml:space=\"preserve\">{}</text>", number(at.x), number(at.y + baseline), escaped(&line));
     }

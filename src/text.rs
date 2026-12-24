@@ -147,25 +147,25 @@ pub fn wrap(text: &str, face: Face, size: f64, width: f64) -> String {
 }
 
 /// The outlines of `text`, its top left corner at `origin`. Letters without an outline (spaces,
-/// colour emoji) add nothing.
-pub fn outline(text: &str, face: Face, size: f64, origin: Point) -> BezPath {
-    letters(&layout(text, face, size, None), origin, None)
+/// colour emoji) add nothing. `part` of the room a short line leaves is put on its left.
+pub fn outline(text: &str, face: Face, size: f64, origin: Point, part: f64) -> BezPath {
+    let layout = layout(text, face, size, None);
+    letters(&layout, origin, f64::from(layout.full_width()), part)
 }
 
-/// The outlines of `text` wrapped to `width`, every line centred and the whole block about `centre`.
-pub fn outline_centred(text: &str, face: Face, size: f64, centre: Point, width: f64) -> BezPath {
+/// The same for `text` wrapped to `width`; `corner` gives the top left of a block of a height.
+pub fn outline_wrapped(text: &str, face: Face, size: f64, width: f64, part: f64, corner: impl FnOnce(f64) -> Point) -> BezPath {
     let layout = layout(text, face, size, Some(width));
-    let origin = centre - Vec2::new(width / 2.0, f64::from(layout.height()) / 2.0);
-    letters(&layout, origin, Some(width))
+    letters(&layout, corner(f64::from(layout.height())), width, part)
 }
 
-/// `centre`: the width to centre each line in.
-fn letters(layout: &Layout<()>, origin: Point, centre: Option<f64>) -> BezPath {
+/// `width`: the room the lines stand in.
+fn letters(layout: &Layout<()>, origin: Point, width: f64, part: f64) -> BezPath {
     let mut path = BezPath::new();
     for line in layout.lines() {
         let metrics = line.metrics();
-        // spaces at the end of a line do not count towards its middle
-        let shift = centre.map_or(0.0, |width| (width - f64::from(metrics.advance - metrics.hanging_advance)) / 2.0);
+        // spaces at the end of a line do not count towards where it stands
+        let shift = (width - f64::from(metrics.advance - metrics.hanging_advance)) * part;
         let origin = origin + Vec2::new(shift, 0.0);
         for item in line.items() {
             let PositionedLayoutItem::GlyphRun(glyphs) = item else { continue };
@@ -197,7 +197,7 @@ mod tests {
         let text = "one two three four";
         assert!(wrapped_height(text, Face::Sans, 20.0, width) >= 50.0);
         if font_of(Face::Sans).is_some() {
-            let b = outline_centred(text, Face::Sans, 20.0, centre, width).bounding_box();
+            let b = outline_wrapped(text, Face::Sans, 20.0, width, 0.5, |height| centre - Vec2::new(width, height) / 2.0).bounding_box();
             assert!(b.x0 >= 38.0 && b.x1 <= 162.0 && (b.center().x - 100.0).abs() < 8.0 && (b.center().y - 100.0).abs() < 12.0, "{b:?}");
         }
     }
@@ -207,7 +207,7 @@ mod tests {
         for face in [Face::Hand, Face::Sans, Face::Serif, Face::Code] {
             let size = measure("Hi there\nsecond line", face, 40.0);
             assert!(size.y >= 100.0, "{face:?}");
-            let path = outline("Hi there\nsecond line", face, 40.0, Point::new(10.0, 20.0));
+            let path = outline("Hi there\nsecond line", face, 40.0, Point::new(10.0, 20.0), 0.0);
             // a computer without any font draws nothing
             if font_of(face).is_some() {
                 let b = path.bounding_box();

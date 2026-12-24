@@ -135,11 +135,51 @@ pub struct Style {
     pub face: Face,
     /// Text only: the height of the letters in drawing units.
     pub size: f64,
+    /// Where the lines of text stand side to side.
+    pub align: TextAlign,
+    /// Labels only: where in the shape they stand, top to bottom.
+    pub valign: VAlign,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TextAlign {
+    /// Left for a text, centred for a label.
+    Auto,
+    Left,
+    Centre,
+    Right,
+}
+
+impl TextAlign {
+    /// What `Auto` comes to for this kind of shape.
+    pub fn on(self, shape: Shape) -> Self {
+        match self {
+            Self::Auto if shape == Shape::Text => Self::Left,
+            Self::Auto => Self::Centre,
+            chosen => chosen,
+        }
+    }
+
+    /// The part of the free room that lies left of a line.
+    pub fn part(self, shape: Shape) -> f64 {
+        match self.on(shape) {
+            Self::Right => 1.0,
+            Self::Centre => 0.5,
+            _ => 0.0,
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum VAlign {
+    Top,
+    Middle,
+    Bottom,
 }
 
 impl Default for Style {
     fn default() -> Self {
-        Self { stroke: [30, 30, 30], fill_color: [165, 216, 255], fill: Fill::None, width: 4.0, look: Look::Clean, round: false, pressure: true, dash: Dash::Solid, opacity: 100, tail: Head::None, head: Head::Open, line: LineShape::Straight, face: Face::Hand, size: 36.0 }
+        Self { stroke: [30, 30, 30], fill_color: [165, 216, 255], fill: Fill::None, width: 4.0, look: Look::Clean, round: false, pressure: true, dash: Dash::Solid, opacity: 100, tail: Head::None, head: Head::Open, line: LineShape::Straight, face: Face::Hand, size: 36.0, align: TextAlign::Auto, valign: VAlign::Middle }
     }
 }
 
@@ -160,6 +200,8 @@ pub enum Prop {
     Line(LineShape),
     Face(Face),
     Size(f64),
+    Align(TextAlign),
+    VAlign(VAlign),
 }
 
 impl Prop {
@@ -177,6 +219,8 @@ impl Prop {
             Prop::Pressure(_) => shape == Shape::Pen,
             // a box shape has these for its label
             Prop::Face(_) | Prop::Size(_) => shape == Shape::Text || shape.is_box(),
+            Prop::Align(_) => shape == Shape::Text || shape.is_box(),
+            Prop::VAlign(_) => shape.is_box(),
             Prop::Width(_) | Prop::Dash(_) => shape != Shape::Text,
             _ => true,
         }
@@ -203,6 +247,8 @@ impl Prop {
             Prop::Line(line) => style.line = line,
             Prop::Face(face) => style.face = face,
             Prop::Size(size) => style.size = size.clamp(TEXT_SIZES.0, TEXT_SIZES.1),
+            Prop::Align(align) => style.align = align,
+            Prop::VAlign(valign) => style.valign = valign,
         }
     }
 }

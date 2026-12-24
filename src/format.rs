@@ -7,7 +7,7 @@ use std::sync::Arc;
 use serde_json::{json, Value};
 use vello_common::kurbo::Point;
 
-use crate::doc::{Bind, Dash, Element, Face, Fill, Head, LineShape, Look, Shape, Style, MOST_BENDS, MOST_GROUPS, MOST_PINS, TEXT_SIZES};
+use crate::doc::{Bind, Dash, Element, Face, Fill, Head, LineShape, Look, Shape, Style, MOST_BENDS, MOST_GROUPS, MOST_PINS, TEXT_SIZES, TextAlign, VAlign};
 use crate::picture::origin::Origin;
 use crate::picture::Picture;
 
@@ -17,8 +17,9 @@ const APP: &str = "rsdraw";
 /// version 6 no elbow arrows; version 7 no pinned pieces; version 8 no pictures;
 /// version 9 no mirrored pictures; version 10 no pen pressure; version 11 no fixed ends;
 /// version 12 no links; version 13 no groups; version 14 no picture names;
-/// version 15 no locked shapes.
-const VERSION: u64 = 16;
+/// version 15 no locked shapes;
+/// version 16 no text alignment.
+const VERSION: u64 = 17;
 /// The longest text of one element, in bytes.
 pub const MOST_TEXT: usize = 100_000;
 /// Coordinates further out than this are a damaged file.
@@ -29,6 +30,8 @@ const MOST: u64 = 1 << 53;
 
 const SHAPES: [(Shape, &str); 8] =
     [(Shape::Rectangle, "rectangle"), (Shape::Diamond, "diamond"), (Shape::Ellipse, "ellipse"), (Shape::Line, "line"), (Shape::Arrow, "arrow"), (Shape::Pen, "pen"), (Shape::Text, "text"), (Shape::Image, "image")];
+const ALIGNS: [(TextAlign, &str); 4] = [(TextAlign::Auto, "auto"), (TextAlign::Left, "left"), (TextAlign::Centre, "center"), (TextAlign::Right, "right")];
+const VALIGNS: [(VAlign, &str); 3] = [(VAlign::Top, "top"), (VAlign::Middle, "middle"), (VAlign::Bottom, "bottom")];
 const FACES: [(Face, &str); 4] = [(Face::Hand, "hand"), (Face::Sans, "normal"), (Face::Serif, "serif"), (Face::Code, "code")];
 const FILLS: [(Fill, &str); 3] = [(Fill::None, "none"), (Fill::Hatch, "hatch"), (Fill::Solid, "solid")];
 const DASHES: [(Dash, &str); 3] = [(Dash::Solid, "solid"), (Dash::Dashed, "dashed"), (Dash::Dotted, "dotted")];
@@ -98,6 +101,22 @@ pub fn head_named(name: &str) -> Option<Head> {
     named(&HEADS, name)
 }
 
+pub fn align_name(v: TextAlign) -> &'static str {
+    name_of(&ALIGNS, v)
+}
+
+pub fn align_named(name: &str) -> Option<TextAlign> {
+    named(&ALIGNS, name)
+}
+
+pub fn valign_name(v: VAlign) -> &'static str {
+    name_of(&VALIGNS, v)
+}
+
+pub fn valign_named(name: &str) -> Option<VAlign> {
+    named(&VALIGNS, name)
+}
+
 pub fn face_name(v: Face) -> &'static str {
     name_of(&FACES, v)
 }
@@ -149,6 +168,8 @@ pub fn write(elements: &[Arc<Element>]) -> String {
                 "seed": e.seed,
                 "text": e.text,
                 "face": face_name(e.style.face),
+                "align": align_name(e.style.align),
+                "valign": valign_name(e.style.valign),
                 "size": e.style.size,
                 "picture": e.picture.as_ref().map(|p| p.id),
                 "flipX": e.mirror[0], "flipY": e.mirror[1],
@@ -241,6 +262,8 @@ fn element(v: &Value, pictures: &HashMap<u64, Arc<Picture>>) -> Option<Element> 
             (false, false) => LineShape::Straight,
         },
         face: v.get("face").map_or(Some(Face::Hand), |f| f.as_str().and_then(face_named))?,
+        align: v.get("align").map_or(Some(TextAlign::Auto), |f| f.as_str().and_then(align_named))?,
+        valign: v.get("valign").map_or(Some(VAlign::Middle), |f| f.as_str().and_then(valign_named))?,
         size: v.get("size").map_or(Some(Style::default().size), Value::as_f64)?,
     };
     let point = |p: &Value| match p.as_array()?.as_slice() {
@@ -348,7 +371,7 @@ mod tests {
         assert_eq!(read(&text), Ok(vec![e]));
         assert!(read(&text.replace("diamond", "star")).is_err());
         assert!(read(&text.replace("100.0", "1e300")).is_err());
-        assert!(read(&text.replace("\"version\":16", "\"version\":17")).is_err());
+        assert!(read(&text.replace("\"version\":17", "\"version\":18")).is_err());
         assert!(read(&text.replace("dotted", "wavy")).is_err());
         let old = r#"{"app":"rsdraw","version":1,"elements":[{"type":"line","x0":0,"y0":0,"x1":1,"y1":1,"angle":0,"stroke":[0,0,0],"fillColor":[0,0,0],"fill":"none","width":2,"look":"clean","seed":1}]}"#;
         assert_eq!(read(old).map(|e| (e[0].style.dash, e[0].style.opacity)), Ok((Dash::Solid, 100)));

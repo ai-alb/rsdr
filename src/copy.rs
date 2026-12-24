@@ -43,7 +43,7 @@ enum Leaving {
 }
 
 /// Every setting of `s`. The background comes before the fill, which it would otherwise set.
-fn settings(s: Style) -> [Prop; 13] {
+fn settings(s: Style) -> [Prop; 15] {
     [
         Prop::Stroke(s.stroke),
         Prop::Background(s.fill_color),
@@ -57,6 +57,8 @@ fn settings(s: Style) -> [Prop; 13] {
         Prop::Heads(s.tail, s.head),
         Prop::Line(s.line),
         Prop::Face(s.face),
+        Prop::Align(s.align),
+        Prop::VAlign(s.valign),
         Prop::Size(s.size),
     ]
 }

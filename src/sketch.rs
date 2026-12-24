@@ -33,7 +33,7 @@ pub fn element(e: &Element) -> shapes::Element {
     let mut items = Vec::new();
     let mut outline = BezPath::new();
     if e.shape == Shape::Text {
-        let letters = crate::text::outline(&e.text, style.face, style.size, e.rect().origin());
+        let letters = crate::text::outline(&e.text, style.face, style.size, e.rect().origin(), style.align.part(e.shape));
         items.push(Item { path: letters, paint: Paint::Solid, color: style.stroke });
     } else if e.shape == Shape::Pen && style.pressure && style.dash == Dash::Solid {
         let path = freehand::outline(&e.points(), style.width);

@@ -6,6 +6,7 @@ use std::sync::Arc;
 use eframe::egui;
 use vello_common::kurbo::{Point, Vec2};
 
+use crate::doc::TextAlign;
 use crate::app::App;
 use crate::doc::{Document, Element, Face, Shape};
 use crate::format::MOST_TEXT;
@@ -192,7 +193,7 @@ impl App {
         // free text grows from its corner; a label is centred in its shape and wraps to it
         let wrap = element.shape.is_box().then(|| label::room(&element));
         let origin = match wrap {
-            Some(room) => rect.center() - Vec2::new(room, text::wrapped_height(&element.text, element.style.face, element.style.size, room)) / 2.0,
+            Some(room) => label::corner(&element, text::wrapped_height(&element.text, element.style.face, element.style.size, room)),
             None => rect.origin(),
         };
         let at = self.view.affine() * origin;
@@ -200,7 +201,13 @@ impl App {
         let [r, g, b] = theme::shown(element.style.stroke, Role::Stroke, self.dark);
         let color = egui::Color32::from_rgb(r, g, b);
         let width = wrap.map_or_else(|| (rect.width() * zoom) as f32 + size, |room| (room * zoom) as f32);
-        let across = if wrap.is_some() { egui::Align::Center } else { egui::Align::LEFT };
+        let across = match element.style.align.on(element.shape) {
+            TextAlign::Right => egui::Align::RIGHT,
+            TextAlign::Centre => egui::Align::Center,
+            _ => egui::Align::LEFT,
+        };
+        // a text's box has room to spare for the caret: it is shared out as the lines stand
+        let spare = if wrap.is_some() { 0.0 } else { size * element.style.align.part(element.shape) as f32 };
         let format = egui::text::TextFormat {
             font_id: egui::FontId::new(size, family(element.style.face)),
             color,
@@ -217,7 +224,7 @@ impl App {
         let box_id = egui::Id::unique(("typing", id));
         let shown = egui::Area::new(box_id)
             .order(egui::Order::Middle)
-            .fixed_pos(canvas.min + egui::vec2(at.x as f32, at.y as f32))
+            .fixed_pos(canvas.min + egui::vec2(at.x as f32 - spare, at.y as f32))
             .constrain(false)
             .show(ctx, |ui| {
                 ui.set_clip_rect(canvas);

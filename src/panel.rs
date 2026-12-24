@@ -5,7 +5,7 @@ use eframe::egui;
 
 use crate::app::App;
 use crate::arrange::Order;
-use crate::doc::{Dash, Element, Face, Fill, Head, LineShape, Look, Prop, Shape, Style, TEXT_SIZES};
+use crate::doc::{Dash, Element, Face, Fill, Head, LineShape, Look, Prop, Shape, Style, TextAlign, VAlign, TEXT_SIZES};
 use crate::picture::size_text;
 use crate::select::Align;
 use crate::shapes::Rgb;
@@ -193,6 +193,7 @@ impl App {
             }
             if let Some(typed) = selected.iter().find(|e| is_lettered(e)) {
                 (style.face, style.size) = (typed.style.face, typed.style.size);
+                (style.align, style.valign) = (typed.style.align, typed.style.valign);
             }
             return (style, selected.iter().map(|e| e.shape).collect());
         }
@@ -306,6 +307,18 @@ impl App {
             let exact = egui::DragValue::new(&mut size).range(TEXT_SIZES.0..=TEXT_SIZES.1).max_decimals(1);
             if ui.add(exact).on_hover_text("Any size from 6 to 400: drag, or click and type").changed() {
                 self.set_prop(Prop::Size(size), Some(now));
+            }
+            // what is chosen for a new shape or the first lettered one
+            let shape = if kinds.contains(&Shape::Text) { Shape::Text } else { Shape::Rectangle };
+            let sides = [(TextAlign::Left, "Left", "Lines start at the left"), (TextAlign::Centre, "Centre", "Lines are centred"), (TextAlign::Right, "Right", "Lines end at the right")];
+            if let Some(v) = words(ui, "Text align", style.align.on(shape), &sides) {
+                self.set_prop(Prop::Align(v), None);
+            }
+            if fits(Prop::VAlign(VAlign::Middle)) {
+                let heights = [(VAlign::Top, "Top", "Label at the top of the shape"), (VAlign::Middle, "Middle", "Label in the middle"), (VAlign::Bottom, "Bottom", "Label at the bottom of the shape")];
+                if let Some(v) = words(ui, "Label at", style.valign, &heights) {
+                    self.set_prop(Prop::VAlign(v), None);
+                }
             }
         }
         if fits(Prop::Line(LineShape::Straight)) {
