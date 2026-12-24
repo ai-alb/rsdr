@@ -14,8 +14,8 @@ const APP: &str = "rsdraw";
 /// Version 1 had no corners, dashes or opacity; version 2 no arrowhead kinds;
 /// version 3 no text; version 4 no ids or attached ends;
 /// version 6 no elbow arrows; version 7 no pinned pieces; version 8 no pictures;
-/// version 9 no mirrored pictures.
-const VERSION: u64 = 10;
+/// version 9 no mirrored pictures; version 10 no pen pressure.
+const VERSION: u64 = 11;
 /// The longest text of one element, in bytes.
 pub const MOST_TEXT: usize = 100_000;
 /// Coordinates further out than this are a damaged file.
@@ -138,6 +138,7 @@ pub fn write(elements: &[Arc<Element>]) -> String {
                 "width": e.style.width,
                 "look": look_name(e.style.look),
                 "round": e.style.round,
+                "pressure": e.style.pressure,
                 "dash": dash_name(e.style.dash),
                 "opacity": e.style.opacity,
                 "tail": head_name(e.style.tail),
@@ -216,6 +217,8 @@ fn element(v: &Value, pictures: &HashMap<u64, Arc<Picture>>) -> Option<Element> 
         look: look_named(text("look")?)?,
         // missing in an older file; present and wrong is damage
         round: v.get("round").map_or(Some(false), Value::as_bool)?,
+        // strokes saved before there was pressure keep their even width
+        pressure: v.get("pressure").map_or(Some(false), Value::as_bool)?,
         dash: v.get("dash").map_or(Some(Dash::Solid), |d| d.as_str().and_then(dash_named))?,
         opacity: v.get("opacity").map_or(Some(100), |o| o.as_u64().and_then(|o| u8::try_from(o).ok()))?,
         tail: head("tail", Head::None)?,
@@ -315,7 +318,7 @@ mod tests {
         assert_eq!(read(&text), Ok(vec![e]));
         assert!(read(&text.replace("diamond", "star")).is_err());
         assert!(read(&text.replace("100.0", "1e300")).is_err());
-        assert!(read(&text.replace("\"version\":10", "\"version\":11")).is_err());
+        assert!(read(&text.replace("\"version\":11", "\"version\":12")).is_err());
         assert!(read(&text.replace("dotted", "wavy")).is_err());
         let old = r#"{"app":"rsdraw","version":1,"elements":[{"type":"line","x0":0,"y0":0,"x1":1,"y1":1,"angle":0,"stroke":[0,0,0],"fillColor":[0,0,0],"fill":"none","width":2,"look":"clean","seed":1}]}"#;
         assert_eq!(read(old).map(|e| (e[0].style.dash, e[0].style.opacity)), Ok((Dash::Solid, 100)));

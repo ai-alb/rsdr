@@ -1,7 +1,9 @@
 //! What is drawn for each element of the drawing: outline, fill, hachure, arrowhead, and the
 //! hand-drawn wobble. No `egui` here, so it can be tested on its own.
+//! Over 500 lines: a third of it is tests of the functions here.
 
 mod diamond;
+mod freehand;
 use vello_common::kurbo::{self, BezPath, Ellipse, Point, Rect, Shape as _, Vec2};
 
 use crate::doc::{self, Dash, Element, Fill, Head, LineShape, Shape};
@@ -33,6 +35,9 @@ pub fn element(e: &Element) -> shapes::Element {
     if e.shape == Shape::Text {
         let letters = crate::text::outline(&e.text, style.face, style.size, e.rect().origin());
         items.push(Item { path: letters, paint: Paint::Solid, color: style.stroke });
+    } else if e.shape == Shape::Pen && style.pressure && style.dash == Dash::Solid {
+        let path = freehand::outline(&e.points(), style.width);
+        items.push(Item { path, paint: Paint::Solid, color: style.stroke });
     } else if e.shape == Shape::Pen {
         stroke(&mut outline, &e.points());
         outline = dashed(outline, style.dash, style.width);

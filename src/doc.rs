@@ -129,6 +129,8 @@ pub struct Style {
     /// Arrows only: the head where the arrow starts (`tail`) and where it ends (`head`).
     pub tail: Head,
     pub head: Head,
+    /// Pen only: the width follows the speed of the hand.
+    pub pressure: bool,
     /// Text only.
     pub face: Face,
     /// Text only: the height of the letters in drawing units.
@@ -137,7 +139,7 @@ pub struct Style {
 
 impl Default for Style {
     fn default() -> Self {
-        Self { stroke: [30, 30, 30], fill_color: [165, 216, 255], fill: Fill::None, width: 4.0, look: Look::Clean, round: false, dash: Dash::Solid, opacity: 100, tail: Head::None, head: Head::Open, line: LineShape::Straight, face: Face::Hand, size: 36.0 }
+        Self { stroke: [30, 30, 30], fill_color: [165, 216, 255], fill: Fill::None, width: 4.0, look: Look::Clean, round: false, pressure: true, dash: Dash::Solid, opacity: 100, tail: Head::None, head: Head::Open, line: LineShape::Straight, face: Face::Hand, size: 36.0 }
     }
 }
 
@@ -148,6 +150,7 @@ pub enum Prop {
     Background(Rgb),
     Fill(Fill),
     Round(bool),
+    Pressure(bool),
     Width(f64),
     Dash(Dash),
     Look(Look),
@@ -171,6 +174,7 @@ impl Prop {
             Prop::Round(_) => matches!(shape, Shape::Rectangle | Shape::Diamond),
             Prop::Tail(_) | Prop::Head(_) => shape == Shape::Arrow,
             Prop::Line(_) => shape.is_line(),
+            Prop::Pressure(_) => shape == Shape::Pen,
             // a box shape has these for its label
             Prop::Face(_) | Prop::Size(_) => shape == Shape::Text || shape.is_box(),
             Prop::Width(_) | Prop::Dash(_) => shape != Shape::Text,
@@ -190,6 +194,7 @@ impl Prop {
             }
             Prop::Fill(fill) => style.fill = fill,
             Prop::Round(round) => style.round = round,
+            Prop::Pressure(pressure) => style.pressure = pressure,
             Prop::Width(width) => style.width = width,
             Prop::Dash(dash) => style.dash = dash,
             Prop::Look(look) => style.look = look,

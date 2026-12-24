@@ -8,7 +8,7 @@ use vello_common::kurbo::{Point, Vec2};
 
 use crate::app::{App, Command};
 use crate::arrange::{self, Order};
-use crate::doc::{Document, Prop, Shape};
+use crate::doc::{Dash, Document, Prop, Shape};
 use crate::eraser::Eraser;
 use crate::files::Ask;
 use crate::links;
@@ -195,8 +195,11 @@ impl App {
         }
         if let Some(draft) = &mut self.draft {
             draft.snapping = snapping;
-            // every movement since the last frame, so a quick stroke keeps its bends
-            if draft.element().shape == Shape::Pen && !pressed {
+            // every movement since the last frame, so a quick stroke keeps its bends. A stroke with
+            // pressure takes one point a frame: the gap between points is its measure of speed
+            let style = draft.element().style;
+            let by_speed = style.pressure && style.dash == Dash::Solid;
+            if draft.element().shape == Shape::Pen && !by_speed && !pressed {
                 ui.input(|i| {
                     for event in &i.events {
                         if let egui::Event::PointerMoved(p) = event {

@@ -141,6 +141,9 @@ impl App {
             if let Some(rect) = selected.iter().find(|e| matches!(e.shape, Shape::Rectangle | Shape::Diamond)) {
                 style.round = rect.style.round;
             }
+            if let Some(pen) = selected.iter().find(|e| e.shape == Shape::Pen) {
+                style.pressure = pen.style.pressure;
+            }
             if let Some(line) = selected.iter().find(|e| e.shape.is_line()) {
                 style.line = line.style.line;
             }
@@ -215,6 +218,12 @@ impl App {
             let fills = [(Fill::None, Icon::FillNone, "Not filled"), (Fill::Hatch, Icon::FillHatch, "Filled with slanted lines"), (Fill::Solid, Icon::FillSolid, "Filled with one colour")];
             if let Some(v) = widgets::choices(ui, "Fill", style.fill, &fills) {
                 self.set_prop(Prop::Fill(v), None);
+            }
+        }
+        if fits(Prop::Pressure(true)) {
+            let ways = [(true, Icon::Pressure, "Pressure: thinner the faster you draw (unbroken strokes)"), (false, Icon::Even, "Even: one width all along")];
+            if let Some(v) = widgets::choices(ui, "Pen", style.pressure, &ways) {
+                self.set_prop(Prop::Pressure(v), None);
             }
         }
         let widths = [(1.0, Icon::Thin, "Thin, 1 unit wide"), (2.0, Icon::Medium, "Medium, 2 units wide"), (4.0, Icon::Bold, "Bold, 4 units wide")];

@@ -52,6 +52,8 @@ pub enum Icon {
     Export,
     Folder,
     Fit,
+    Pressure,
+    Even,
     /// The end of a line with this head; `true`: it is the start, so it points left.
     Head(HeadShape, bool),
 }
@@ -121,6 +123,8 @@ fn lines(icon: Icon) -> &'static [Line] {
         Icon::Import => &[&[(10.0, 2.5), (10.0, 12.5)], &[(5.8, 8.3), (10.0, 12.5), (14.2, 8.3)], &[(4.2, 17.5), (15.8, 17.5)]],
         Icon::Export => &[&[(10.0, 12.5), (10.0, 2.5)], &[(5.8, 6.7), (10.0, 2.5), (14.2, 6.7)], &[(4.2, 17.5), (15.8, 17.5)]],
         Icon::Folder => &[&[(2.5, 5.0), (7.5, 5.0), (9.2, 7.5), (17.5, 7.5), (17.5, 15.8), (2.5, 15.8), (2.5, 5.0)]],
+        Icon::Pressure => &[&[(2.0, 11.0), (7.0, 7.0), (11.0, 7.5), (18.0, 10.0), (11.0, 11.5), (7.0, 13.0), (2.0, 11.0)]],
+        Icon::Even => &[&[(3.0, 10.0), (17.0, 10.0)]],
         // drawn from `head_lines`
         Icon::Head(..) => &[],
         Icon::Fit => &[&[(3.3, 7.5), (3.3, 3.3), (7.5, 3.3)], &[(12.5, 3.3), (16.7, 3.3), (16.7, 7.5)], &[(16.7, 12.5), (16.7, 16.7), (12.5, 16.7)], &[(7.5, 16.7), (3.3, 16.7), (3.3, 12.5)]],
@@ -158,14 +162,14 @@ pub fn paint(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
         Icon::Thin => 1.0,
         Icon::Medium => 2.5,
         Icon::Bold => 4.5,
-        Icon::Solid | Icon::Dashed | Icon::Dotted => 2.0,
+        Icon::Solid | Icon::Dashed | Icon::Dotted | Icon::Even => 2.0,
         _ => 1.4,
     };
     let (all, left) = match icon {
         Icon::Head(head, left) => (head_lines(head), left),
         _ => (lines(icon), false),
     };
-    let solid = matches!(icon, Icon::Head(HeadShape::Triangle | HeadShape::Diamond | HeadShape::Dot, _));
+    let solid = matches!(icon, Icon::Pressure | Icon::Head(HeadShape::Triangle | HeadShape::Diamond | HeadShape::Dot, _));
     for (i, line) in all.iter().enumerate() {
         let points: Vec<Pos2> = line.iter().map(|&(x, y)| at(rect, (if left { 20.0 - x } else { x }, y))).collect();
         if solid && i == 0 {
