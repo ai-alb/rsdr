@@ -37,7 +37,7 @@ const TOOLS: [(Tool, Icon, Act, &str); 16] = [
     (Tool::Draw(Shape::Arrow), Icon::Arrow, Act::Arrow, "Arrow: drag to draw, Shift for 15 degree steps"),
     (Tool::Draw(Shape::Line), Icon::Line, Act::Line, "Line: drag to draw, Shift for 15 degree steps"),
     (Tool::Draw(Shape::Pen), Icon::Pen, Act::Pen, "Pen: drag to draw freehand"),
-    (Tool::AutoShape, Icon::AutoShape, Act::AutoShape, "Draw to shape: draw a box, diamond, oval, line or arrow by hand"),
+    (Tool::AutoShape, Icon::AutoShape, Act::AutoShape, "Draw to shape: draw a box, diamond, oval, triangle, star, line or arrow by hand"),
     (Tool::Text, Icon::Text, Act::Text, "Text: click to type; Esc or Ctrl+Enter ends"),
     (Tool::Note, Icon::Note, Act::Note, "Sticky note: click, or drag to size it, then type"),
     (Tool::Erase, Icon::Eraser, Act::Eraser, "Eraser: drag over shapes, release to remove them; hold Alt to keep"),

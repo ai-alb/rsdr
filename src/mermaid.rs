@@ -6,6 +6,8 @@ use std::sync::Arc;
 
 use vello_common::kurbo::{Point, Vec2};
 
+mod look;
+
 use crate::doc::{Bind, Dash, Element, Head, LineShape, Shape, Style};
 
 const MOST_NODES: usize = 500;
@@ -41,6 +43,7 @@ struct Edge {
 #[derive(Default)]
 struct Chart {
     nodes: Vec<Node>,
+    looks: look::Looks,
     names: HashMap<String, usize>,
     edges: Vec<Edge>,
     /// Ranks run left to right, not top to bottom.
@@ -98,7 +101,10 @@ fn parse(text: &str) -> Result<Chart, &'static str> {
     }
     for line in lines {
         let word = line.split_whitespace().next().unwrap_or("");
-        if matches!(word, "subgraph" | "end" | "style" | "classDef" | "class" | "linkStyle" | "click" | "direction") {
+        if chart.looks.line(&line, &mut chart.lost) {
+            continue;
+        }
+        if matches!(word, "subgraph" | "end" | "click" | "direction") {
             chart.lost = true;
             continue;
         }
@@ -147,8 +153,8 @@ fn nodes(chart: &mut Chart, rest: &mut &str) -> Result<Vec<usize>, &'static str>
         let shape = bracketed(&mut s);
         // a style class
         if let Some(after) = s.strip_prefix(":::") {
-            chart.lost = true;
             s = after.trim_start_matches(|c: char| c.is_alphanumeric() || c == '_' || c == '-');
+            chart.looks.give(name, &after[..after.len() - s.len()]);
         }
         let index = match chart.names.get(name) {
             Some(&i) => i,
@@ -414,6 +420,8 @@ fn build(chart: &Chart, style: Style) -> Vec<Element> {
         far += deep + gap;
     }
     let mut out = Vec::new();
+    let mut names = vec![""; chart.nodes.len()];
+    chart.names.iter().for_each(|(name, &i)| names[i] = name.as_str());
     for (i, node) in chart.nodes.iter().enumerate() {
         let shape = match node.kind {
             Kind::Box | Kind::Round => Shape::Rectangle,
@@ -421,13 +429,13 @@ fn build(chart: &Chart, style: Style) -> Vec<Element> {
             Kind::Diamond => Shape::Diamond,
         };
         let half = sizes[i] / 2.0;
-        let mut e = blank(shape, centres[i] - half, centres[i] + half, Style { round: node.kind == Kind::Round, ..style });
+        let mut e = blank(shape, centres[i] - half, centres[i] + half, chart.looks.node(names[i]).on(Style { round: node.kind == Kind::Round, ..style }));
         e.id = i as u64 + 1;
         e.seed = e.id;
         e.text = node.text.clone();
         out.push(e);
     }
-    for edge in &chart.edges {
+    for (number, edge) in chart.edges.iter().enumerate() {
         // an arrow from a box to itself would have no length
         if edge.from == edge.to {
             continue;
@@ -440,7 +448,7 @@ fn build(chart: &Chart, style: Style) -> Vec<Element> {
         if edge.thick {
             own.width = (own.width * 2.0).min(1000.0);
         }
-        let mut e = blank(Shape::Arrow, a, b, own);
+        let mut e = blank(Shape::Arrow, a, b, chart.looks.link(number).on(own));
         e.id = out.len() as u64 + 1;
         e.seed = e.id;
         e.text = edge.text.clone();
@@ -471,7 +479,7 @@ impl crate::app::App {
                 // the ends of the arrows go from the middles to the outlines
                 crate::links::update(&mut made);
                 self.place_copies(made.iter().map(|e| Element::clone(e)).collect(), Some(at));
-                self.files.note = if lost { "Flowchart pasted; styles and groups were left out" } else { "Flowchart pasted" }.into();
+                self.files.note = if lost { "Flowchart pasted; groups and some settings were left out" } else { "Flowchart pasted" }.into();
             }
             Err(why) => self.files.note = format!("Not pasted: {why}").into(),
         }
