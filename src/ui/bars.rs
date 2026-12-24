@@ -178,6 +178,18 @@ impl App {
             let at = card(ctx, "minimap", Align2::LEFT_BOTTOM, vec2(GAP, -(GAP + BAR + 12.0)), dark, 8.0, |ui| self.minimap_card(ui));
             placed.push((LEFT | BOTTOM, at));
         }
+        // the keys window, alone in the bottom right corner
+        if shows(RIGHT | BOTTOM) {
+            let tip = self.keymap.tip("Keyboard shortcuts", Act::Help);
+            let at = card(ctx, "keys-button", Align2::RIGHT_BOTTOM, vec2(-GAP, -GAP), dark, 0.0, |ui| {
+                if widgets::chip(ui, "?", 18.0, vec2(BAR, BAR), false, false, &tip).clicked() {
+                    self.finish_gesture();
+                    self.chrome.menu = false;
+                    self.chrome.help = true;
+                }
+            });
+            placed.push((RIGHT | BOTTOM, at));
+        }
         self.status_card(ctx);
         self.hint(ctx);
         self.chrome.cards = placed;
