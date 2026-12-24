@@ -256,7 +256,9 @@ impl App {
         let percent = 100.0 * self.view.zoom;
         let (across, down) = (shown.width() / f64::from(width) * percent, shown.height() / f64::from(height) * percent);
         let scale = if (across - down).abs() < 0.5 { format!("{across:.0} %") } else { format!("{across:.0} % \u{d7} {down:.0} %") };
+        let name = picture.origin.as_ref().map_or_else(|| "no file name".to_owned(), |o| o.name.clone());
         widgets::facts(ui, &[
+            ("Name", name),
             ("Type", picture.kind().to_string()),
             ("Resolution", format!("{width} \u{d7} {height} px")),
             ("Megapixels", format!("{:.1}", f64::from(width) * f64::from(height) / 1e6)),

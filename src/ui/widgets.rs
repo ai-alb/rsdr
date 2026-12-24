@@ -199,7 +199,16 @@ pub fn facts(ui: &mut egui::Ui, rows: &[(&str, String)]) {
             ui.painter().hline(row.shrink2(vec2(8.0, 0.0)).x_range(), row.top(), Stroke::new(1.0, p.line));
         }
         ui.painter().text(row.left_center() + vec2(8.0, 0.0), Align2::LEFT_CENTER, *name, FontId::proportional(12.0), p.faint);
-        ui.painter().text(row.right_center() - vec2(8.0, 0.0), Align2::RIGHT_CENTER, value, FontId::proportional(13.0), p.text);
+        // a value too long for its place ends in "…", and hovering shows all of it
+        let taken = ui.painter().layout_no_wrap((*name).to_owned(), FontId::proportional(12.0), p.faint).size().x;
+        let mut job = egui::text::LayoutJob::simple_singleline(value.clone(), FontId::proportional(13.0), p.text);
+        job.wrap = egui::text::TextWrapping::truncate_at_width((width - taken - 24.0).max(0.0));
+        let galley = ui.painter().layout_job(job);
+        let cut = galley.elided;
+        ui.painter().galley(pos2(row.right() - 8.0 - galley.size().x, row.center().y - galley.size().y / 2.0), galley, p.text);
+        if cut {
+            ui.interact(row, ui.id().with(("fact", i)), Sense::hover()).on_hover_text(value.as_str());
+        }
     }
 }
 
