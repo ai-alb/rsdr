@@ -192,6 +192,35 @@ impl App {
         self.selection.elements(&self.drawing).any(|e| !e.locked && e.crop.is_some() && e.picture.as_ref().is_some_and(|p| p.kind() != "SVG"))
     }
 
+    /// Whether a selected picture is cropped, so the whole of it can be brought back.
+    pub(crate) fn can_reset_crop(&self) -> bool {
+        self.selection.elements(&self.drawing).any(|e| !e.locked && e.crop.is_some())
+    }
+
+    /// Show the whole of the selected pictures again, each part where it was. One undo step.
+    pub(crate) fn reset_crop(&mut self) {
+        self.finish_gesture();
+        if self.busy() {
+            return;
+        }
+        let chosen: Vec<u64> = self.selection.elements(&self.drawing).filter(|e| !e.locked && e.crop.is_some()).map(|e| e.id).collect();
+        self.tool = Tool::Select;
+        self.revision += 1;
+        let before = self.drawing.elements.clone();
+        let elements = Arc::make_mut(&mut self.drawing.elements);
+        for slot in elements.iter_mut().filter(|e| chosen.contains(&e.id)) {
+            let mut whole = Element::clone(slot);
+            whole.crop = None;
+            place(&mut whole, slot, full(slot));
+            *slot = Arc::new(whole);
+        }
+        links::update(elements);
+        if *before != *self.drawing.elements {
+            self.history.record(before, &self.drawing.elements);
+            self.revision += 1;
+        }
+    }
+
     /// Cut the hidden parts of the selected pictures away for good: each gets a picture of its
     /// own holding only what showed. One undo step.
     pub(crate) fn apply_crop(&mut self) {

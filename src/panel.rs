@@ -265,6 +265,9 @@ impl App {
             ui.label(format!("Scale: {across:.0} % \u{d7} {down:.0} %"));
         }
         ui.label(format!("Angle: {:.1}\u{b0}", e.angle.to_degrees()));
+        if self.can_reset_crop() && ui.button("Show whole picture").on_hover_text("Undo the crop: the hidden parts come back").clicked() {
+            self.reset_crop();
+        }
         // it throws pixels away, so it is red
         let red = egui::RichText::new("Delete hidden parts").color(egui::Color32::from_rgb(224, 49, 49));
         if self.can_apply_crop() && ui.button(red).on_hover_text("Cut away for good what the crop hides").clicked() {
