@@ -152,7 +152,7 @@ impl App {
         self.copied.drawing_picture = None;
         self.files.note = match made {
             Ok(image) => {
-                let [w, h] = image.size;
+                let [w, h] = image.size();
                 ctx.copy_image(image);
                 format!("Copied as a picture ({w} x {h})")
             }
