@@ -89,6 +89,9 @@ impl App {
         if line(ui, "Duplicate", "Ctrl+D") {
             self.duplicate();
         }
+        if self.selection.elements(&self.drawing).any(|e| e.picture.is_some()) && line(ui, "Picture to 100 %", "Shift+O") {
+            self.original_size();
+        }
         ui.separator();
         if line(ui, "Copy style", "Ctrl+Alt+C") {
             self.copy_style();
