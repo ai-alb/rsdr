@@ -74,7 +74,7 @@ impl App {
         sheet::section(ui, "DRAWING");
         let tips = [self.keymap.tip("Go back to Select with the new shape selected", Act::KeepTool), self.keymap.tip("Stay with the drawing tool", Act::KeepTool)];
         let then = [part("Select", &tips[0]), part("Keep tool", &tips[1])];
-        if let Some(i) = sheet::switch(ui, Some(Glyph::Pointer), "After draw", usize::from(self.keep_tool), then) {
+        if let Some(i) = sheet::switch(ui, Some(Glyph::Pointer), "After drawing", usize::from(self.keep_tool), then) {
             self.keep_tool = i == 1;
         }
         let snap = [part("On", "Snap to other shapes while dragging (Ctrl flips)"), part("Off", "No snapping (Ctrl flips)")];
