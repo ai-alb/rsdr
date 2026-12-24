@@ -33,6 +33,27 @@ pub(crate) enum Ask {
     Library,
 }
 
+/// The bytes of an export of `kind`, and what to add to the message about them.
+pub(crate) fn file_bytes(elements: &[Arc<Element>], area: Option<vello_common::kurbo::Rect>, choice: Choice, kind: Ask) -> Result<(Vec<u8>, String), String> {
+    let (bytes, more) = match kind {
+        Ask::Svg | Ask::Word => (crate::svg::write(elements, area, matches!(kind, Ask::Word), choice.clear, choice.dark)?.into_bytes(), String::new()),
+        // a broken picture must end as a message, not as silence
+        Ask::Png => std::panic::catch_unwind(|| crate::png::write(elements, area, choice.clear, choice.dark, f64::from(choice.scale)))
+            .unwrap_or_else(|_| Err("the picture could not be drawn".into()))
+            .map(|(bytes, w, h)| (bytes, format!(" ({w} x {h})")))?,
+        _ => (format::write(elements).into_bytes(), String::new()),
+    };
+    if !choice.embed || !matches!(kind, Ask::Svg | Ask::Word | Ask::Png) {
+        return Ok((bytes, more));
+    }
+    let scene = format::write(elements);
+    let bytes = match kind {
+        Ask::Png => crate::embed::png(bytes, &scene)?,
+        _ => crate::embed::svg(String::from_utf8(bytes).map_err(|e| e.to_string())?, &scene).into_bytes(),
+    };
+    Ok((bytes, more))
+}
+
 /// What an SVG or PNG export takes in and how, as picked in the menu. Kept until the app closes.
 #[derive(Clone, Copy)]
 pub(crate) struct Choice {
@@ -304,26 +325,7 @@ impl App {
         let (done, outcome) = mpsc::channel();
         let ctx = ctx.clone();
         std::thread::spawn(move || {
-            // the file's bytes, and what to add to the message about them
-            let made = match kind {
-                Ask::Svg | Ask::Word => crate::svg::write(&elements, area, matches!(kind, Ask::Word), choice.clear, choice.dark).map(|text| (text.into_bytes(), String::new())),
-                // a broken picture must end as a message, not as silence
-                Ask::Png => std::panic::catch_unwind(|| crate::png::write(&elements, area, choice.clear, choice.dark, f64::from(choice.scale)))
-                    .unwrap_or_else(|_| Err("the picture could not be drawn".into()))
-                    .map(|(bytes, w, h)| (bytes, format!(" ({w} x {h})"))),
-                _ => Ok((format::write(&elements).into_bytes(), String::new())),
-            };
-            let made = made.and_then(|(bytes, more)| {
-                if !choice.embed || !matches!(kind, Ask::Svg | Ask::Word | Ask::Png) {
-                    return Ok((bytes, more));
-                }
-                let scene = format::write(&elements);
-                let bytes = match kind {
-                    Ask::Png => crate::embed::png(bytes, &scene)?,
-                    _ => crate::embed::svg(String::from_utf8(bytes).map_err(|e| e.to_string())?, &scene).into_bytes(),
-                };
-                Ok((bytes, more))
-            });
+            let made = file_bytes(&elements, area, choice, kind);
             let said = match made.and_then(|(bytes, more)| write_file(&path, &bytes).map(|()| more).map_err(|e| e.to_string())) {
                 Ok(more) => format!("Exported to {}{more}", path.display()),
                 Err(e) => format!("Export failed: {e}"),

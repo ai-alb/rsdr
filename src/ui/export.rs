@@ -1,7 +1,7 @@
 //! The export window: what the picture will look like, what goes into it, and the three kinds of
 //! file. The preview is drawn off the UI thread.
 
-use std::sync::mpsc::{self, Receiver};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::Arc;
 
 use eframe::egui::{self, pos2, vec2, Color32, Rect, Sense, Stroke, StrokeKind};
@@ -10,7 +10,8 @@ use super::glyphs::Glyph;
 use super::sheet::{self, part};
 use super::widgets::{self, colors};
 use crate::app::App;
-use crate::files::Ask;
+use crate::files::{self, Ask};
+use crate::picture;
 use crate::png::{self, Preview};
 use crate::theme;
 
@@ -29,12 +30,33 @@ struct Key {
     dark: bool,
 }
 
+/// What a file size was measured for.
+#[derive(Clone, Copy, PartialEq)]
+struct SizeKey {
+    look: Key,
+    file: u8,
+    embed: bool,
+    scale: u8,
+}
+
 /// The export window while it is open.
 #[derive(Default)]
 pub(crate) struct Window {
     key: Option<Key>,
     coming: Option<Receiver<Result<Preview, String>>>,
     shown: Option<Result<(egui::TextureHandle, [f64; 2]), String>>,
+    sizing: Option<(SizeKey, Receiver<Option<usize>>)>,
+    /// The bytes of the file as last measured; `None` if it could not be made.
+    sized: Option<(SizeKey, Option<usize>)>,
+}
+
+/// The kind of file the window saves.
+fn kind_of(file: u8) -> Ask {
+    match file {
+        0 => Ask::Png,
+        1 => Ask::Svg,
+        _ => Ask::Word,
+    }
 }
 
 impl App {
@@ -85,10 +107,51 @@ impl App {
         }
     }
 
+    /// The settings as they are now, once a preview of them was asked for.
+    fn size_key(&self, window: &Window) -> Option<SizeKey> {
+        let choice = self.files.choice;
+        // the scale changes a PNG only
+        let scale = if choice.file == 0 { choice.scale } else { 1 };
+        window.key.map(|look| SizeKey { look, file: choice.file, embed: choice.embed, scale })
+    }
+
+    /// Make the file off the UI thread to learn its size: one at a time, as a big PNG takes much memory.
+    fn measure(&mut self, ctx: &egui::Context, window: &mut Window) {
+        if let Some((key, coming)) = window.sizing.take() {
+            match coming.try_recv() {
+                Ok(bytes) => window.sized = Some((key, bytes)),
+                Err(TryRecvError::Empty) => window.sizing = Some((key, coming)),
+                Err(TryRecvError::Disconnected) => window.sized = Some((key, None)),
+            }
+        }
+        let Some(key) = self.size_key(window) else { return };
+        let choice = self.files.choice;
+        let empty = choice.selected && self.selection.is_empty();
+        if empty || window.sizing.is_some() || window.sized.is_some_and(|(of, _)| of == key) {
+            return;
+        }
+        let (elements, area) = if choice.selected {
+            let (chosen, area) = self.selection.to_export(&self.drawing);
+            (Arc::new(chosen), area)
+        } else {
+            (self.drawing.elements.clone(), None)
+        };
+        let (done, coming) = mpsc::channel();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            let bytes = files::file_bytes(&elements, area, choice, kind_of(choice.file)).ok().map(|(bytes, _)| bytes.len());
+            // nobody is listening if the window was closed
+            let _ = done.send(bytes);
+            ctx.request_repaint();
+        });
+        window.sizing = Some((key, coming));
+    }
+
     /// Once a frame, over everything else.
     pub(crate) fn export_window(&mut self, ctx: &egui::Context) {
         let Some(mut window) = self.chrome.export.take() else { return };
         self.preview(ctx, &mut window);
+        self.measure(ctx, &mut window);
         let dark = self.dark;
         let screen = ctx.content_rect();
         // the preview gives way first in a small window
@@ -236,7 +299,9 @@ impl App {
                 let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
                 painter.image(texture.id(), Rect::from_center_size(area.center(), size), whole, Color32::WHITE);
                 let (w, h) = png::size_of(*around, f64::from(choice.scale));
-                format!("{name} \u{b7} {w} \u{d7} {h} px")
+                let bytes = window.sized.filter(|&(of, _)| self.size_key(window) == Some(of)).and_then(|(_, bytes)| bytes);
+                let bytes = bytes.map_or_else(String::new, |n| format!(" \u{b7} {}", picture::size_text(n)));
+                format!("{name} \u{b7} {w} \u{d7} {h} px{bytes}")
             }
             Some(Err(e)) => {
                 message(e);
