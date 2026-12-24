@@ -94,7 +94,7 @@ pub fn targets(painter: &egui::Painter, origin: Pos2, view: View, drawing: &Docu
     };
     let pen = Stroke::new(2.0, SEL.gamma_multiply(0.7));
     for e in drawing.elements.iter().filter(|e| ids.contains(&e.id)) {
-        let ring = links::outline(e, f64::from(TARGET) / view.zoom + e.style.width / 2.0).into_iter().map(screen).collect();
+        let ring = links::outline(e, f64::from(TARGET) / view.zoom + e.margin()).into_iter().map(screen).collect();
         painter.add(Shape::closed_line(ring, pen));
     }
 }

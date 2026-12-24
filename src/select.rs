@@ -171,10 +171,10 @@ impl Selection {
         }
         if self.ids.len() == 1 {
             let e = self.elements(drawing).next()?;
-            let half = e.style.width / 2.0;
+            let half = e.margin();
             return Some(Frame { rect: e.extent().inflate(half, half), angle: e.angle });
         }
-        let rect = self.elements(drawing).map(|e| geom::bounds(e).inflate(e.style.width / 2.0, e.style.width / 2.0)).reduce(|a, b| a.union(b))?;
+        let rect = self.elements(drawing).map(|e| geom::bounds(e).inflate(e.margin(), e.margin())).reduce(|a, b| a.union(b))?;
         Some(Frame { rect, angle: 0.0 })
     }
 

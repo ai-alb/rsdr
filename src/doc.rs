@@ -401,6 +401,11 @@ impl Element {
         path
     }
 
+    /// How far the outline reaches past the geometry. Pictures and text are drawn without one.
+    pub fn margin(&self) -> f64 {
+        if matches!(self.shape, Shape::Image | Shape::Text) { 0.0 } else { self.style.width / 2.0 }
+    }
+
     /// The box around the geometry before any turn, line width not included.
     pub fn extent(&self) -> Rect {
         if self.shape == Shape::Pen {
