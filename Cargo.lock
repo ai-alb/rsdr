@@ -2642,7 +2642,7 @@ dependencies = [
 
 [[package]]
 name = "rsdraw"
-version = "0.48.0"
+version = "0.49.0"
 dependencies = [
  "avif-decode",
  "avif-parse",

@@ -133,7 +133,7 @@ impl App {
             if let Some(boxed) = selected.iter().find(|e| e.shape.is_box()) {
                 (style.fill, style.fill_color) = (boxed.style.fill, boxed.style.fill_color);
             }
-            if let Some(rect) = selected.iter().find(|e| e.shape == Shape::Rectangle) {
+            if let Some(rect) = selected.iter().find(|e| matches!(e.shape, Shape::Rectangle | Shape::Diamond)) {
                 style.round = rect.style.round;
             }
             if let Some(line) = selected.iter().find(|e| e.shape.is_line()) {

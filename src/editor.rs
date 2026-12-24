@@ -102,6 +102,24 @@ impl App {
         true
     }
 
+    /// `Enter`: type into the one selected text or box shape.
+    pub(crate) fn type_in_selected(&mut self) {
+        if self.busy() || self.typing.is_some() {
+            return;
+        }
+        let found = {
+            let mut chosen = self.selection.elements(&self.drawing);
+            match (chosen.next(), chosen.next()) {
+                (Some(e), None) if e.shape == Shape::Text || e.shape.is_box() => Some(e.id),
+                _ => None,
+            }
+        };
+        if let Some(id) = found {
+            let before = self.drawing.elements.clone();
+            self.start_typing(id, before);
+        }
+    }
+
     /// Close the text box. An empty text element is removed; a shape keeps its place.
     pub(crate) fn finish_typing(&mut self) {
         let Some(typing) = self.typing.take() else { return };

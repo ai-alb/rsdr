@@ -1,6 +1,7 @@
 //! What is drawn for each element of the drawing: outline, fill, hachure, arrowhead, and the
 //! hand-drawn wobble. No `egui` here, so it can be tested on its own.
 
+mod diamond;
 use vello_common::kurbo::{self, BezPath, Ellipse, Point, Rect, Shape as _, Vec2};
 
 use crate::doc::{self, Dash, Element, Fill, Head, LineShape, Shape};
@@ -74,13 +75,15 @@ pub fn element(e: &Element) -> shapes::Element {
     } else {
         let r = e.rect();
         let radius = if style.round && e.shape == Shape::Rectangle { corner_radius(r) } else { 0.0 };
-        let corners = polygon(e.shape, r).map(|c| if radius > 0.0 { rounded(r, radius) } else { c.to_vec() });
+        let soft = style.round && e.shape == Shape::Diamond;
+        let corners = polygon(e.shape, r).map(|c| if radius > 0.0 { rounded(r, radius) } else if soft { diamond::polygon(r) } else { c.to_vec() });
         if style.fill != Fill::None {
             items.push(fill(e, r, corners.as_deref(), &mut fill_rng));
         }
         match &corners {
             Some(c) if amount == 0.0 => polyline(&mut outline, c),
             Some(_) if radius > 0.0 => rounded_outline(&mut outline, r, radius, amount, &mut rng),
+            Some(_) if soft => diamond::outline(&mut outline, r, amount, &mut rng),
             Some(c) => {
                 for k in 0..c.len() {
                     line(&mut outline, c[k], c[(k + 1) % c.len()], amount, 2, &mut rng);

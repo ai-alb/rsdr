@@ -119,7 +119,7 @@ pub struct Style {
     /// Outline width in drawing units.
     pub width: f64,
     pub look: Look,
-    /// Rounded corners; rectangles only.
+    /// Rounded corners; rectangles and diamonds.
     pub round: bool,
     pub dash: Dash,
     /// Percent.
@@ -168,7 +168,7 @@ impl Prop {
             Prop::Background(_) | Prop::Fill(_) => shape.is_box(),
             // a freehand stroke is hand-drawn already
             Prop::Look(_) => shape != Shape::Pen && shape != Shape::Text,
-            Prop::Round(_) => shape == Shape::Rectangle,
+            Prop::Round(_) => matches!(shape, Shape::Rectangle | Shape::Diamond),
             Prop::Tail(_) | Prop::Head(_) => shape == Shape::Arrow,
             Prop::Line(_) => shape.is_line(),
             // a box shape has these for its label

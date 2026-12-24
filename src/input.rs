@@ -400,6 +400,9 @@ impl App {
                 if i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace) {
                     self.edit(|s, d| s.delete(d));
                 }
+                if !shift && i.key_pressed(egui::Key::Enter) {
+                    self.type_in_selected();
+                }
                 if !shift && i.key_pressed(egui::Key::S) {
                     self.edit(|s, d| s.straighten(d));
                 }

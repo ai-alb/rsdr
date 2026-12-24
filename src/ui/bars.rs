@@ -166,6 +166,7 @@ impl App {
             placed.push((LEFT | BOTTOM, at));
         }
         self.status_card(ctx);
+        self.hint(ctx);
         self.chrome.cards = placed;
         command
     }
