@@ -16,6 +16,7 @@ use crate::geom;
 use crate::links;
 use crate::tools::Tool;
 use crate::ui::icons::Icon;
+use crate::ui::symbols;
 use crate::ui::widgets::{self, BUTTON};
 
 /// The longest address that can be typed.
@@ -30,7 +31,7 @@ const WIDTH: f32 = 370.0;
 const ABOVE: f32 = 43.0;
 const AWAY: f64 = 0.5;
 /// The width of the button that links to a shape.
-const TO_SHAPE_WIDTH: f32 = 70.0;
+const TO_SHAPE_WIDTH: f32 = BUTTON;
 /// How near an outline a press picks a shape to link to, in screen points.
 const PICK: f64 = 6.0;
 /// The part of the canvas a shape may fill when a link leads to it.
@@ -268,7 +269,7 @@ impl App {
                 }
             });
             // always there: a button that came and went with the typing would lose its click
-            if widgets::chip(ui, "To shape", 12.0, vec2(TO_SHAPE_WIDTH, BUTTON), false, true, "Link to another shape: press this, then the shape").clicked() {
+            if widgets::button(ui, Icon::Drawn(symbols::TARGET), false, "Link to another shape: press this, then the shape").clicked() {
                 self.settle_link();
                 self.link_box.editing = false;
                 self.link_box.picking = true;

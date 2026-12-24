@@ -4,6 +4,8 @@
 use eframe::egui::{self, pos2, Color32, Pos2, Rect, Shape, Stroke};
 
 use super::tool_icons;
+use super::symbols::Symbol;
+use vello_common::kurbo::Affine;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Icon {
@@ -21,6 +23,8 @@ pub enum Icon {
     Bucket,
     Lasso,
     Laser,
+    /// Path data from `symbols.rs`.
+    Drawn(Symbol),
     Menu,
     Map,
     Plus,
@@ -97,7 +101,7 @@ type Line = &'static [(f32, f32)];
 fn lines(icon: Icon) -> &'static [Line] {
     match icon {
         // path data: `tool_icons.rs`
-        Icon::Note | Icon::Bucket | Icon::Lasso | Icon::Laser => &[],
+        Icon::Note | Icon::Bucket | Icon::Lasso | Icon::Laser | Icon::Drawn(_) => &[],
         Icon::Hand => &[&[(6.0, 11.0), (6.0, 5.0)], &[(8.7, 10.0), (8.7, 3.5)], &[(11.4, 10.0), (11.4, 4.0)], &[(14.1, 11.0), (14.1, 6.0)], &[(14.1, 9.0), (14.1, 13.0), (12.5, 16.5), (10.0, 18.0), (7.5, 17.0), (3.0, 11.0), (4.0, 10.0), (6.0, 11.5)]],
         Icon::Select => &[&[(5.0, 3.0), (16.0, 11.0), (11.0, 11.6), (14.0, 17.0), (11.6, 18.2), (8.8, 12.7), (5.0, 16.0), (5.0, 3.0)]],
         Icon::Rectangle => &[&[(3.0, 5.0), (17.0, 5.0), (17.0, 15.0), (3.0, 15.0), (3.0, 5.0)]],
@@ -193,6 +197,7 @@ pub fn paint(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
         Icon::Bucket => return tool_icons::paint(painter, rect, tool_icons::BUCKET, color),
         Icon::Lasso => return tool_icons::paint(painter, rect, tool_icons::LASSO, color),
         Icon::Laser => return tool_icons::paint_laser(painter, rect, color),
+        Icon::Drawn(symbol) => return tool_icons::paint_on(painter, rect, symbol.paths, color, f32::from(symbol.grid), Affine::IDENTITY),
         _ => {}
     }
     let width = match icon {

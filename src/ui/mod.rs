@@ -8,6 +8,7 @@ pub(crate) mod help;
 mod tool_icons;
 mod menu_card;
 mod sheet;
+pub mod symbols;
 mod hint;
 pub mod icons;
 pub(crate) mod minimap_card;

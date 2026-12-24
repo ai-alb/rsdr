@@ -8,6 +8,8 @@ use crate::app::App;
 use crate::doc::Element;
 use crate::geom;
 use crate::tools::Tool;
+use crate::ui::icons::Icon;
+use crate::ui::symbols;
 use crate::ui::widgets;
 
 /// Below the toolbar and its hint line.
@@ -95,12 +97,11 @@ impl App {
                         search.grab = true;
                     }
                     search.at = search.at.min(ids.len().saturating_sub(1));
-                    let size = vec2(0.0, widgets::BUTTON);
                     if ids.len() > 1 {
-                        if widgets::chip(ui, "Previous", 12.0, size, false, true, "The match before (Shift+Enter)").clicked() {
+                        if widgets::button(ui, Icon::Drawn(symbols::PREVIOUS), false, "The match before (Shift+Enter)").clicked() {
                             step = -1;
                         }
-                        if widgets::chip(ui, "Next", 12.0, size, false, true, "The next match (Enter)").clicked() {
+                        if widgets::button(ui, Icon::Drawn(symbols::NEXT), false, "The next match (Enter)").clicked() {
                             step = 1;
                         }
                     }
@@ -116,7 +117,7 @@ impl App {
                             ui.weak(format!("{} of {}", search.at + 1, ids.len()));
                         }
                     }
-                    close = widgets::chip(ui, "Close", 12.0, size, false, true, "Close (Esc)").clicked();
+                    close = widgets::button(ui, Icon::Close, false, "Close (Esc)").clicked();
                 });
             });
         });

@@ -14,6 +14,7 @@ use crate::shapes::Rgb;
 use crate::theme::{self, Role};
 use crate::tools::Tool;
 use crate::ui::icons::{HeadShape, Icon};
+use crate::ui::symbols as sym;
 use crate::ui::widgets::{self, heading, BUTTON};
 
 const STROKES: [Rgb; 12] = [
@@ -68,7 +69,7 @@ fn heads(ui: &mut egui::Ui, tail: Head, head: Head) -> Option<(Head, Head)> {
             }
         }
         let extra = kind != Head::None && MORE_HEADS.iter().any(|h| h.0 == kind);
-        let more = widgets::chip(ui, "More", 12.0, egui::vec2(BUTTON, BUTTON), extra, true, "Other arrowheads, and none");
+        let more = widgets::button(ui, Icon::Drawn(sym::MORE), extra, "Other arrowheads, and none");
         widgets::popup(ui, &more, |ui| {
             ui.set_max_width(PICKER_WIDTH);
             ui.horizontal_wrapped(|ui| {
@@ -80,8 +81,8 @@ fn heads(ui: &mut egui::Ui, tail: Head, head: Head) -> Option<(Head, Head)> {
             });
         });
     });
-    let places = [((true, false), "Start", "A head at the start only"), ((false, true), "End", "A head at the end only"), ((true, true), "Both", "A head at both ends")];
-    let place = words(ui, "Head at", ends, &places);
+    let places = [((true, false), Icon::Drawn(sym::HEAD_START), "A head at the start only"), ((false, true), Icon::Drawn(sym::HEAD_END), "A head at the end only"), ((true, true), Icon::Drawn(sym::HEAD_BOTH), "A head at both ends")];
+    let place = widgets::choices(ui, "Head at", ends, &places);
     if let Some(kind) = chosen {
         // an arrow with no head gets one at its end
         let (start, end) = if ends == (false, false) { (false, true) } else { ends };
@@ -93,7 +94,7 @@ fn heads(ui: &mut egui::Ui, tail: Head, head: Head) -> Option<(Head, Head)> {
     })
 }
 
-/// Like `widgets::choices`, with words for the settings that have no icon.
+/// Like `widgets::choices`, with letters in place of icons.
 fn words<T: PartialEq + Copy>(ui: &mut egui::Ui, title: &str, now: T, list: &[(T, &str, &str)]) -> Option<T> {
     let mut picked = None;
     heading(ui, title);
@@ -307,10 +308,15 @@ impl App {
                 Face::Named(key) => Some(fonts::family_of(key)),
                 _ => None,
             };
-            // a long name must not widen the card
-            let more_text = picked.map_or_else(|| "More fonts\u{2026}".to_string(), |name| if name.chars().count() > 24 { name.chars().take(23).chain(['\u{2026}']).collect() } else { name.to_string() });
-            let more = egui::vec2(widgets::PANEL_WIDTH, widgets::BUTTON);
-            if widgets::chip(ui, &more_text, 13.0, more, picked.is_some(), true, picked.unwrap_or("Every font of this computer")).clicked() {
+            // a symbol until one is picked, then its name, which must not widen the card
+            let opened = match picked {
+                Some(name) => {
+                    let short = if name.chars().count() > 24 { name.chars().take(23).chain(['\u{2026}']).collect() } else { name.to_string() };
+                    widgets::chip(ui, &short, 13.0, egui::vec2(widgets::PANEL_WIDTH, widgets::BUTTON), true, true, name).clicked()
+                }
+                None => widgets::button(ui, Icon::Drawn(sym::MORE), false, "Every font of this computer").clicked(),
+            };
+            if opened {
                 self.open_font_list();
             }
             let sizes = [(20.0, "S", "20"), (28.0, "M", "28"), (36.0, "L", "36"), (52.0, "XL", "52")];
@@ -369,12 +375,12 @@ impl App {
         heading(ui, "Rotate");
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
-            for (degrees, name, tip) in [
-                (-15.0_f64, "-15\u{b0}", "Turn 15 degrees anticlockwise"),
-                (15.0, "+15\u{b0}", "Turn 15 degrees clockwise"),
-                (90.0, "90\u{b0}", "Turn a quarter clockwise"),
+            for (degrees, symbol, tip) in [
+                (-15.0_f64, sym::TURN_BACK, "Turn 15 degrees anticlockwise"),
+                (15.0, sym::TURN_ON, "Turn 15 degrees clockwise"),
+                (90.0, sym::QUARTER, "Turn a quarter (90 degrees) clockwise"),
             ] {
-                if widgets::chip(ui, name, 12.0, egui::vec2(36.0, BUTTON), false, true, tip).clicked() {
+                if widgets::button(ui, Icon::Drawn(symbol), false, tip).clicked() {
                     self.edit(|s, d| s.rotate(d, degrees.to_radians()));
                 }
             }
@@ -384,11 +390,10 @@ impl App {
             heading(ui, "Group");
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 8.0;
-                let size = egui::vec2(0.0, BUTTON);
-                if join && widgets::chip(ui, "Group", 12.0, size, false, true, &self.keymap.tip("Make the selected shapes one", Act::Group)).clicked() {
+                if join && widgets::button(ui, Icon::Drawn(sym::GROUP), false, &self.keymap.tip("Make the selected shapes one", Act::Group)).clicked() {
                     self.group();
                 }
-                if part && widgets::chip(ui, "Ungroup", 12.0, size, false, true, &self.keymap.tip("Take the group apart", Act::Ungroup)).clicked() {
+                if part && widgets::button(ui, Icon::Drawn(sym::UNGROUP), false, &self.keymap.tip("Take the group apart", Act::Ungroup)).clicked() {
                     self.ungroup();
                 }
             });
@@ -397,16 +402,16 @@ impl App {
         if units >= 2 {
             heading(ui, "Align");
             let [left, right, top, bottom] = [(Act::AlignLeft, "left sides"), (Act::AlignRight, "right sides"), (Act::AlignTop, "tops"), (Act::AlignBottom, "bottoms")].map(|(act, side)| self.keymap.tip(&format!("Line up the {side}"), act));
-            let rows: [&[(Align, &str, &str)]; 3] = [
-                &[(Align::Left, "Left", &left), (Align::Centre, "Centre", "Line up the middles, one above another"), (Align::Right, "Right", &right)],
-                &[(Align::Top, "Top", &top), (Align::Middle, "Middle", "Line up the middles, side by side"), (Align::Bottom, "Bottom", &bottom)],
-                &[(Align::Across, "Space across", "Equal gaps from left to right"), (Align::Down, "Space down", "Equal gaps from top to bottom")],
+            let rows: [&[(Align, sym::Symbol, &str)]; 3] = [
+                &[(Align::Left, sym::LEFT, &left), (Align::Centre, sym::CENTRE, "Line up the middles, one above another"), (Align::Right, sym::RIGHT, &right)],
+                &[(Align::Top, sym::TOP, &top), (Align::Middle, sym::MIDDLE, "Line up the middles, side by side"), (Align::Bottom, sym::BOTTOM, &bottom)],
+                &[(Align::Across, sym::SPREAD_ACROSS, "Equal gaps from left to right"), (Align::Down, sym::SPREAD_DOWN, "Equal gaps from top to bottom")],
             ];
             for row in rows {
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
-                    for &(how, name, tip) in row.iter().filter(|r| units >= r.0.needs()) {
-                        if widgets::chip(ui, name, 12.0, egui::vec2(0.0, BUTTON), false, true, tip).clicked() {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    for &(how, symbol, tip) in row.iter().filter(|r| units >= r.0.needs()) {
+                        if widgets::button(ui, Icon::Drawn(symbol), false, tip).clicked() {
                             self.align(how);
                         }
                     }
@@ -418,29 +423,22 @@ impl App {
         let bent = self.selection.has_bends(&self.drawing);
         if oval || bent {
             ui.horizontal_wrapped(|ui| {
-                let size = egui::vec2(0.0, BUTTON);
-                if oval && widgets::chip(ui, "Make circle", 12.0, size, false, true, "Make selected ellipses round").clicked() {
+                if oval && widgets::button(ui, Icon::Drawn(sym::CIRCLE), false, "Make selected ellipses round").clicked() {
                     self.edit(|s, d| s.make_circle(d));
                 }
-                if bent && widgets::chip(ui, "Straighten", 12.0, size, false, true, &self.keymap.tip("Remove every bend", Act::Straighten)).clicked() {
+                if bent && widgets::button(ui, Icon::Drawn(sym::STRAIGHTEN), false, &self.keymap.tip("Remove every bend", Act::Straighten)).clicked() {
                     self.edit(|s, d| s.straighten(d));
                 }
             });
         }
         if self.selection.editable_line(&self.drawing).is_some() {
-            heading(ui, "Line");
             let editing = self.selection.editing_points(&self.drawing);
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
-                for (on, name, tip) in [
-                    (false, "Move", "Drag the line as a whole (Esc)"),
-                    (true, "Edit points", "Choose points to move, delete or copy (Enter)"),
-                ] {
-                    if widgets::chip(ui, name, 12.0, egui::vec2(0.0, BUTTON), editing == on, true, tip).clicked() && !self.busy() {
-                        self.selection.edit_points(&self.drawing, on);
-                    }
+            let ways = [(false, Icon::Drawn(sym::MOVE), "Move: drag the line as a whole (Esc)"), (true, Icon::Drawn(sym::POINTS), "Edit points: choose points to move, delete or copy (Enter)")];
+            if let Some(on) = widgets::choices(ui, "Line", editing, &ways) {
+                if !self.busy() {
+                    self.selection.edit_points(&self.drawing, on);
                 }
-            });
+            }
         }
         heading(ui, "Actions");
         ui.horizontal(|ui| {
@@ -466,16 +464,16 @@ impl App {
         if self.selection.elements(&self.drawing).any(|e| e.picture.is_some()) {
             heading(ui, "File");
             let tip = "Press and drag to another window: the picture stays where it is (or Ctrl+drag the picture)";
-            let button = widgets::chip(ui, "Drag file", 12.0, egui::vec2(0.0, BUTTON), false, true, tip).interact(egui::Sense::click_and_drag());
+            let button = widgets::button(ui, Icon::Drawn(sym::FILE_OUT), false, tip).interact(egui::Sense::click_and_drag());
             if button.drag_started_by(egui::PointerButton::Primary) {
                 self.drag_file();
                 ui.ctx().request_repaint();
             } else if button.clicked() {
-                self.files.note = "Press on Drag file and drag it to another window".into();
+                self.files.note = "Press on the file button and drag it to another window".into();
             }
         }
         heading(ui, "Lock");
-        if widgets::chip(ui, "Lock", 12.0, egui::vec2(0.0, BUTTON), false, true, &format!("{}. Right-click it to unlock", self.keymap.tip("Keep it where it is: it cannot be picked or erased", Act::Lock))).clicked() {
+        if widgets::button(ui, Icon::Drawn(sym::LOCK), false, &format!("{}. Right-click it to unlock", self.keymap.tip("Keep it where it is: it cannot be picked or erased", Act::Lock))).clicked() {
             self.lock();
         }
         heading(ui, "Style");

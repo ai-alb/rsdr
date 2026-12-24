@@ -43,7 +43,7 @@ pub fn paint_laser(painter: &egui::Painter, rect: Rect, color: Color32) {
 }
 
 /// Paths on a square grid of side `grid`, moved by `turn` first.
-fn paint_on(painter: &egui::Painter, rect: Rect, paths: &[&str], color: Color32, grid: f32, turn: Affine) {
+pub(super) fn paint_on(painter: &egui::Painter, rect: Rect, paths: &[&str], color: Color32, grid: f32, turn: Affine) {
     let unit = rect.width() / grid;
     let at = |p: kurbo::Point| rect.min + egui::vec2(p.x as f32, p.y as f32) * unit;
     let stroke = Stroke::new(1.4, color);
