@@ -144,7 +144,7 @@ impl App {
         }
         let side_height = (window.height() - UNDER - GAP - 70.0).max(120.0);
         if self.chrome.menu {
-            let at = self.menu_area(ctx, side_height);
+            let at = self.menu_area(ctx, side_height, &mut command);
             placed.push((TOP | LEFT, at));
         } else if shows(LEFT) && self.has_style() {
             // leave room for the minimap under it
@@ -171,13 +171,13 @@ impl App {
     }
 
     /// The menu card, scrolling in a low window.
-    fn menu_area(&mut self, ctx: &egui::Context, height: f32) -> Area {
+    fn menu_area(&mut self, ctx: &egui::Context, height: f32, command: &mut Option<Command>) -> Area {
         let dark = self.dark;
         let shown = egui::Area::new(egui::Id::unique("menu")).order(egui::Order::Middle).anchor(Align2::LEFT_TOP, vec2(GAP, UNDER)).show(ctx, |ui| {
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
             sheet::frame(dark, egui::Margin::same(8)).show(ui, |ui| {
                 ui.set_width(menu_card::WIDTH);
-                egui::ScrollArea::vertical().max_height(height).show(ui, |ui| self.menu(ui));
+                egui::ScrollArea::vertical().max_height(height).show(ui, |ui| self.menu(ui, command));
             });
         });
         let r = shown.response.rect;

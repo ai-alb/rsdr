@@ -48,11 +48,10 @@ struct Place {
     zoom: f64,
 }
 
-/// A picture element of its own size, or smaller so that it fits the view.
+/// A picture element at its actual size: a pixel of it to a screen point at the zoom in use, as
+/// `Shift+O` sets it.
 fn framed(picture: Picture, place: Place, nth: usize) -> Element {
-    let size = Size::new(picture.width.into(), picture.height.into());
-    let fit = (ROOM * place.area.width / size.width).min(ROOM * place.area.height / size.height).min(1.0);
-    let size = size * fit;
+    let size = Size::new(picture.width.into(), picture.height.into()) / place.zoom;
     let shift = Vec2::new(STEP, STEP) * (nth as f64 / place.zoom);
     let from = place.middle - size.to_vec2() / 2.0 + shift;
     Element {

@@ -5,7 +5,7 @@ use eframe::egui::{self, vec2};
 use super::glyphs::Glyph;
 use super::sheet::{self, part, Part};
 use super::widgets;
-use crate::app::App;
+use crate::app::{App, Command};
 use crate::files::Ask;
 use crate::select::any_locked;
 
@@ -13,7 +13,7 @@ use crate::select::any_locked;
 pub(super) const WIDTH: f32 = 312.0;
 
 impl App {
-    pub(super) fn menu(&mut self, ui: &mut egui::Ui) {
+    pub(super) fn menu(&mut self, ui: &mut egui::Ui, command: &mut Option<Command>) {
         ui.spacing_mut().item_spacing.y = 0.0;
         let mut first = None;
         for (ask, glyph, name, keys, tip) in [
@@ -47,6 +47,9 @@ impl App {
 
         widgets::divider(ui);
         sheet::section(ui, "VIEW");
+        if sheet::line(ui, Glyph::Fit, "Fit the drawing", "Shift+1", "Zoom so that the whole drawing shows").clicked() {
+            *command = Some(Command::Fit);
+        }
         let theme = [
             Part { name: "Light", glyph: Some(Glyph::Sun), tip: "Light interface and canvas" },
             Part { name: "Dark", glyph: Some(Glyph::Moon), tip: "Dark interface and canvas" },
