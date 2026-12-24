@@ -3209,6 +3209,7 @@ dependencies = [
  "miniz_oxide 0.9.1",
  "moxcms",
  "parley",
+ "png",
  "rayon",
  "resvg",
  "rfd",

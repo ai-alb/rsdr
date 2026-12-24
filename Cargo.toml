@@ -16,6 +16,7 @@ serde_json = "1.0.157" # import / export files
 parley = "=0.14.0" # text layout with the system's fonts
 clipboard-win = "5.5.0" # the picture on the clipboard as it was copied; `arboard` already uses it
 image = { version = "=0.25.10", default-features = false, features = ["png", "jpeg", "webp", "gif"] } # pictures
+png = "=0.18.1" # export with a list of colours; `image` already brings it in
 avif-decode = { version = "=3.0.0", default-features = false } # AVIF pictures, pure Rust `rav1d` inside
 avif-parse = "=2.1.0" # size before decoding; the version `avif-decode` uses
 moxcms = { version = "=0.8.2", default-features = false } # colour profiles; `image` brings it in

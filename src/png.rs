@@ -1,7 +1,7 @@
 //! The drawing as a PNG file: the same paths as on the canvas, drawn on the CPU, on white or
 //! nothing, in the stored (light) colours.
 
-use std::io::Cursor;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use vello_common::kurbo::{Affine, BezPath, Rect, Shape as _, Stroke};
@@ -34,12 +34,69 @@ pub fn write(elements: &[Arc<Element>], area: Option<Rect>, clear: bool, dark: b
         unpremultiply(&mut bytes);
     }
     // on a background all of it is opaque, so the premultiplied bytes are the plain ones
-    let rgba = image::RgbaImage::from_raw(width.into(), height.into(), bytes).ok_or("the picture could not be made")?;
-    let rgba = image::DynamicImage::ImageRgba8(rgba);
-    let made = if clear { rgba } else { rgba.into_rgb8().into() };
-    let mut file = Cursor::new(Vec::new());
-    made.write_to(&mut file, image::ImageFormat::Png).map_err(|e| e.to_string())?;
-    Ok((file.into_inner(), width, height))
+    let file = encode(&bytes, width.into(), height.into(), clear)?;
+    Ok((file, width, height))
+}
+
+/// The pixels as a PNG file, none of them changed: a byte a pixel and a list of colours when
+/// there are no more than 256 of them, else all the channels; packed as small as `png` can.
+fn encode(rgba: &[u8], width: u32, height: u32, clear: bool) -> Result<Vec<u8>, String> {
+    let failed = |e: ::png::EncodingError| e.to_string();
+    let mut file = Vec::new();
+    let mut encoder = ::png::Encoder::new(&mut file, width, height);
+    encoder.set_depth(::png::BitDepth::Eight);
+    encoder.set_compression(::png::Compression::High);
+    let data = match indexed(rgba) {
+        Some((colors, data)) => {
+            encoder.set_color(::png::ColorType::Indexed);
+            encoder.set_palette(colors.iter().flat_map(|c| [c[0], c[1], c[2]]).collect::<Vec<u8>>());
+            if colors.iter().any(|c| c[3] < 255) {
+                encoder.set_trns(colors.iter().map(|c| c[3]).collect::<Vec<u8>>());
+            }
+            // neighbouring places in the list are not alike: filters only make it bigger
+            encoder.set_filter(::png::Filter::NoFilter);
+            data
+        }
+        None if clear => {
+            encoder.set_color(::png::ColorType::Rgba);
+            rgba.to_vec()
+        }
+        None => {
+            encoder.set_color(::png::ColorType::Rgb);
+            rgba.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect()
+        }
+    };
+    let mut writer = encoder.write_header().map_err(failed)?;
+    writer.write_image_data(&data).map_err(failed)?;
+    writer.finish().map_err(failed)?;
+    Ok(file)
+}
+
+/// The colours of the pixels and the place of each pixel's colour among them, if 256 will do.
+fn indexed(rgba: &[u8]) -> Option<(Vec<[u8; 4]>, Vec<u8>)> {
+    let mut colors: Vec<[u8; 4]> = Vec::new();
+    let mut places = HashMap::new();
+    let mut data = Vec::with_capacity(rgba.len() / 4);
+    // most pixels are like the one before
+    let mut last: Option<([u8; 4], u8)> = None;
+    for pixel in rgba.chunks_exact(4) {
+        let color = [pixel[0], pixel[1], pixel[2], pixel[3]];
+        let place = match last {
+            Some((before, place)) if before == color => place,
+            _ => match places.get(&color) {
+                Some(&place) => place,
+                None => {
+                    let place = u8::try_from(colors.len()).ok()?;
+                    colors.push(color);
+                    places.insert(color, place);
+                    place
+                }
+            },
+        };
+        last = Some((color, place));
+        data.push(place);
+    }
+    Some((colors, data))
 }
 
 /// A small drawing of what `write` would make, for the export window.
