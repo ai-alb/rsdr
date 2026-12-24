@@ -507,6 +507,8 @@ mod points;
 use points::points_moved;
 mod transform;
 mod turn;
+mod typed;
+pub use typed::LEAST_SIDE;
 use turn::TURN_DEAD;
 use transform::{moved_by, resized, scaled, shared_angle, top_knob, turned, Scale};
 
