@@ -29,6 +29,16 @@ pub(crate) struct Copied {
     pub(crate) menu_at: Point,
     /// Pictures about to be dragged out as files.
     leaving: Option<Leaving>,
+    /// A picture of shapes being drawn for the clipboard.
+    drawing_picture: Option<std::sync::mpsc::Receiver<Result<egui::ColorImage, String>>>,
+}
+
+/// The shapes as pixels, as the PNG export with these settings would hold them.
+fn pixels(elements: &[std::sync::Arc<Element>], clear: bool, dark: bool, scale: f64) -> Result<egui::ColorImage, String> {
+    let (bytes, _, _) = crate::png::write(elements, clear, dark, scale)?;
+    let image = image::load_from_memory(&bytes).map_err(|e| e.to_string())?.into_rgba8();
+    let size = [image.width() as usize, image.height() as usize];
+    Ok(egui::ColorImage::from_rgba_unmultiplied(size, image.as_raw()))
 }
 
 /// How far the pointer goes, in points, before a press with Ctrl is a drag of the file.
@@ -106,6 +116,49 @@ impl App {
             }
             *before != *d.elements
         });
+    }
+
+    /// Shift+Alt+C: the selected shapes, or all, on the clipboard as a picture, with the
+    /// export window's background, colours and size. Drawn off the UI thread.
+    pub(crate) fn copy_as_picture(&mut self, ctx: &egui::Context) {
+        if self.busy() {
+            return;
+        }
+        let elements: Vec<_> = if self.selection.is_empty() {
+            self.drawing.elements.to_vec()
+        } else {
+            self.selection.elements(&self.drawing).cloned().collect()
+        };
+        if elements.is_empty() {
+            self.files.note = "Copy as picture: the drawing is empty".into();
+            return;
+        }
+        let choice = self.files.choice;
+        let (done, coming) = std::sync::mpsc::channel();
+        let ctx = ctx.clone();
+        std::thread::spawn(move || {
+            // a broken picture must end as a message, not as silence
+            let made = std::panic::catch_unwind(|| pixels(&elements, choice.clear, choice.dark, f64::from(choice.scale)))
+                .unwrap_or_else(|_| Err("the picture could not be drawn".into()));
+            let _ = done.send(made);
+            ctx.request_repaint();
+        });
+        self.copied.drawing_picture = Some(coming);
+    }
+
+    /// Once a frame: put a picture that is ready on the clipboard.
+    pub(crate) fn take_copied_picture(&mut self, ctx: &egui::Context) {
+        let Some(made) = self.copied.drawing_picture.as_ref().and_then(|r| r.try_recv().ok()) else { return };
+        self.copied.drawing_picture = None;
+        self.files.note = match made {
+            Ok(image) => {
+                let [w, h] = image.size;
+                ctx.copy_image(image);
+                format!("Copied as a picture ({w} x {h})")
+            }
+            Err(e) => format!("Not copied: {e}"),
+        };
+        ctx.request_repaint();
     }
 
     /// Ctrl+C, Ctrl+X and Ctrl+V.

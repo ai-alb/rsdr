@@ -104,6 +104,7 @@ impl App {
         self.clipboard_keys(ctx);
         let mut open_export = false;
         let mut open_search = false;
+        let mut picture_wanted = false;
         let command = ctx.input(|i| {
             let ctrl = i.modifiers.command;
             let shift = i.modifiers.shift;
@@ -218,6 +219,9 @@ impl App {
                     }
                 }
             }
+            if !ctrl && shift && alt && i.key_pressed(egui::Key::C) {
+                picture_wanted = true;
+            }
             if !ctrl && !shift {
                 if i.key_pressed(egui::Key::Q) {
                     self.keep_tool = !self.keep_tool;
@@ -269,6 +273,9 @@ impl App {
         }
         if open_search {
             self.open_search();
+        }
+        if picture_wanted {
+            self.copy_as_picture(ctx);
         }
         command
     }

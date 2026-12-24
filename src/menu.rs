@@ -83,6 +83,9 @@ impl App {
         if line(ui, "Copy", "Ctrl+C") {
             self.copy_chosen(false);
         }
+        if line(ui, "Copy as picture", "Shift+Alt+C") {
+            self.copy_as_picture(ui.ctx());
+        }
         if self.can_paste() && line(ui, "Paste", "Ctrl+V") {
             self.paste_copied(Some(at));
         }

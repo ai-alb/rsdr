@@ -226,6 +226,7 @@ impl eframe::App for App {
         self.take_arrivals();
         self.link_popup(ui.ctx(), canvas_rect.min);
         self.search_box(ui.ctx());
+        self.take_copied_picture(ui.ctx());
         self.export_window(ui.ctx());
         self.help_window(ui.ctx());
         self.autosave();

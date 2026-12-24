@@ -25,6 +25,7 @@ const COLUMNS: [&[Group]; 3] = [
     &[
         ("Edit", &[
             ("Undo", "Ctrl+Z"), ("Redo", "Ctrl+Y"), ("Cut, copy, paste", "Ctrl+X C V"), ("Duplicate", "Ctrl+D"),
+            ("Copy as picture", "Shift+Alt+C"),
             ("Delete", "Del"), ("Select all", "Ctrl+A"), ("Copy style", "Ctrl+Alt+C"), ("Paste style", "Ctrl+Alt+V"),
             ("Link", "Ctrl+K"), ("Lock", "Ctrl+Shift+L"),
         ]),
