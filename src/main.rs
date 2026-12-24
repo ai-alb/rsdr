@@ -38,6 +38,7 @@ mod lasso;
 mod link;
 mod links;
 mod menu;
+mod mermaid;
 mod mode;
 mod minimap;
 mod note;

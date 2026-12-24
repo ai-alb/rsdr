@@ -80,6 +80,9 @@ impl App {
         if self.can_paste() && line(ui, "Paste", "Ctrl+V") {
             self.paste_copied(Some(at));
         }
+        if line(ui, "Paste Mermaid as shapes", "") {
+            self.paste_mermaid(at);
+        }
         if line(ui, "Select all", &self.keymap.label(Act::SelectAll)) {
             self.select_all();
         }
