@@ -169,7 +169,7 @@ impl App {
                 }
             }
         }
-        let name = self.book.sheet(self.book.current).map_or("", |s| s.name.as_str());
+        let name = self.book.sheet(self.book.current).map_or("", |s| &*s.name);
         let empty = choice.selected && self.selection.is_empty();
         let message = |text: &str| {
             let ink = if choice.clear { p.text } else { Color32::from_gray(110) };
