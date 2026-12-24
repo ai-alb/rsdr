@@ -34,12 +34,13 @@ impl App {
                     (Some(e), None) if e.shape == Shape::Text => Some("{Enter} or double-click to edit the text; hold {W} and move to rotate; {Ctrl+K} link"),
                     (Some(e), None) if e.shape.is_box() => Some("{Enter} to add text; hold {W} and move to rotate; {Ctrl+K} link"),
                     (Some(e), None) if e.picture.is_some() => Some("Drag out of the window or {Ctrl+X} for the file; {Shift+O} full size; {W} rotates"),
+                    (Some(_), None) if self.selection.editing_points(&self.drawing) => Some("Click a point, {Shift} adds; drag, {Del} deletes, {Ctrl+D} copies; {Esc} to finish"),
                     (Some(e), None) if e.shape.is_line() => Some(if e.style.line == LineShape::Elbow {
                         "Drag a piece to move it, double-click to release it"
                     } else if e.mid.is_empty() {
-                        "Drag a dot to move or add a point, with {Shift} for 15\u{b0} steps"
+                        "Drag a dot to move or add a point, with {Shift} for 15\u{b0} steps; {Enter} edits points"
                     } else {
-                        "Drag a dot to move or add a point, double-click a point to remove it, {S} to straighten"
+                        "Drag a dot to move or add a point, double-click a point to remove it, {S} to straighten, {Enter} edits points"
                     }),
                     (None, _) => Some("{Space}+drag to move the view"),
                     _ => Some("Hold {W} and move to rotate"),

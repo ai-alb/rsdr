@@ -365,6 +365,21 @@ impl App {
                 }
             });
         }
+        if self.selection.editable_line(&self.drawing).is_some() {
+            heading(ui, "Line");
+            let editing = self.selection.editing_points(&self.drawing);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 8.0;
+                for (on, name, tip) in [
+                    (false, "Move", "Drag the line as a whole (Esc)"),
+                    (true, "Edit points", "Choose points to move, delete or copy (Enter)"),
+                ] {
+                    if widgets::chip(ui, name, 12.0, egui::vec2(0.0, BUTTON), editing == on, true, tip).clicked() && !self.busy() {
+                        self.selection.edit_points(&self.drawing, on);
+                    }
+                }
+            });
+        }
         heading(ui, "Actions");
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;

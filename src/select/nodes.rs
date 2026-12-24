@@ -48,7 +48,7 @@ fn is_bent(e: &Element) -> bool {
 }
 
 /// `e` with these points, of which there are at least two.
-fn with_points(e: &Element, points: &[Point]) -> Element {
+pub(super) fn with_points(e: &Element, points: &[Point]) -> Element {
     let mut new = e.clone();
     if let [from, mid @ .., to] = points {
         (new.from, new.to, new.mid) = (*from, *to, mid.to_vec());

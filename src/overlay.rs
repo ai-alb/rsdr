@@ -66,8 +66,10 @@ pub fn paint(painter: &egui::Painter, origin: Pos2, view: View, selection: &Sele
                 }
                 painter.circle(at, size, Color32::WHITE, line);
             }
-            Handle::Node(_) => {
-                painter.circle(at, KNOB, Color32::WHITE, line);
+            Handle::Node(node) => {
+                // chosen in point mode
+                let fill = if selection.point_chosen(drawing, node) { SEL } else { Color32::WHITE };
+                painter.circle(at, KNOB, fill, line);
             }
             Handle::Mid(_) => {
                 painter.circle_filled(at, KNOB * 0.75, SEL.gamma_multiply(0.45));

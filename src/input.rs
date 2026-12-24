@@ -70,9 +70,28 @@ impl App {
             return;
         }
         let before = self.drawing.elements.clone();
-        if self.selection.nudge(&mut self.drawing, by) {
+        let moved = if self.selection.editing_points(&self.drawing) { self.selection.nudge_points(&mut self.drawing, by) } else { self.selection.nudge(&mut self.drawing, by) };
+        if moved {
             self.history.record_nudge(before, &self.drawing.elements, now);
             self.revision += 1;
+        }
+    }
+
+    /// Del: the chosen points in point mode, otherwise the selected shapes.
+    fn delete_key(&mut self) {
+        if self.selection.editing_points(&self.drawing) {
+            self.edit(|s, d| s.delete_points(d));
+        } else {
+            self.edit(|s, d| s.delete(d));
+        }
+    }
+
+    /// Ctrl+D: like `delete_key`.
+    fn copy_key(&mut self) {
+        if self.selection.editing_points(&self.drawing) {
+            self.edit(|s, d| s.copy_points(d));
+        } else {
+            self.duplicate();
         }
     }
 
@@ -145,6 +164,19 @@ impl App {
     }
 
     /// Esc: drop what is being drawn or dragged, else go to Select, else select nothing.
+    /// Enter: type in the selected box or text; on a line, into point mode and out again.
+    fn enter_key(&mut self) {
+        if self.busy() {
+            return;
+        }
+        if self.selection.editable_line(&self.drawing).is_some() {
+            let on = !self.selection.editing_points(&self.drawing);
+            self.selection.edit_points(&self.drawing, on);
+        } else {
+            self.type_in_selected();
+        }
+    }
+
     fn escape(&mut self) {
         if self.typing.is_some() {
             self.finish_typing();
@@ -158,6 +190,8 @@ impl App {
             if self.selection.cancel(&mut self.drawing) {
                 self.revision += 1;
             }
+        } else if self.selection.editing_points(&self.drawing) {
+            self.selection.edit_points(&self.drawing, false);
         } else if self.tool != Tool::Select {
             self.set_tool(Tool::Select);
         } else {
@@ -413,7 +447,7 @@ impl App {
                     self.select_all();
                 }
                 if i.key_pressed(egui::Key::D) {
-                    self.duplicate();
+                    self.copy_key();
                 }
                 if i.key_pressed(egui::Key::O) {
                     self.files.ask = Some(Ask::Import);
@@ -426,10 +460,10 @@ impl App {
                     self.grid = !self.grid;
                 }
                 if i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace) {
-                    self.edit(|s, d| s.delete(d));
+                    self.delete_key();
                 }
                 if !shift && i.key_pressed(egui::Key::Enter) {
-                    self.type_in_selected();
+                    self.enter_key();
                 }
                 if !shift && i.key_pressed(egui::Key::S) {
                     self.edit(|s, d| s.straighten(d));

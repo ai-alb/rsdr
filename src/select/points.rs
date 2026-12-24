@@ -1,0 +1,125 @@
+//! Point mode of a single line or arrow: choose several of its points, then move, remove or
+//! copy them together.
+//! No `egui` here, so it can be tested on its own.
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+use vello_common::kurbo::{Point, Vec2};
+
+use super::nodes::with_points;
+use super::{change, Selection};
+use crate::doc::{Document, Element, LineShape};
+
+/// How far a copied point lands from the one it was copied from.
+const COPY_BY: f64 = 16.0;
+
+/// The line in point mode, and which of its points are chosen.
+pub(super) struct Points {
+    pub id: u64,
+    pub chosen: BTreeSet<usize>,
+}
+
+impl Selection {
+    /// The selected line, if it can have its points edited: one line, not an elbow arrow,
+    /// whose route is worked out.
+    pub fn editable_line<'a>(&'a self, drawing: &'a Document) -> Option<&'a Arc<Element>> {
+        self.single_line(drawing).filter(|e| e.style.line != LineShape::Elbow)
+    }
+
+    /// The line in point mode and its chosen points. Gone once something else is selected.
+    pub(super) fn point_mode<'a>(&'a self, drawing: &'a Document) -> Option<(&'a Arc<Element>, &'a BTreeSet<usize>)> {
+        let points = self.points.as_ref()?;
+        let line = self.editable_line(drawing).filter(|e| e.id == points.id)?;
+        Some((line, &points.chosen))
+    }
+
+    pub fn editing_points(&self, drawing: &Document) -> bool {
+        self.point_mode(drawing).is_some()
+    }
+
+    /// Enter point mode, or leave it.
+    pub fn edit_points(&mut self, drawing: &Document, on: bool) {
+        self.points = self.editable_line(drawing).filter(|_| on).map(|e| Points { id: e.id, chosen: BTreeSet::new() });
+    }
+
+    pub fn point_chosen(&self, drawing: &Document, node: usize) -> bool {
+        self.point_mode(drawing).is_some_and(|(_, chosen)| chosen.contains(&node))
+    }
+
+    /// Choose just these points, if in point mode.
+    pub(super) fn choose_points(&mut self, nodes: impl IntoIterator<Item = usize>) {
+        if let Some(points) = &mut self.points {
+            points.chosen = nodes.into_iter().collect();
+        }
+    }
+
+    /// A press on point `node`. Returns the points to drag along with it, none if Shift took
+    /// it out of the choice.
+    pub(super) fn press_point(&mut self, node: usize, shift: bool) -> Vec<usize> {
+        let Some(points) = &mut self.points else { return Vec::new() };
+        if shift {
+            if !points.chosen.remove(&node) {
+                points.chosen.insert(node);
+            }
+        } else if !points.chosen.contains(&node) {
+            points.chosen = BTreeSet::from([node]);
+        }
+        if points.chosen.contains(&node) {
+            points.chosen.iter().copied().collect()
+        } else {
+            Vec::new()
+        }
+    }
+
+    /// Remove the chosen points; at least two always stay.
+    pub fn delete_points(&mut self, drawing: &mut Document) -> bool {
+        let Some((line, chosen)) = self.point_mode(drawing) else { return false };
+        let line = line.clone();
+        let kept: Vec<Point> = line.points().into_iter().enumerate().filter(|(i, _)| !chosen.contains(i)).map(|(_, p)| p).collect();
+        if chosen.is_empty() || kept.len() < 2 {
+            return false;
+        }
+        self.choose_points([]);
+        change(drawing, &[line], |e| with_points(e, &kept))
+    }
+
+    /// Put a copy after each chosen point, a little off it, and choose the copies.
+    pub fn copy_points(&mut self, drawing: &mut Document) -> bool {
+        let Some((line, chosen)) = self.point_mode(drawing) else { return false };
+        let line = line.clone();
+        let mut points = Vec::new();
+        let mut copies = Vec::new();
+        for (i, p) in line.points().into_iter().enumerate() {
+            points.push(p);
+            if chosen.contains(&i) {
+                copies.push(points.len());
+                points.push(p + Vec2::new(COPY_BY, COPY_BY));
+            }
+        }
+        if copies.is_empty() {
+            return false;
+        }
+        self.choose_points(copies);
+        change(drawing, &[line], |e| with_points(e, &points))
+    }
+
+    /// Move the chosen points (arrow keys).
+    pub fn nudge_points(&self, drawing: &mut Document, by: Vec2) -> bool {
+        let Some((line, chosen)) = self.point_mode(drawing) else { return false };
+        let nodes: Vec<usize> = chosen.iter().copied().collect();
+        let line = line.clone();
+        change(drawing, &[line], |e| points_moved(e, &nodes, by))
+    }
+}
+
+/// `e` with each of the points `nodes` moved by `by`.
+pub(super) fn points_moved(e: &Element, nodes: &[usize], by: Vec2) -> Element {
+    let mut points = e.points();
+    for &i in nodes {
+        if let Some(p) = points.get_mut(i) {
+            *p += by;
+        }
+    }
+    with_points(e, &points)
+}

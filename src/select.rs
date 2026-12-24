@@ -64,6 +64,9 @@ enum Action {
     /// `keyed`: held by a key, not by the mouse button.
     Turn { centre: Point, from: Option<f64>, knob: Point, by: f64, keyed: bool },
     Node(usize),
+    /// Point mode: the chosen points, dragged together. `click`: choose only this one if the
+    /// pointer is released without having moved.
+    Points { nodes: Vec<usize>, click: Option<usize> },
     /// Not a bend yet: it becomes one when the pointer moves.
     Bend(usize),
     /// A piece of an elbow arrow's route, pinned once it is dragged.
@@ -97,6 +100,7 @@ pub struct Selection {
     pub snapping: bool,
     /// What the drag under way lines up with.
     guides: Vec<Guide>,
+    points: Option<points::Points>,
 }
 
 impl Selection {
@@ -115,9 +119,11 @@ impl Selection {
 
     pub fn clear(&mut self) {
         self.ids.clear();
+        self.points = None;
     }
 
     pub fn only(&mut self, id: u64) {
+        self.points = None;
         self.ids = BTreeSet::from([id]);
     }
 
@@ -126,6 +132,7 @@ impl Selection {
     }
 
     pub fn all(&mut self, drawing: &Document) {
+        self.points = None;
         self.ids = drawing.elements.iter().map(|e| e.id).collect();
     }
 
@@ -208,8 +215,28 @@ impl Selection {
 
     /// The button went down at `at`.
     pub fn press(&mut self, drawing: &Document, at: Point, shift: bool, zoom: f64) {
-        let action = if let Some(handle) = self.handle_at(drawing, at, zoom) {
+        let handle = self.handle_at(drawing, at, zoom);
+        // a press off the line leaves point mode and then does what it always does; on the line
+        // between its points it only drops the choice
+        if handle.is_none() {
+            if geom::pick(&drawing.elements, at, HIT_REACH / zoom) == self.points.as_ref().map(|p| p.id) {
+                self.choose_points([]);
+            } else {
+                self.points = None;
+            }
+        }
+        let action = if let Some(handle) = handle {
             match handle {
+                Handle::Node(i) if self.editing_points(drawing) => {
+                    let several = self.point_mode(drawing).is_some_and(|(_, chosen)| chosen.len() > 1 && chosen.contains(&i));
+                    let nodes = self.press_point(i, shift);
+                    match nodes.len() {
+                        0 => return,
+                        // one point alone attaches and snaps as it always does
+                        1 => Action::Node(i),
+                        _ => Action::Points { nodes, click: (several && !shift).then_some(i) },
+                    }
+                }
                 Handle::Node(i) => Action::Node(i),
                 Handle::Mid(i) => match self.single_line(drawing) {
                     Some(line) if line.style.line == LineShape::Elbow => match PinDrag::new(line, i) {
@@ -361,7 +388,14 @@ impl Selection {
                 new.mid.insert(piece.min(new.mid.len()), middle);
                 *line = Arc::new(new);
                 g.action = Action::Node(piece + 1);
+                if let Some(points) = &mut self.points {
+                    points.chosen = BTreeSet::from([piece + 1]);
+                }
                 change(drawing, &g.original, |e| node_moved(e, piece + 1, at - start, shift))
+            }
+            Action::Points { nodes, .. } => {
+                let by = at - start;
+                change(drawing, &g.original, |e| points_moved(e, nodes, by))
             }
             Action::Node(node) => {
                 let node = *node;
@@ -400,6 +434,11 @@ impl Selection {
         if let Action::Move { click: Some(id) } = g.action {
             if !g.moved {
                 self.only(id);
+            }
+        }
+        if let Action::Points { click: Some(node), .. } = g.action {
+            if !g.moved {
+                self.choose_points([node]);
             }
         }
         Some(g.before)
@@ -455,6 +494,8 @@ mod nodes;
 use nodes::node_moved;
 mod pins;
 use pins::PinDrag;
+mod points;
+use points::points_moved;
 mod transform;
 mod turn;
 use turn::TURN_DEAD;
