@@ -170,7 +170,7 @@ impl App {
                             let line = if resp.hovered() { p.accent } else { p.line };
                             ui.painter().rect_stroke(cell, 8.0, Stroke::new(1.0, line), StrokeKind::Inside);
                             if let Some(Some(picture)) = window.pictures.get(at) {
-                                let size = picture.size_vec2() / ctx.pixels_per_point();
+                                let size = picture.resolution_vec2() / ctx.pixels_per_point();
                                 let fit = ((CELL.x - 12.0) / size.x).min((CELL.y - 12.0) / size.y).min(1.0);
                                 let whole = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
                                 ui.painter().image(picture.id(), Rect::from_center_size(cell.center(), size * fit), whole, Color32::WHITE);

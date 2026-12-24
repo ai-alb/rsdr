@@ -22,7 +22,7 @@ fn hundredths(numerator: u32, denominator: u32) -> u32 {
 
 /// The animated JXL of an animated GIF, only if it is smaller and every frame reads back the
 /// same. `None` for a GIF of one frame, which is converted as a still picture.
-pub fn from_gif(bytes: &[u8], limits: &Limits) -> Result<Option<Vec<u8>>, &'static str> {
+pub fn from_gif(bytes: &[u8], limits: &Limits, would: &mut usize) -> Result<Option<Vec<u8>>, &'static str> {
     const UNREADABLE: &str = "the picture could not be read";
     let decoder = GifDecoder::new(Cursor::new(bytes)).map_err(|_| UNREADABLE)?;
     let (width, height) = decoder.dimensions();
@@ -70,6 +70,7 @@ pub fn from_gif(bytes: &[u8], limits: &Limits) -> Result<Option<Vec<u8>>, &'stat
             .encode_animation_with_limits(width, height, layout, &params, &given, limits)
             .map_err(|_| "the encoder failed on it")?;
         if out.len() >= bytes.len() {
+            *would = out.len();
             return Err(super::encode::NOT_SMALLER);
         }
         if jxl::same_frames(&out, &frames, channels) {

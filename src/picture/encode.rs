@@ -47,18 +47,19 @@ const MOST_MEMORY: u64 = 8 * 1024 * 1024 * 1024;
 
 /// `picture` as JPEG XL if the mode asks for it and that is smaller, and the bytes saved.
 pub fn applied(picture: Picture, mode: Jxl) -> (Picture, usize) {
-    match smaller(&picture, mode) {
+    match smaller(&picture, mode, &mut 0) {
         Ok(new) => new,
         Err(_) => (picture, 0),
     }
 }
 
 /// The smaller JPEG XL picture and the bytes it saves, or why the picture is kept as it is.
-pub fn smaller(picture: &Picture, mode: Jxl) -> Result<(Picture, usize), &'static str> {
+/// `would`: set to the size of the JXL when that is why it is kept.
+pub fn smaller(picture: &Picture, mode: Jxl, would: &mut usize) -> Result<(Picture, usize), &'static str> {
     // the encoder is young: a panic in it leaves the picture as it was
     let run = || -> Result<Vec<u8>, &'static str> {
         let pool = pool().ok_or("the encoder could not start")?;
-        pool.install(|| encoded(&picture.bytes, mode))
+        pool.install(|| encoded(&picture.bytes, mode, would))
     };
     let bytes = std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).map_err(|_| CRASHED)??;
     let mut new = Picture::new(bytes).map_err(|_| "the result could not be shown")?;
@@ -80,7 +81,7 @@ fn pool() -> Option<&'static rayon::ThreadPool> {
 
 /// The JPEG XL bytes, only if they are good and smaller. SVG, AVIF, JXL and animated PNG or
 /// WebP are never touched. A GIF is always converted without loss: it has few colours.
-fn encoded(bytes: &[u8], mode: Jxl) -> Result<Vec<u8>, &'static str> {
+fn encoded(bytes: &[u8], mode: Jxl, would: &mut usize) -> Result<Vec<u8>, &'static str> {
     const MOVES: &str = "animation, only one frame would be left";
     if mode == Jxl::Original {
         return Err("originals are kept");
@@ -95,26 +96,27 @@ fn encoded(bytes: &[u8], mode: Jxl) -> Result<Vec<u8>, &'static str> {
         return Err("already JXL");
     }
     match image::guess_format(bytes) {
-        Ok(ImageFormat::Jpeg) => repacked(bytes),
+        Ok(ImageFormat::Jpeg) => repacked(bytes, would),
         Ok(ImageFormat::Png) if animated_png(bytes) => Err(MOVES),
         Ok(ImageFormat::WebP) if animated_webp(bytes) => Err(MOVES),
-        Ok(ImageFormat::Png | ImageFormat::WebP) => from_pixels(bytes, mode),
-        Ok(ImageFormat::Gif) => match moving::from_gif(bytes, &Limits::new().with_max_memory_bytes(MOST_MEMORY))? {
+        Ok(ImageFormat::Png | ImageFormat::WebP) => from_pixels(bytes, mode, would),
+        Ok(ImageFormat::Gif) => match moving::from_gif(bytes, &Limits::new().with_max_memory_bytes(MOST_MEMORY), would)? {
             Some(out) => Ok(out),
-            None => from_pixels(bytes, Jxl::Lossless),
+            None => from_pixels(bytes, Jxl::Lossless, would),
         },
         _ => Err("this kind is not converted"),
     }
 }
 
-pub(super) const NOT_SMALLER: &str = "JXL would not be smaller";
+pub const NOT_SMALLER: &str = "JXL would not be smaller";
 
 /// A JPEG packed smaller, from which the same file can be rebuilt. Its turn and colour
 /// profile are written into the JXL too.
-fn repacked(bytes: &[u8]) -> Result<Vec<u8>, &'static str> {
+fn repacked(bytes: &[u8], would: &mut usize) -> Result<Vec<u8>, &'static str> {
     let jpeg = jxl_encoder::jpeg::read_jpeg(bytes, None, None).map_err(|_| "the encoder cannot read this JPEG")?;
     let out = jxl_encoder::jpeg::encode_jpeg_to_jxl_container(&jpeg).map_err(|_| "the encoder failed on this JPEG")?;
     if out.len() >= bytes.len() {
+        *would = out.len();
         return Err(NOT_SMALLER);
     }
     if jxl::rebuilt_jpeg(&out).as_deref() != Some(bytes) {
@@ -124,7 +126,7 @@ fn repacked(bytes: &[u8]) -> Result<Vec<u8>, &'static str> {
     Ok(out)
 }
 
-fn from_pixels(bytes: &[u8], mode: Jxl) -> Result<Vec<u8>, &'static str> {
+fn from_pixels(bytes: &[u8], mode: Jxl, would: &mut usize) -> Result<Vec<u8>, &'static str> {
     const UNREADABLE: &str = "the picture could not be read";
     const FAILED: &str = "the encoder failed on it";
     const CHANGED: &str = "the JXL did not read back the same";
@@ -164,6 +166,7 @@ fn from_pixels(bytes: &[u8], mode: Jxl) -> Result<Vec<u8>, &'static str> {
         LossyConfig::new(DISTANCE).encode_request(width, height, layout).with_limits(&limits).encode(image.as_bytes()).map_err(|_| FAILED)?
     };
     if out.len() >= bytes.len() {
+        *would = out.len();
         return Err(NOT_SMALLER);
     }
     if mode == Jxl::Lossless {

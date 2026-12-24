@@ -45,6 +45,8 @@ struct Outcome {
     new: HashMap<u64, Arc<Picture>>,
     /// How many pictures are kept as they are, by the reason.
     kept: BTreeMap<&'static str, usize>,
+    /// Those kept for not being smaller: their bytes now, and as JXL.
+    bigger: (usize, usize),
     /// Which picture crashed the encoder last and what was said; empty if none did.
     crash: String,
     /// Bytes of all the pictures, and of them as they would be.
@@ -85,18 +87,23 @@ fn start(ctx: &egui::Context, mode: Jxl, pictures: Vec<Arc<Picture>>) -> Result<
     let total = pictures.len();
     let (count, stopped, ctx) = (done.clone(), stop.clone(), ctx.clone());
     let work = move || {
-        let mut outcome = Outcome { new: HashMap::new(), kept: BTreeMap::new(), crash: String::new(), before: 0, after: 0 };
+        let mut outcome = Outcome { new: HashMap::new(), kept: BTreeMap::new(), bigger: (0, 0), crash: String::new(), before: 0, after: 0 };
         for old in pictures {
             if stopped.load(Ordering::Relaxed) {
                 return;
             }
             outcome.before += old.bytes.len();
-            match encode::smaller(&old, mode) {
+            let mut would = 0;
+            match encode::smaller(&old, mode, &mut would) {
                 Ok((new, saved)) => {
                     outcome.after += old.bytes.len() - saved;
                     outcome.new.insert(old.id, Arc::new(new));
                 }
                 Err(why) => {
+                    if would > 0 {
+                        outcome.bigger.0 += old.bytes.len();
+                        outcome.bigger.1 += would;
+                    }
                     if why == encode::CRASHED {
                         outcome.crash = format!("{} {} x {}: {}", old.kind(), old.width, old.height, picture::last_crash());
                     }
@@ -177,8 +184,15 @@ impl App {
                     picture::size_text(o.after)
                 )),
             };
-            for (why, count) in outcome.iter().flat_map(|o| &o.kept) {
-                ui.label(format!("{count} kept: {why}"));
+            for o in outcome {
+                for (why, count) in &o.kept {
+                    let sizes = if *why == encode::NOT_SMALLER {
+                        format!(" ({} now, {} as JXL)", picture::size_text(o.bigger.0), picture::size_text(o.bigger.1))
+                    } else {
+                        String::new()
+                    };
+                    ui.label(format!("{count} kept: {why}{sizes}"));
+                }
             }
             if let Some(o) = outcome.filter(|o| !o.crash.is_empty()) {
                 ui.label(&o.crash);
