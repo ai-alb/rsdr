@@ -4,6 +4,7 @@
 use eframe::egui::{self, pos2, vec2, Align2, Color32, FontId, Rect, Sense, Stroke, StrokeKind, Vec2};
 
 use super::glyphs::{self, Glyph};
+use super::tool_icons;
 use super::widgets::colors;
 
 /// Width of a switch; all are as wide, so they line up.
@@ -29,9 +30,8 @@ pub fn line(ui: &mut egui::Ui, glyph: Option<Glyph>, text: &str, keys: &str, tip
     let left = row.left_center();
     match glyph {
         Some(glyph) => glyphs::paint(ui.painter(), square(left + vec2(19.0, 0.0), 18.0), glyph, p.text),
-        None => {
-            ui.painter().text(left + vec2(19.0, 0.0), Align2::CENTER_CENTER, "?", FontId::proportional(16.0), p.text);
-        }
+        // the one row without a glyph of its own: the keys
+        None => tool_icons::paint(ui.painter(), square(left + vec2(19.0, 0.0), 18.0), tool_icons::HELP, p.text),
     }
     ui.painter().text(left + vec2(40.0, 0.0), Align2::LEFT_CENTER, text, FontId::proportional(14.0), p.text);
     ui.painter().text(row.right_center() - vec2(10.0, 0.0), Align2::RIGHT_CENTER, keys, FontId::proportional(11.0), p.faint);
