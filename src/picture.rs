@@ -191,6 +191,22 @@ impl Picture {
     }
 }
 
+impl Picture {
+    /// Only the pixels inside `window` (left, top, right, bottom, as shares of the picture), as
+    /// a PNG: nothing of the rest is in it.
+    pub fn cut(&self, [l, t, r, b]: [f64; 4]) -> Result<Vec<u8>, String> {
+        let (w, h, pixels) = self.pixels(u32::MAX)?;
+        let image = image::RgbaImage::from_raw(w, h, pixels).ok_or("a picture could not be read")?;
+        let edge = |share: f64, size: u32| (share * f64::from(size)).round() as u32;
+        let (x, y) = (edge(l, w).min(w.saturating_sub(1)), edge(t, h).min(h.saturating_sub(1)));
+        let (wide, high) = (edge(r, w).saturating_sub(x).clamp(1, w - x), edge(b, h).saturating_sub(y).clamp(1, h - y));
+        let part = image::imageops::crop_imm(&image, x, y, wide, high).to_image();
+        let mut png = Cursor::new(Vec::new());
+        part.write_to(&mut png, ImageFormat::Png).map_err(|e| e.to_string())?;
+        Ok(png.into_inner())
+    }
+}
+
 /// A file size in words, in steps of 1024 as Explorer counts.
 pub fn size_text(bytes: usize) -> String {
     let kb = bytes as f64 / 1024.0;

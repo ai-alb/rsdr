@@ -24,6 +24,16 @@ fn line(ui: &mut egui::Ui, name: &str, key: &str) -> bool {
     chosen
 }
 
+/// `line` for something that throws data away.
+fn line_red(ui: &mut egui::Ui, name: &str) -> bool {
+    let text = egui::RichText::new(name).color(ui.visuals().error_fg_color);
+    let chosen = ui.add(egui::Button::new(text).min_size(egui::vec2(ui.available_width(), 0.0))).clicked();
+    if chosen {
+        ui.close();
+    }
+    chosen
+}
+
 impl App {
     /// A right click selects what is under it, unless that is selected already.
     fn menu_opens(&mut self, at: Point) {
@@ -95,6 +105,10 @@ impl App {
         }
         if self.selection.elements(&self.drawing).any(|e| e.picture.is_some()) && line(ui, "Picture to 100 %", &self.keymap.label(Act::FullSize)) {
             self.original_size();
+        }
+        // it throws pixels away, so it is red
+        if self.can_apply_crop() && line_red(ui, "Apply crop (delete hidden parts)") {
+            self.apply_crop();
         }
         ui.separator();
         if line(ui, "Copy style", &self.keymap.label(Act::CopyStyle)) {

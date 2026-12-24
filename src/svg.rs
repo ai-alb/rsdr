@@ -148,6 +148,12 @@ fn escaped(text: &str) -> String {
 /// `unit`: from the unit square to the page.
 fn image(out: &mut String, picture: &Picture, unit: Affine, number_of: usize, part: vello_common::kurbo::Rect) -> Result<(), String> {
     let (w, h) = (f64::from(picture.width), f64::from(picture.height));
+    let whole = vello_common::kurbo::Rect::new(0.0, 0.0, 1.0, 1.0);
+    if part != whole && picture.kind() != "SVG" {
+        let cut = Picture::new(picture.cut([part.x0, part.y0, part.x1, part.y1])?)?;
+        let unit = unit * Affine::translate((part.x0, part.y0)) * Affine::scale_non_uniform(part.width(), part.height());
+        return image(out, &cut, unit, number_of, whole);
+    }
     let [a, b, c, d, e, f] = (unit * Affine::scale_non_uniform(1.0 / w, 1.0 / h)).as_coeffs();
     // the four factors are tiny for a large picture: more decimals than for a point
     let matrix = format!("matrix({a:.9} {b:.9} {c:.9} {d:.9} {} {})", number(e), number(f));

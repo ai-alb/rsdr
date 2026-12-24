@@ -10,6 +10,7 @@ use crate::app::App;
 use crate::doc::Element;
 use crate::history::Snapshot;
 use crate::links;
+use crate::picture::{size_text, Picture};
 use crate::pointing::Press;
 use crate::tools::Tool;
 
@@ -150,6 +151,50 @@ impl App {
                 self.revision += 1;
             }
         }
+    }
+}
+
+impl App {
+    /// Whether a selected picture has a part hidden that can be cut away. A vector picture
+    /// has no pixels to cut.
+    pub(crate) fn can_apply_crop(&self) -> bool {
+        self.selection.elements(&self.drawing).any(|e| !e.locked && e.crop.is_some() && e.picture.as_ref().is_some_and(|p| p.kind() != "SVG"))
+    }
+
+    /// Cut the hidden parts of the selected pictures away for good: each gets a picture of its
+    /// own holding only what showed. One undo step.
+    pub(crate) fn apply_crop(&mut self) {
+        self.finish_gesture();
+        if self.busy() {
+            return;
+        }
+        let chosen: Vec<u64> = self.selection.elements(&self.drawing).filter(|e| !e.locked && e.crop.is_some()).map(|e| e.id).collect();
+        let before = self.drawing.elements.clone();
+        let (mut was, mut now, mut failed) = (0, 0, None);
+        for slot in Arc::make_mut(&mut self.drawing.elements).iter_mut().filter(|e| chosen.contains(&e.id)) {
+            let (Some(picture), Some(part)) = (&slot.picture, slot.crop) else { continue };
+            if picture.kind() == "SVG" {
+                continue;
+            }
+            match picture.cut(part).and_then(Picture::new) {
+                Ok(new) => {
+                    was += picture.bytes.len();
+                    now += new.bytes.len();
+                    let mut element = Element::clone(slot);
+                    (element.picture, element.crop) = (Some(Arc::new(new)), None);
+                    *slot = Arc::new(element);
+                }
+                Err(e) => failed = Some(e),
+            }
+        }
+        if *before != *self.drawing.elements {
+            self.history.record(before, &self.drawing.elements);
+            self.revision += 1;
+        }
+        self.files.note = match failed {
+            Some(e) => format!("Crop not applied: {e}"),
+            None => format!("Hidden parts cut away: {} is now {}", size_text(was), size_text(now)),
+        };
     }
 }
 
