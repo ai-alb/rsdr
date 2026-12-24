@@ -60,6 +60,7 @@ mod theme;
 mod tool_extra;
 mod tools;
 mod ui;
+mod vector;
 mod view;
 
 use eframe::egui;
