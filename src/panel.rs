@@ -179,9 +179,10 @@ impl App {
         ui.label(format!("Resolution: {width} \u{d7} {height} px"));
         ui.label(format!("Megapixels: {:.1}", f64::from(width) * f64::from(height) / 1e6));
         ui.label(format!("File size: {}", size_text(picture.bytes.len())));
-        // on the canvas one unit is one pixel at 100 %; the two sides differ once stretched
+        // as seen at this zoom, like Shift+O; the two sides differ once stretched
         let shown = e.rect();
-        let (across, down) = (shown.width() / f64::from(width) * 100.0, shown.height() / f64::from(height) * 100.0);
+        let percent = 100.0 * self.view.zoom;
+        let (across, down) = (shown.width() / f64::from(width) * percent, shown.height() / f64::from(height) * percent);
         if (across - down).abs() < 0.5 {
             ui.label(format!("Scale: {across:.0} %"));
         } else {

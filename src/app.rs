@@ -147,7 +147,7 @@ impl eframe::App for App {
         let interval = (now - self.last_frame).as_secs_f32() * 1000.0;
         self.last_frame = now;
         // what the bars show; they are built before the mouse is handled
-        let shown = (self.revision, self.selection.len(), self.tool);
+        let shown = (self.revision, self.selection.len(), self.tool, self.view.zoom);
         self.typing_pressed_outside(ui.ctx());
         self.chrome.interval = interval;
         let mut command = self.keys(ui.ctx());
@@ -214,7 +214,7 @@ impl eframe::App for App {
         self.file_dialogs(ui.ctx(), frame);
         // an overflow answer is read by drawing one more frame
         // a message set after the cards were built needs one more frame to show
-        if self.canvas.pending() || self.files.note != self.files.seen || shown != (self.revision, self.selection.len(), self.tool) {
+        if self.canvas.pending() || self.files.note != self.files.seen || shown != (self.revision, self.selection.len(), self.tool, self.view.zoom) {
             ui.ctx().request_repaint();
         }
     }

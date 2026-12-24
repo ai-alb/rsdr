@@ -91,7 +91,8 @@ impl App {
         // the key must never seem dead: say what it did, or why it did nothing
         let said = if self.selection.elements(&self.drawing).any(|e| e.picture.is_some()) {
             let before = self.revision;
-            self.edit(|s, d| arrange::original_size(s, d));
+            let zoom = self.view.zoom;
+            self.edit(|s, d| arrange::original_size(s, d, zoom));
             if self.revision == before { "Picture is already at 100 %" } else { "Picture set to 100 %" }
         } else {
             "Shift+O: select a picture first"
