@@ -23,6 +23,8 @@ pub enum Paint {
     Paper,
     /// The shadow under a note, filled.
     Shade,
+    /// Letters on a solid fill of this colour, filled.
+    Label(Rgb),
 }
 
 impl Paint {
@@ -33,6 +35,7 @@ impl Paint {
             Paint::Stroke(_) | Paint::Solid => Role::Stroke,
             Paint::Paper => Role::Paper,
             Paint::Shade => Role::Shade,
+            Paint::Label(under) => Role::Label(under),
         }
     }
 }
@@ -120,7 +123,7 @@ impl Element {
         let area = area - self.origin;
         let cut = |item: &Item| {
             let path = match item.paint {
-                Paint::Fill | Paint::Solid | Paint::Paper | Paint::Shade => clip::fill(&item.path, area),
+                Paint::Fill | Paint::Solid | Paint::Paper | Paint::Shade | Paint::Label(_) => clip::fill(&item.path, area),
                 Paint::Stroke(width) => clip::stroke(&item.path, area.inflate(width * 2.0, width * 2.0)),
             };
             Item { path, paint: item.paint, color: item.color }

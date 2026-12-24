@@ -13,7 +13,7 @@ use crate::picture::Picture;
 use crate::shapes::{Item, Paint, Rgb};
 use crate::sketch;
 use crate::text;
-use crate::theme::{self, Role};
+use crate::theme;
 
 /// White space around the drawing, in drawing units.
 pub(crate) const MARGIN: f64 = 16.0;
@@ -59,7 +59,7 @@ pub fn write(elements: &[std::sync::Arc<Element>], area: Option<Rect>, word: boo
                     path(&mut out, item, place);
                 }
             }
-            let ink = theme::shown(source.ink(), Role::Stroke, dark);
+            let ink = theme::shown(source.ink(), source.ink_role(), dark);
             words(&mut out, source, Affine::translate(-around.origin().to_vec2()) * source.turn(), ink);
         } else {
             for item in element.items() {
@@ -111,7 +111,7 @@ fn path(out: &mut String, item: &Item, place: Affine) {
     placed.apply_affine(place);
     let (d, color) = (data(&placed), hex(item.color));
     let _ = match item.paint {
-        Paint::Fill | Paint::Solid | Paint::Paper | Paint::Shade => writeln!(out, "<path d=\"{d}\" fill=\"{color}\"/>"),
+        Paint::Fill | Paint::Solid | Paint::Paper | Paint::Shade | Paint::Label(_) => writeln!(out, "<path d=\"{d}\" fill=\"{color}\"/>"),
         // round ends and joins, as the canvas draws them
         Paint::Stroke(width) => writeln!(out, "<path d=\"{d}\" fill=\"none\" stroke=\"{color}\" stroke-width=\"{}\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>", number(width)),
     };

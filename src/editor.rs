@@ -15,7 +15,7 @@ use crate::history::Snapshot;
 use crate::label;
 use crate::links;
 use crate::text;
-use crate::theme::{self, Role};
+use crate::theme;
 use crate::tools::Tool;
 
 /// The box types at the size the text has on screen, between these: tiny letters could not be
@@ -246,7 +246,7 @@ impl App {
         };
         let at = self.view.affine() * origin;
         let size = ((label::size(&element) * zoom) as f32).clamp(SIZES.0, SIZES.1);
-        let [r, g, b] = theme::shown(element.ink(), Role::Stroke, self.dark);
+        let [r, g, b] = theme::shown(element.ink(), element.ink_role(), self.dark);
         let color = egui::Color32::from_rgb(r, g, b);
         let width = wrap.map_or_else(|| (rect.width() * zoom) as f32 + size, |room| (room * zoom) as f32);
         let across = match element.style.align.on(element.shape) {

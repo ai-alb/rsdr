@@ -12,6 +12,8 @@ pub enum Role {
     Paper,
     /// The shadow under a note: on a dark canvas it has to stay darker than the canvas.
     Shade,
+    /// Letters on a shape filled with this stored colour: they have to read on it.
+    Label(Rgb),
 }
 
 pub fn background(dark: bool) -> Rgb {
@@ -40,6 +42,7 @@ pub fn shown(color: Rgb, role: Role, dark: bool) -> Rgb {
         Role::Paper => return neutral([r, g, b]),
         // black at 16 % on the dark canvas
         Role::Shade => return background(true).map(|c| byte(f64::from(c) / 255.0 * 0.84)),
+        Role::Label(under) => return readable(shown(color, Role::Stroke, true), shown(under, Role::Fill, true)),
         Role::Fill | Role::Stroke => {}
     }
     let (max, min) = (r.max(g).max(b), r.min(g).min(b));
@@ -64,6 +67,31 @@ pub fn shown(color: Rgb, role: Role, dark: bool) -> Rgb {
         _ => 0.3 + 0.3 * (1.0 - l),
     };
     from_hsl(hue, s, l)
+}
+
+/// `ink`, or a shade of it towards white or black where it would be lost on `back`.
+fn readable(ink: Rgb, back: Rgb) -> Rgb {
+    if contrast(ink, back) >= 3.0 {
+        return ink;
+    }
+    // white while it reads at all, as light letters belong on a dark canvas
+    let white = contrast([255; 3], back);
+    let end = if white >= 3.0 || white > contrast([0; 3], back) { 255.0 } else { 0.0 };
+    let mixed = |part: f64| ink.map(|c| byte((f64::from(c) + (end - f64::from(c)) * part) / 255.0));
+    (1..=10).map(|step| mixed(f64::from(step) / 10.0)).find(|&c| contrast(c, back) >= 4.5).unwrap_or_else(|| mixed(1.0))
+}
+
+/// The contrast ratio of two colours, 1 to 21, as the web accessibility rules count it.
+fn contrast(a: Rgb, b: Rgb) -> f64 {
+    let light = |color: Rgb| {
+        let [r, g, b] = color.map(|c| {
+            let c = f64::from(c) / 255.0;
+            if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+        });
+        0.2126 * r + 0.7152 * g + 0.0722 * b
+    };
+    let (a, b) = (light(a), light(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
 }
 
 fn byte(v: f64) -> u8 {

@@ -145,7 +145,7 @@ fn build(e: &Element, letters: bool) -> shapes::Element {
         items.push(Item { path, paint: Paint::Solid, color: e.ink() });
     }
     if letters && (e.shape.is_box() || e.shape.is_line()) && !e.text.is_empty() {
-        items.push(Item { path: crate::label::outline(e), paint: Paint::Solid, color: e.ink() });
+        items.push(Item { path: crate::label::outline(e), paint: e.under_letters().map_or(Paint::Solid, Paint::Label), color: e.ink() });
     }
     // a shape too small for any hachure line has an empty path, whose box would be at the origin
     items.retain(|i| !i.path.elements().is_empty());

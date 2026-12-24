@@ -402,11 +402,14 @@ fn build(chart: &Chart, style: Style) -> Vec<Element> {
     let beside = |v: Vec2| if chart.across { v.y } else { v.x };
     let longest = chart.edges.iter().filter(|e| !e.text.is_empty()).map(|e| along(crate::text::measure(&e.text, style.face, style.size))).fold(0.0, f64::max);
     let gap = BETWEEN.max(longest + 50.0);
+    // labels of arrows from one box lie side by side: the boxes stand wider apart for them
+    let widest = chart.edges.iter().filter(|e| !e.text.is_empty()).map(|e| beside(crate::text::measure(&e.text, style.face, style.size))).fold(0.0, f64::max);
+    let apart = if widest > 0.0 { BESIDE.max(widest + 70.0) } else { BESIDE };
     let mut centres = vec![Point::ZERO; chart.nodes.len()];
     let mut far = 0.0;
     for row in &rows {
         let deep = row.iter().map(|&i| along(sizes[i])).fold(0.0, f64::max);
-        let wide = row.iter().map(|&i| beside(sizes[i])).sum::<f64>() + BESIDE * row.len().saturating_sub(1) as f64;
+        let wide = row.iter().map(|&i| beside(sizes[i])).sum::<f64>() + apart * row.len().saturating_sub(1) as f64;
         let mut at = -wide / 2.0;
         for &i in row {
             let side = at + beside(sizes[i]) / 2.0;
@@ -415,7 +418,7 @@ fn build(chart: &Chart, style: Style) -> Vec<Element> {
                 ahead = -ahead;
             }
             centres[i] = if chart.across { Point::new(ahead, side) } else { Point::new(side, ahead) };
-            at += beside(sizes[i]) + BESIDE;
+            at += beside(sizes[i]) + apart;
         }
         far += deep + gap;
     }
@@ -443,7 +446,8 @@ fn build(chart: &Chart, style: Style) -> Vec<Element> {
         let (a, b) = (centres[edge.from], centres[edge.to]);
         let mut own = Style { tail: edge.tail, head: edge.head, line: LineShape::Straight, ..style };
         if edge.dotted {
-            own.dash = Dash::Dotted;
+            // as Mermaid draws it: short dashes; single dots are lost on a dark canvas
+            own.dash = Dash::Dashed;
         }
         if edge.thick {
             own.width = (own.width * 2.0).min(1000.0);

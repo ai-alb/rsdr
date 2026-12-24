@@ -8,6 +8,7 @@ use vello_common::kurbo::{Affine, BezPath, CubicBez, Point, Rect, Shape as _};
 
 use crate::picture::Picture;
 use crate::shapes::Rgb;
+use crate::theme::Role;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Shape {
@@ -361,6 +362,19 @@ impl Element {
             Shape::Text => self.style.stroke,
             _ => self.style.ink.unwrap_or(self.style.stroke),
         }
+    }
+
+    /// How a dark canvas is to map the colour of its letters.
+    pub fn ink_role(&self) -> Role {
+        match self.under_letters() {
+            Some(under) => Role::Label(under),
+            None => Role::Stroke,
+        }
+    }
+
+    /// The solid fill its letters lie on, if it has one. A note has its own colours.
+    pub fn under_letters(&self) -> Option<Rgb> {
+        (self.shape.is_box() && self.note.is_none() && self.style.fill == Fill::Solid).then_some(self.style.fill_color)
     }
 
     pub fn rect(&self) -> Rect {
