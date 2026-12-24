@@ -264,7 +264,7 @@ impl App {
             ("Scale", scale),
             ("Angle", format!("{:.1}\u{b0}", e.angle.to_degrees())),
         ]);
-        if self.can_reset_crop() && ui.button("Show whole picture").on_hover_text("Undo the crop: the hidden parts come back").clicked() {
+        if self.can_reset_crop() && ui.button("Show whole picture").on_hover_text(self.keymap.tip("Undo the crop: the hidden parts come back", Act::ShowWhole)).clicked() {
             self.reset_crop();
         }
         // it throws pixels away, so it is red

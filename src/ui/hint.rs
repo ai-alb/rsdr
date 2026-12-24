@@ -16,9 +16,9 @@ const DOWN: f32 = 72.0;
 const NARROW: f32 = 900.0;
 
 /// The keys the texts below are written with, as far as they can be changed.
-const WRITTEN: [(&str, Act); 15] = [
+const WRITTEN: [(&str, Act); 16] = [
     ("{Enter}", Act::Edit), ("{Ctrl+K}", Act::Link), ("{W}", Act::Rotate), ("{Shift+O}", Act::FullSize), ("{Del}", Act::Delete), ("{Ctrl+D}", Act::Duplicate),
-    ("{S}", Act::Straighten), ("{C}", Act::SwitchShape), ("{A}", Act::Arrow), ("{Ctrl+F}", Act::Find), ("{Ctrl+G}", Act::Group), ("{Ctrl+Shift+G}", Act::Ungroup), ("{Shift+3}", Act::FillChosen), ("{X}", Act::Resize), ("{Shift+P}", Act::ShareSize),
+    ("{S}", Act::Straighten), ("{C}", Act::SwitchShape), ("{A}", Act::Arrow), ("{Ctrl+F}", Act::Find), ("{Ctrl+G}", Act::Group), ("{Ctrl+Shift+G}", Act::Ungroup), ("{Shift+3}", Act::FillChosen), ("{X}", Act::Resize), ("{Shift+P}", Act::ShareSize), ("{Shift+C}", Act::ShowWhole),
 ];
 
 impl App {
@@ -51,7 +51,7 @@ impl App {
             Tool::Text => Some("Click to type; with Select, double-click does the same"),
             Tool::Erase => Some("Hold {Alt} to unmark"),
             Tool::Note => Some("Click for a note or drag to size it (Shift: any shape), then type; {Esc} to finish"),
-            Tool::Crop(_) => Some("Drag an edge or corner to crop, inside to move the crop; {Esc} or a click outside finishes; right-click: delete the hidden parts"),
+            Tool::Crop(_) => Some("Drag an edge or corner to crop, inside to move the crop; {Esc} or a click outside finishes; {Shift+C}: show the whole picture; right-click: delete the hidden parts"),
             Tool::Bucket => Some("Click inside a shape to fill it with the chosen background"),
             Tool::Draw(Shape::Pen) => Some("Drag to draw, release to finish"),
             Tool::Draw(Shape::Arrow) => Some("Drag, or click point by point; {A} again for the next arrow type; {Alt} fixes an end on its spot, {Ctrl} leaves it unattached"),

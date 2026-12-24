@@ -154,6 +154,8 @@ impl App {
             Act::FullSize => self.original_size(),
             // held while the mouse moves: `holds.rs`
             Act::ShareSize => self.window_share_size(),
+            Act::ShowWhole if self.can_reset_crop() => self.reset_crop(),
+            Act::ShowWhole => self.files.note = "Select a cropped picture first".into(),
             Act::Rotate | Act::Resize => {}
             Act::Lower => self.reorder(Order::Backward),
             Act::Raise => self.reorder(Order::Forward),

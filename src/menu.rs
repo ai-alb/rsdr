@@ -167,7 +167,7 @@ impl App {
         if self.can_convert() && line(ui, "Convert to shapes", "") {
             self.convert_to_shapes();
         }
-        if self.can_reset_crop() && line(ui, "Show whole picture", "") {
+        if self.can_reset_crop() && line(ui, "Show whole picture", &self.keymap.label(Act::ShowWhole)) {
             self.reset_crop();
         }
         // it throws pixels away, so it is red

@@ -7,7 +7,6 @@ use eframe::egui;
 use vello_common::kurbo::{Point, Rect, Vec2};
 
 use crate::mode::Mode;
-use crate::bindings::Act;
 use crate::app::App;
 use crate::arrange::{self, Order};
 use crate::doc::{Document, Element, Head, Prop, Shape};
