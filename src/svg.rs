@@ -37,6 +37,11 @@ pub fn write(elements: &[std::sync::Arc<Element>], area: Option<Rect>, word: boo
     for (number_of, (source, element)) in elements.iter().zip(&made).enumerate() {
         // from the paths' own coordinates to the page, whose corner is that of `around`
         let place = element.transform(Affine::translate(-around.origin().to_vec2()));
+        // web and mail addresses only, as in the app; Word's handling of links is untested
+        let link = (!word).then(|| crate::link::target(&source.link)).flatten();
+        if let Some(link) = &link {
+            let _ = writeln!(out, "<a href=\"{}\">", escaped(link).replace('"', "&quot;"));
+        }
         if let Some(mut cut) = cuts[number_of].clone() {
             cut.apply_affine(Affine::translate(-around.origin().to_vec2()));
             let _ = writeln!(out, "<clipPath id=\"cut{number_of}\"><path d=\"{}\"/></clipPath>\n<g clip-path=\"url(#cut{number_of})\">", data(&cut));
@@ -71,6 +76,9 @@ pub fn write(elements: &[std::sync::Arc<Element>], area: Option<Rect>, word: boo
         }
         if cuts[number_of].is_some() {
             out.push_str("</g>\n");
+        }
+        if link.is_some() {
+            out.push_str("</a>\n");
         }
     }
     out.push_str("</svg>\n");
