@@ -250,6 +250,17 @@ impl App {
             self.revision += 1;
         }
 
+        // W held: moving the mouse turns the selection, no button or handle needed
+        let (turn_pressed, turn_down) = ui.input(|i| {
+            let first = i.events.iter().any(|e| matches!(e, egui::Event::Key { key: egui::Key::W, pressed: true, repeat: false, .. }));
+            (first && !i.modifiers.command && !i.modifiers.alt, i.key_down(egui::Key::W))
+        });
+        if turn_pressed && self.tool == Tool::Select && !self.busy() && self.typing.is_none() && !ui.ctx().text_edit_focused() && resp.contains_pointer() {
+            if let Some(p) = at {
+                self.selection.turn_by_key(&self.drawing, to_drawing(p), view.zoom);
+            }
+        }
+
         // a press counts even if the button is already up again in the same frame
         if self.tool == Tool::Select && !space && pressed && resp.contains_pointer() && !self.selection.busy() {
             if let Some(p) = pressed_at.or(at) {
@@ -262,7 +273,9 @@ impl App {
                     self.revision += 1;
                 }
             }
-            if !down {
+            // a turn by key ends with the key, any other drag with the button
+            let held = if self.selection.keyed() { turn_down } else { down };
+            if !held {
                 self.finish_gesture();
             }
         }
@@ -323,6 +336,7 @@ impl App {
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
         } else if resp.hovered() {
             let cursor = match self.tool {
+                _ if self.selection.keyed() => egui::CursorIcon::Grabbing,
                 _ if hand => egui::CursorIcon::Grab,
                 Tool::Draw(_) => egui::CursorIcon::Crosshair,
                 // the ring is painted instead

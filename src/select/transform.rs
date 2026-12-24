@@ -10,14 +10,12 @@ use crate::doc::{Element, Shape, TEXT_SIZES};
 
 use super::Frame;
 
-/// Straight above the middle of `frame` on screen, whatever its angle: `gap` above the point
-/// where the line up from the middle leaves the outline, which lies `pad` outside the frame.
+/// `gap` above the middle of the top edge of `frame`, turned with it. The outline lies `pad`
+/// outside the frame.
 pub(super) fn top_knob(frame: Frame, pad: f64, gap: f64) -> Point {
     let (sin, cos) = frame.angle.sin_cos();
-    let out = frame.rect.inflate(pad, pad);
-    // the nearer of the two pairs of sides; a side that runs along the line gives infinity
-    let reach = (out.width() / 2.0 / sin.abs()).min(out.height() / 2.0 / cos.abs());
-    frame.rect.center() - Vec2::new(0.0, reach + gap)
+    let reach = frame.rect.height() / 2.0 + pad + gap;
+    frame.rect.center() + Vec2::new(sin, -cos) * reach
 }
 
 /// The angle all the shapes that keep one are turned by; 0 if they differ. Lines keep none.

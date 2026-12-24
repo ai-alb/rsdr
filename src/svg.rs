@@ -3,7 +3,7 @@
 
 use std::fmt::Write as _;
 
-use vello_common::kurbo::{Affine, BezPath, PathEl, Point, Rect};
+use vello_common::kurbo::{Affine, BezPath, PathEl, Point};
 
 use crate::doc::Element;
 use crate::picture::Picture;

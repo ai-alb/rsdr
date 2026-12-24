@@ -60,7 +60,9 @@ enum Action {
     Move { click: Option<u64> },
     Resize { corner: usize, frame: Frame },
     /// `knob`: where the handle was picked up. `by`: the angle turned so far.
-    Turn { centre: Point, from: f64, knob: Point, by: f64 },
+    /// `from`: the pointer's angle at the start, not known while a key turn is near the middle.
+    /// `keyed`: held by a key, not by the mouse button.
+    Turn { centre: Point, from: Option<f64>, knob: Point, by: f64, keyed: bool },
     Node(usize),
     /// Not a bend yet: it becomes one when the pointer moves.
     Bend(usize),
@@ -216,7 +218,7 @@ impl Selection {
                 Handle::Turn => {
                     let Some(f) = self.frame(drawing) else { return };
                     let centre = f.rect.center();
-                    Action::Turn { centre, from: (at - centre).atan2(), knob: top_knob(f, PAD / zoom, TURN_GAP / zoom), by: 0.0 }
+                    Action::Turn { centre, from: Some((at - centre).atan2()), knob: top_knob(f, PAD / zoom, TURN_GAP / zoom), by: 0.0, keyed: false }
                 }
                 Handle::Corner(corner) => match self.frame(drawing) {
                     // the frame of the geometry itself, so the opposite corner stays exactly put
@@ -242,6 +244,10 @@ impl Selection {
             }
             Action::Marquee { base: self.ids.clone() }
         };
+        self.begin(drawing, action, at);
+    }
+
+    fn begin(&mut self, drawing: &Document, action: Action, at: Point) {
         let original = self.elements(drawing).cloned().collect();
         self.gesture = Some(Gesture { action, start: at, at, moved: false, original, before: drawing.elements.clone(), targets: None });
     }
@@ -320,9 +326,13 @@ impl Selection {
                 let single = g.original.len() == 1;
                 change(drawing, &g.original, |e| if single { resized(e, scale) } else { scaled(e, scale) })
             }
-            Action::Turn { centre, from, by, .. } => {
+            Action::Turn { centre, from, by, keyed, .. } => {
                 let centre = *centre;
-                let mut angle = (at - centre).atan2() - *from;
+                if *keyed && (at - centre).hypot() * zoom < TURN_DEAD {
+                    return false;
+                }
+                let now = (at - centre).atan2();
+                let mut angle = now - *from.get_or_insert(now);
                 if shift {
                     // steps of the angle it ends up at, so that upright can always be reached
                     let base = shared_angle(&g.original);
@@ -426,13 +436,6 @@ impl Selection {
         change(drawing, &chosen, |e| moved_by(e, by))
     }
 
-    /// Turn the selection by `angle` radians about its middle.
-    pub fn rotate(&self, drawing: &mut Document, angle: f64) -> bool {
-        let Some(centre) = geom::group(self.elements(drawing)).map(|r| r.center()) else { return false };
-        let chosen: Vec<_> = self.elements(drawing).cloned().collect();
-        change(drawing, &chosen, |e| turned(e, centre, angle))
-    }
-
     /// Whether `make_circle` would change anything.
     pub fn has_oval(&self, drawing: &Document) -> bool {
         self.elements(drawing).any(|e| is_oval(e))
@@ -485,6 +488,8 @@ use nodes::node_moved;
 mod pins;
 use pins::PinDrag;
 mod transform;
+mod turn;
+use turn::TURN_DEAD;
 use transform::{moved_by, resized, scaled, shared_angle, top_knob, turned, Scale};
 
 #[cfg(test)]

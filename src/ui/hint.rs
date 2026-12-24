@@ -25,11 +25,14 @@ impl App {
             Tool::Draw(Shape::Line) => Some("Drag to draw; hold Shift for 15\u{b0} steps"),
             Tool::Draw(_) => Some("Drag to draw; hold Shift for equal sides"),
             Tool::Select => {
+                if self.selection.keyed() {
+                    return Some("Move to rotate, Shift for 15\u{b0} steps; release W to finish, Esc to cancel");
+                }
                 let mut chosen = self.selection.elements(&self.drawing);
                 match (chosen.next(), chosen.next()) {
-                    (Some(e), None) if e.shape == Shape::Text => Some("Enter or double-click to edit the text"),
-                    (Some(e), None) if e.shape.is_box() => Some("Enter to add text"),
-                    (Some(e), None) if e.picture.is_some() => Some("Shift+O for full size"),
+                    (Some(e), None) if e.shape == Shape::Text => Some("Enter or double-click to edit the text; hold W and move to rotate"),
+                    (Some(e), None) if e.shape.is_box() => Some("Enter to add text; hold W and move to rotate"),
+                    (Some(e), None) if e.picture.is_some() => Some("Shift+O for full size; hold W and move to rotate"),
                     (Some(e), None) if e.shape.is_line() => Some(if e.style.line == LineShape::Elbow {
                         "Drag a piece to move it, double-click to release it"
                     } else if e.mid.is_empty() {
@@ -38,7 +41,7 @@ impl App {
                         "Drag a dot to move or add a point, double-click a point to remove it, S to straighten"
                     }),
                     (None, _) => Some("Space+drag to move the view"),
-                    _ => None,
+                    _ => Some("Hold W and move to rotate"),
                 }
             }
         }
