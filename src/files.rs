@@ -255,7 +255,8 @@ impl App {
     }
 
     fn import(&mut self, ctx: &egui::Context, window: &eframe::Frame) {
-        let Some(path) = drawing_dialog().set_parent(window).pick_file() else { return };
+        let dialog = rfd::FileDialog::new().add_filter("Drawings", &["rsdraw", "excalidraw"]).set_parent(window);
+        let Some(path) = dialog.pick_file() else { return };
         self.bring_in(ctx, vec![path]);
     }
 

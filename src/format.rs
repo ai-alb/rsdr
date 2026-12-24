@@ -210,7 +210,7 @@ fn base64(bytes: &[u8]) -> String {
 }
 
 /// `None`: not base64.
-fn unbase64(text: &str) -> Option<Vec<u8>> {
+pub fn unbase64(text: &str) -> Option<Vec<u8>> {
     let digits = text.trim_end_matches('=').as_bytes();
     if text.len() % 4 != 0 || text.len() - digits.len() > 2 {
         return None;

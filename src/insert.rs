@@ -7,11 +7,12 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::sync::Arc;
 
 use eframe::egui;
-use vello_common::kurbo::{Point, Size, Vec2};
+use vello_common::kurbo::{Point, Rect, Size, Vec2};
 
 use crate::app::App;
 use crate::dnd::{Dropped, Landed};
 use crate::doc::{Element, Shape, Style};
+use crate::excalidraw;
 use crate::format;
 use crate::links;
 use crate::picture::{self, origin, Picture};
@@ -94,16 +95,37 @@ fn read_picture(path: &Path) -> Result<Picture, String> {
     Picture::new(bytes).map(|picture| picture.from_file(from))
 }
 
-fn read_drawing(path: &Path) -> Result<Vec<Element>, String> {
+fn read_drawing(path: &Path) -> Result<String, String> {
     let size = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
     if size > LARGEST_DRAWING {
         return Err("the file is too large".into());
     }
-    format::read(&std::fs::read_to_string(path).map_err(|e| e.to_string())?)
+    std::fs::read_to_string(path).map_err(|e| e.to_string())
 }
 
+/// Our drawing files, and Excalidraw's.
 fn is_drawing(path: &Path) -> bool {
-    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("rsdraw"))
+    path.extension().is_some_and(|e| e.eq_ignore_ascii_case("rsdraw") || e.eq_ignore_ascii_case("excalidraw"))
+}
+
+/// The shapes of a drawing of either kind. An Excalidraw one lands with its middle in the
+/// middle of the view, as its own places mean nothing here; `more` gets what it lost.
+fn shapes_of(text: &str, place: Place, more: &mut Vec<String>) -> Result<Vec<Element>, String> {
+    if !excalidraw::is_scene(text) {
+        return format::read(text);
+    }
+    let mut scene = excalidraw::read(text)?;
+    let all: Option<Rect> = scene.elements.iter().map(Element::extent).reduce(|a, b| a.union(b));
+    let Some(all) = all else { return Err("nothing in it can be added".into()) };
+    let shift = place.middle - all.center();
+    scene.elements.iter_mut().for_each(|e| e.map_points(|p| p + shift));
+    if scene.left_out > 0 {
+        more.push(format!("{} left out (not supported)", scene.left_out));
+    }
+    if scene.uncropped > 0 {
+        more.push("cropped pictures came in whole".into());
+    }
+    Ok(scene.elements)
 }
 
 /// One thing to read: a file, the bytes and name of one that exists only in a drag, or the
@@ -117,6 +139,7 @@ enum Source {
 fn read(sources: Vec<Source>, place: Place) -> Read {
     let mut elements = Vec::new();
     let mut failed = Vec::new();
+    let mut more = Vec::new();
     let mut pictures = 0;
     let mut next = 1;
     for source in sources {
@@ -124,7 +147,7 @@ fn read(sources: Vec<Source>, place: Place) -> Read {
             Source::Path(path) => {
                 let name = path.file_name().unwrap_or(path.as_os_str()).to_string_lossy().into_owned();
                 if is_drawing(&path) {
-                    (name, Some(read_drawing(&path)), None)
+                    (name, Some(read_drawing(&path).and_then(|text| shapes_of(&text, place, &mut more))), None)
                 } else {
                     (name, None, Some(read_picture(&path)))
                 }
@@ -132,7 +155,7 @@ fn read(sources: Vec<Source>, place: Place) -> Read {
             Source::Bytes(name, bytes) => {
                 if is_drawing(Path::new(&name)) {
                     let text = std::str::from_utf8(&bytes).map_err(|e| e.to_string());
-                    (name, Some(text.and_then(format::read)), None)
+                    (name, Some(text.and_then(|text| shapes_of(text, place, &mut more))), None)
                 } else {
                     let from = origin::Origin { name: name.clone(), modified: 0, created: 0 };
                     (name, None, Some(Picture::new(bytes).map(|picture| picture.from_file(from))))
@@ -160,7 +183,7 @@ fn read(sources: Vec<Source>, place: Place) -> Read {
             failed.push(format!("{name}: {e}"));
         }
     }
-    let note = match failed.as_slice() {
+    let mut note = match failed.as_slice() {
         [] => match elements.len() {
             1 => "Added 1 item".into(),
             n => format!("Added {n} items"),
@@ -168,6 +191,9 @@ fn read(sources: Vec<Source>, place: Place) -> Read {
         [one] => format!("Not added: {one}"),
         [first, rest @ ..] => format!("Not added: {first} (and {} more)", rest.len()),
     };
+    for lost in more {
+        note = format!("{note}; {lost}");
+    }
     (elements, note)
 }
 
@@ -242,7 +268,7 @@ impl App {
     }
 
     /// Add pasted plain text as a text element in the middle of the view, wrapped to fit it.
-    /// SVG code comes in as the picture it draws.
+    /// SVG code comes in as the picture it draws, Excalidraw's copied shapes as shapes.
     pub(crate) fn paste_text(&mut self, ctx: &egui::Context, pasted: &str) {
         self.text_at(ctx, pasted, self.place());
     }
@@ -251,8 +277,14 @@ impl App {
         if self.busy() {
             return;
         }
-        if picture::svg::is_svg(pasted.as_bytes()) {
-            let source = Source::Bytes("pasted.svg".into(), pasted.as_bytes().to_vec());
+        // code that stands for something: a picture, or shapes copied in Excalidraw
+        let code = if excalidraw::is_scene(pasted) {
+            Some("pasted.excalidraw")
+        } else {
+            picture::svg::is_svg(pasted.as_bytes()).then_some("pasted.svg")
+        };
+        if let Some(name) = code {
+            let source = Source::Bytes(name.into(), pasted.as_bytes().to_vec());
             self.arrive(ctx, place, move |place| read(vec![source], place));
             return;
         }
