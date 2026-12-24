@@ -11,7 +11,7 @@ use crate::arrange::{self, Order};
 use crate::doc::{Dash, Document, Prop, Shape};
 use crate::eraser::Eraser;
 use crate::links;
-use crate::select::{Handle, Selection};
+use crate::select::{Align, Handle, Selection};
 use crate::snap::Targets;
 use crate::tools::{Draft, Tool};
 
@@ -89,6 +89,10 @@ impl App {
 
     pub(crate) fn ungroup(&mut self) {
         self.edit(|s, d| s.ungroup(d));
+    }
+
+    pub(crate) fn align(&mut self, how: Align) {
+        self.edit(|s, d| s.align(d, how));
     }
 
     pub(crate) fn reorder(&mut self, order: Order) {

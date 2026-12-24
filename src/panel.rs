@@ -7,6 +7,7 @@ use crate::app::App;
 use crate::arrange::Order;
 use crate::doc::{Dash, Element, Face, Fill, Head, LineShape, Look, Prop, Shape, Style, TEXT_SIZES};
 use crate::picture::size_text;
+use crate::select::Align;
 use crate::shapes::Rgb;
 use crate::theme::{self, Role};
 use crate::tools::Tool;
@@ -364,6 +365,25 @@ impl App {
                     self.ungroup();
                 }
             });
+        }
+        let units = self.selection.unit_count(&self.drawing);
+        if units >= 2 {
+            heading(ui, "Align");
+            let rows: [&[(Align, &str, &str)]; 3] = [
+                &[(Align::Left, "Left", "Line up the left sides (Ctrl+Shift+Left)"), (Align::Centre, "Centre", "Line up the middles, one above another"), (Align::Right, "Right", "Line up the right sides (Ctrl+Shift+Right)")],
+                &[(Align::Top, "Top", "Line up the tops (Ctrl+Shift+Up)"), (Align::Middle, "Middle", "Line up the middles, side by side"), (Align::Bottom, "Bottom", "Line up the bottoms (Ctrl+Shift+Down)")],
+                &[(Align::Across, "Space across", "Equal gaps from left to right"), (Align::Down, "Space down", "Equal gaps from top to bottom")],
+            ];
+            for row in rows {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    for &(how, name, tip) in row.iter().filter(|r| units >= r.0.needs()) {
+                        if widgets::chip(ui, name, 12.0, egui::vec2(0.0, BUTTON), false, true, tip).clicked() {
+                            self.align(how);
+                        }
+                    }
+                });
+            }
         }
         // these two show only when there is something for them to do
         let oval = self.selection.has_oval(&self.drawing);

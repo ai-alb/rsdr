@@ -478,6 +478,8 @@ fn change_then(drawing: &mut Document, original: &[Arc<Element>], make: impl Fn(
     !same
 }
 
+mod align;
+pub use align::Align;
 mod edits;
 mod groups;
 pub use groups::members;

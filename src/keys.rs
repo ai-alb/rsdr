@@ -7,6 +7,7 @@ use crate::app::{App, Command};
 use crate::arrange::Order;
 use crate::doc::{LineShape, Shape};
 use crate::files::Ask;
+use crate::select::Align;
 use crate::tools::Tool;
 
 impl App {
@@ -93,6 +94,13 @@ impl App {
                         self.ungroup();
                     } else {
                         self.group();
+                    }
+                }
+                if shift {
+                    for (key, how) in [(egui::Key::ArrowLeft, Align::Left), (egui::Key::ArrowRight, Align::Right), (egui::Key::ArrowUp, Align::Top), (egui::Key::ArrowDown, Align::Bottom)] {
+                        if i.key_pressed(key) {
+                            self.align(how);
+                        }
                     }
                 }
                 if i.key_pressed(egui::Key::K) {
