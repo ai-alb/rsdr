@@ -62,6 +62,18 @@ pub fn preview(elements: &[Arc<Element>], area: Option<Rect>, clear: bool, dark:
     Ok(Preview { rgba, width, height, around: [around.width(), around.height()] })
 }
 
+/// The premultiplied pixels of `area` as a view shows it, on white, in the stored colours.
+pub fn snapshot(elements: &[Arc<Element>], area: Rect, scale: f64, width: u16, height: u16) -> Result<Vec<u8>, String> {
+    let (made, cuts, around) = sketched(elements, Some(area), false)?;
+    // what is out of view is left alone: its pictures need not be decoded
+    let seen = |e: &shapes::Element| {
+        let b = e.bounds();
+        b.x0 <= around.x1 && b.x1 >= around.x0 && b.y0 <= around.y1 && b.y1 >= around.y0
+    };
+    let (made, cuts): (Vec<_>, Vec<_>) = made.into_iter().zip(cuts).filter(|(e, _)| seen(e)).unzip();
+    draw(&made, &cuts, around, Some(theme::background(false)), scale, width, height)
+}
+
 /// The width and height of the file `write` makes for a drawing of `around` units.
 pub fn size_of(around: [f64; 2], most: f64) -> (u16, u16) {
     let (_, width, height) = size(around[0], around[1], most);

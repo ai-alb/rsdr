@@ -18,6 +18,7 @@ mod editor;
 mod elbow;
 mod embed;
 mod eraser;
+mod eyedrop;
 mod excalidraw;
 mod files;
 mod flowchart;

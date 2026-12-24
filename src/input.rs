@@ -71,6 +71,7 @@ impl App {
             self.selection.clear();
         }
         self.lasso = None;
+        self.picking = None;
         self.tool = tool;
     }
 
@@ -331,6 +332,12 @@ impl App {
         };
         if self.mode == Mode::View {
             self.view_pointer(ui, resp, origin, to_drawing);
+            return;
+        }
+        self.bucket_pick(ui);
+        // the eyedropper has the mouse to itself
+        if self.picking.is_some() {
+            self.pick_gesture(ui, resp, origin);
             return;
         }
         // Ctrl: an end drawn or dragged does not attach to a shape. Alt: it is fixed on its spot

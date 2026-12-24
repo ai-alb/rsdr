@@ -32,6 +32,8 @@ acts! {
     Bucket, "bucket", "Bucket fill", "B";
     Lasso, "lasso", "Lasso", "M";
     Laser, "laser", "Laser pointer", "K";
+    EyeStroke, "eye_stroke", "Pick stroke colour", "Shift+S";
+    EyeFill, "eye_fill", "Pick background colour", "I Shift+G";
     AutoShape, "auto_shape", "Draw to shape", "Shift+X";
     KeepTool, "keep_tool", "Keep the tool", "Q";
     ZoomIn, "zoom_in", "Zoom in", "Plus Ctrl+Plus";

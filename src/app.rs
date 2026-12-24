@@ -84,6 +84,8 @@ pub struct App {
     pub(crate) erasing: Option<Eraser>,
     /// The loop being dragged with the lasso.
     pub(crate) lasso: Option<Lasso>,
+    /// The eyedropper, while a colour is being picked.
+    pub(crate) picking: Option<crate::eyedrop::Picking>,
     /// The edge of a picture being cropped that is held.
     pub(crate) crop_grab: Option<crate::crop::Grab>,
     pub(crate) laser: Laser,
@@ -133,6 +135,7 @@ impl App {
             search: None,
             erasing: None,
             lasso: None,
+            picking: None,
             crop_grab: None,
             laser: Laser::default(),
             shown_draft: None,
@@ -235,6 +238,7 @@ impl eframe::App for App {
                 };
                 overlay::targets(&ui.painter_at(rect), rect.min, self.view, &self.drawing, &attaching);
                 self.link_marks(&ui.painter_at(rect), rect.min, resp.hover_pos());
+                self.pick_sample(&ui.painter_at(rect));
                 let moving_view = resp.dragged_by(egui::PointerButton::Middle) || resp.dragged_by(egui::PointerButton::Secondary) || ui.input(|i| i.key_down(egui::Key::Space));
                 if let Some(lasso) = &self.lasso {
                     overlay::lasso(&ui.painter_at(rect), rect.min, self.view, lasso);

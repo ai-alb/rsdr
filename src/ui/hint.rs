@@ -40,6 +40,9 @@ impl App {
         if self.link_box.picking {
             return Some("Click the shape to link to; {Esc} to cancel");
         }
+        if self.picking.is_some() {
+            return Some("Click the canvas to take its colour; {Alt} for stroke instead of background or back; {Esc} to cancel");
+        }
         match self.tool {
             Tool::Hand => Some("Drag to move the view"),
             Tool::AutoShape => Some("Draw a box, diamond, oval, line or arrow in one stroke; anything else stays freehand"),

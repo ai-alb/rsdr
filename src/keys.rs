@@ -7,6 +7,7 @@ use crate::app::{App, Command};
 use crate::arrange::Order;
 use crate::bindings::{self, Act, Chord};
 use crate::doc::{LineShape, Shape};
+use crate::eyedrop::Part;
 use crate::files::Ask;
 use crate::mode::Mode;
 use crate::select::Align;
@@ -48,7 +49,8 @@ impl App {
     }
 
     fn escape(&mut self) {
-        if self.drop_growing() {
+        if self.picking.take().is_some() {
+        } else if self.drop_growing() {
         } else if self.typing.is_some() {
             self.finish_typing();
         } else if self.finish_line() {
@@ -120,6 +122,8 @@ impl App {
             Act::Bucket => self.choose_tool(Tool::Bucket),
             Act::Lasso => self.choose_tool(Tool::Lasso),
             Act::Laser => self.choose_tool(Tool::Laser),
+            Act::EyeStroke => self.pick_colour(Part::Stroke, false),
+            Act::EyeFill => self.pick_colour(Part::Background, false),
             Act::AutoShape => self.choose_tool(Tool::AutoShape),
             Act::KeepTool => self.keep_tool = !self.keep_tool,
             Act::ZoomIn => return Some(Command::ZoomIn),

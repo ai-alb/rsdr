@@ -8,6 +8,7 @@ use eframe::egui;
 use crate::app::App;
 use crate::arrange::Order;
 use crate::doc::{Dash, Element, Face, Fill, Head, LineShape, Look, Prop, Shape, Style, TextAlign, VAlign, TEXT_SIZES};
+use crate::eyedrop::Part;
 use crate::fonts;
 use crate::picture::size_text;
 use crate::select::Align;
@@ -122,6 +123,8 @@ enum Pick {
     Clear,
     /// A colour, and whether it came from the picker, which changes it by dragging.
     Colour(Rgb, bool),
+    /// Take one from the drawing.
+    Eyedrop,
 }
 
 /// The quick colours, then the current colour, which opens every colour and a picker.
@@ -162,6 +165,10 @@ fn colours(ui: &mut egui::Ui, title: &str, now: Rgb, quick: &[Rgb], all: &[Rgb],
             let mut other = egui::Color32::from_rgb(now[0], now[1], now[2]);
             if egui::color_picker::color_picker_color32(ui, &mut other, egui::color_picker::Alpha::Opaque) {
                 picked = Some(Pick::Colour([other.r(), other.g(), other.b()], true));
+            }
+            if widgets::button(ui, Icon::Drawn(sym::EYEDROPPER), false, "Take a colour from the drawing").clicked() {
+                picked = Some(Pick::Eyedrop);
+                ui.close();
             }
         });
     });
@@ -258,8 +265,10 @@ impl App {
         let dark = self.dark;
         let fits = |prop: Prop| kinds.iter().any(|&k| prop.applies(k));
         if fits(Prop::Stroke(style.stroke)) {
-            if let Some(Pick::Colour(colour, drag)) = colours(ui, "Stroke", style.stroke, &QUICK_STROKES, &STROKES, None, Role::Stroke, dark) {
-                self.set_prop(Prop::Stroke(colour), drag.then_some(now));
+            match colours(ui, "Stroke", style.stroke, &QUICK_STROKES, &STROKES, None, Role::Stroke, dark) {
+                Some(Pick::Colour(colour, drag)) => self.set_prop(Prop::Stroke(colour), drag.then_some(now)),
+                Some(Pick::Eyedrop) => self.pick_colour(Part::Stroke, false),
+                Some(Pick::Clear) | None => {}
             }
         }
         if fits(Prop::Fill(Fill::None)) {
@@ -267,6 +276,7 @@ impl App {
             match colours(ui, "Background", style.fill_color, &QUICK_BACKGROUNDS, &BACKGROUNDS, clear, Role::Fill, dark) {
                 Some(Pick::Clear) => self.set_prop(Prop::Fill(Fill::None), None),
                 Some(Pick::Colour(colour, drag)) => self.set_prop(Prop::Background(colour), drag.then_some(now)),
+                Some(Pick::Eyedrop) => self.pick_colour(Part::Background, false),
                 None => {}
             }
             let fills = [(Fill::None, Icon::FillNone, "Not filled"), (Fill::Hatch, Icon::FillHatch, "Filled with slanted lines"), (Fill::Solid, Icon::FillSolid, "Filled with one colour")];
@@ -311,6 +321,7 @@ impl App {
                 match colours(ui, "Text colour", style.ink.unwrap_or(style.stroke), &QUICK_STROKES, &STROKES, follow, Role::Stroke, dark) {
                     Some(Pick::Clear) => self.set_prop(Prop::Ink(None), None),
                     Some(Pick::Colour(colour, drag)) => self.set_prop(Prop::Ink(Some(colour)), drag.then_some(now)),
+                    Some(Pick::Eyedrop) => self.pick_colour(Part::Text, false),
                     None => {}
                 }
             }
