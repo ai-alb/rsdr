@@ -10,7 +10,8 @@
 //! `packet`: `packet`; `sankey`: `sankey`; `block`: `block`;
 //! `C4Context` and the other C4 ones: `c4`; `architecture`: `arch`;
 //! `radar`: `radar`; `treemap`: `treemap`;
-//! `ishikawa`: `ishikawa`; `treeView`: `treeview`. Other types are not read.
+//! `ishikawa`: `ishikawa`; `treeView`: `treeview`;
+//! `venn`: `venn`. Other types are not read.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -42,6 +43,7 @@ mod state;
 mod timeline;
 mod treemap;
 mod treeview;
+mod venn;
 mod xychart;
 
 pub(crate) use layout::blank;
@@ -131,6 +133,7 @@ pub fn shapes(text: &str, style: Style) -> Result<(Vec<Element>, bool), &'static
         Some("treemap" | "treemap-beta") => return treemap::shapes(text, style).map(|(sheet, lost)| (sheet.made, lost)),
         Some("ishikawa" | "ishikawa-beta") => return ishikawa::shapes(text, style).map(|(sheet, lost)| (sheet.made, lost)),
         Some("treeView" | "treeView-beta") => return treeview::shapes(text, style).map(|(sheet, lost)| (sheet.made, lost)),
+        Some("venn" | "venn-beta") => return venn::shapes(rest, style).map(|(sheet, lost)| (sheet.made, lost)),
         Some("block" | "block-beta") => return block::shapes(rest, style).map(|(sheet, lost)| (sheet.made, lost)),
         Some("gantt") => return gantt::shapes(rest, style).map(|(sheet, lost)| (sheet.made, lost)),
         Some("journey") => return journey::shapes(rest, style).map(|(sheet, lost)| (sheet.made, lost)),
