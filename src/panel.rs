@@ -547,10 +547,10 @@ impl App {
                 }
             });
         }
-        if self.selection.editable_line(&self.drawing).is_some() {
+        if self.selection.editable(&self.drawing).is_some() {
             let editing = self.selection.editing_points(&self.drawing);
-            let ways = [(false, Icon::Drawn(sym::MOVE), "Move: drag the line as a whole (Esc)"), (true, Icon::Drawn(sym::POINTS), "Edit points: choose points to move, delete or copy (Enter)")];
-            if let Some(on) = widgets::choices(ui, "Line", editing, &ways) {
+            let ways = [(false, Icon::Drawn(sym::MOVE), "Move: drag it as a whole (Esc)"), (true, Icon::Drawn(sym::POINTS), "Edit points: choose points to move, delete or copy (Enter)")];
+            if let Some(on) = widgets::choices(ui, "Points", editing, &ways) {
                 if !self.busy() {
                     self.selection.edit_points(&self.drawing, on);
                 }

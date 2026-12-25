@@ -33,6 +33,8 @@ pub enum Handle {
     Corner(usize),
     /// A point of a single line or arrow: an end or a bend.
     Node(usize),
+    /// A control point of a path in point mode, numbered along with its other points.
+    Control(usize),
     /// The middle of its piece after point `.0`; dragged, it makes a new bend.
     Mid(usize),
 }
@@ -180,8 +182,22 @@ impl Selection {
         Some(Frame { rect, angle: 0.0 })
     }
 
+    /// The path in point mode.
+    fn edited_path<'a>(&'a self, drawing: &'a Document) -> Option<&'a Arc<Element>> {
+        self.point_mode(drawing).map(|(e, _)| e).filter(|e| e.shape == Shape::Path)
+    }
+
+    /// Of a path in point mode: the lines from its control points to the points they bend at.
+    pub fn arms(&self, drawing: &Document) -> Vec<(Point, Point)> {
+        self.edited_path(drawing).and_then(|e| curve::nodes(e)).map_or_else(Vec::new, |(_, arms)| arms)
+    }
+
     /// Where the handles are.
     pub fn handles(&self, drawing: &Document, zoom: f64) -> Vec<(Handle, Point)> {
+        // a path in point mode: its points instead of the frame's handles
+        if let Some((nodes, _)) = self.edited_path(drawing).and_then(|e| curve::nodes(e)) {
+            return nodes.into_iter().enumerate().map(|(i, n)| (if n.arm { Handle::Control(i) } else { Handle::Node(i) }, n.at)).collect();
+        }
         if let Some(line) = self.single_line(drawing) {
             // points first, so they win over a middle lying under them
             let mut handles: Vec<(Handle, Point)> = line.points().into_iter().enumerate().map(|(i, p)| (Handle::Node(i), p)).collect();
@@ -208,7 +224,9 @@ impl Selection {
     }
 
     pub fn handle_at(&self, drawing: &Document, at: Point, zoom: f64) -> Option<Handle> {
-        let reach = HANDLE_REACH * self.frame(drawing).map_or(1.0, |f| f.grow(zoom));
+        // the points of a path stay small however large it is
+        let grown = self.frame(drawing).filter(|_| self.edited_path(drawing).is_none());
+        let reach = HANDLE_REACH * grown.map_or(1.0, |f| f.grow(zoom));
         self.handles(drawing, zoom).into_iter().find(|(_, p)| (at - *p).hypot() * zoom <= reach).map(|(h, _)| h)
     }
 
@@ -232,17 +250,20 @@ impl Selection {
         }
         let action = if let Some(handle) = handle {
             match handle {
-                Handle::Node(i) if self.editing_points(drawing) => {
+                Handle::Node(i) | Handle::Control(i) if self.editing_points(drawing) => {
+                    let path = self.edited_path(drawing).is_some();
                     let several = self.point_mode(drawing).is_some_and(|(_, chosen)| chosen.len() > 1 && chosen.contains(&i));
                     let nodes = self.press_point(i, shift);
                     match nodes.len() {
                         0 => return,
                         // one point alone attaches and snaps as it always does
-                        1 => Action::Node(i),
+                        1 if !path => Action::Node(i),
                         _ => Action::Points { nodes, click: (several && !shift).then_some(i) },
                     }
                 }
                 Handle::Node(i) => Action::Node(i),
+                // only there in point mode
+                Handle::Control(_) => return,
                 Handle::Mid(i) => match self.single_line(drawing) {
                     Some(line) if line.style.line == LineShape::Elbow => match PinDrag::new(line, i) {
                         Some(pin) => Action::Pin(pin),
@@ -517,6 +538,7 @@ fn change_then(drawing: &mut Document, original: &[Arc<Element>], make: impl Fn(
 mod align;
 pub use align::Align;
 mod contents;
+mod curve;
 mod edits;
 mod groups;
 mod lock;

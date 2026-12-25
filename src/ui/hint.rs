@@ -71,6 +71,8 @@ impl App {
                     (Some(e), None) if e.shape == Shape::Text => Some("{Enter} or double-click to edit the text; hold {W} and move to rotate; {Ctrl+K} link"),
                     (Some(e), None) if e.shape.is_box() => Some("{Enter} to add text; {Ctrl}+arrows adds a linked box, {Alt}+arrows follows links; {C} other shape; {W} rotates; {Ctrl+K} link"),
                     (Some(e), None) if e.picture.is_some() => Some("{Ctrl}+drag for the file; {Shift+O} full size, {Shift+P} 30 %; hold {X} to resize, {W} to rotate"),
+                    (Some(e), None) if e.shape == Shape::Path && self.selection.editing_points(&self.drawing) => Some("Drag a point, or a small one to bend; {Shift}+click chooses more; {Del} deletes, {Ctrl+D} adds a point after; {Esc} to finish"),
+                    (Some(e), None) if e.shape == Shape::Path => Some("{Enter} edits points; hold {W} and move to rotate; {Ctrl+K} link"),
                     (Some(_), None) if self.selection.editing_points(&self.drawing) => Some("Click a point, {Shift} adds; drag, {Del} deletes, {Ctrl+D} copies; {Esc} to finish"),
                     (Some(e), None) if e.shape.is_line() => Some(if e.style.line == LineShape::Elbow {
                         "Drag a piece to move it, double-click to release it or to add text"

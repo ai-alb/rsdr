@@ -40,9 +40,11 @@ impl App {
         if self.finish_line() || self.busy() {
             return;
         }
-        if self.selection.editable_line(&self.drawing).is_some() {
+        if self.selection.editable(&self.drawing).is_some() {
             let on = !self.selection.editing_points(&self.drawing);
             self.selection.edit_points(&self.drawing, on);
+        } else if self.sole().is_some_and(|e| e.shape == Shape::Path) {
+            self.files.note = "Too many points in this shape to edit them".into();
         } else {
             self.type_in_selected();
         }

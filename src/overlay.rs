@@ -52,6 +52,9 @@ pub fn paint(painter: &egui::Painter, origin: Pos2, view: View, selection: &Sele
     // bigger handles on a frame that is big on screen
     let grow = frame.map_or(1.0, |f| f.grow(view.zoom)) as f32;
     let size = KNOB * grow;
+    for (end, control) in selection.arms(drawing) {
+        painter.line_segment([screen(end), screen(control)], Stroke::new(1.0, SEL.gamma_multiply(0.55)));
+    }
     for (handle, at) in selection.handles(drawing, view.zoom) {
         let at = screen(at);
         match handle {
@@ -72,6 +75,10 @@ pub fn paint(painter: &egui::Painter, origin: Pos2, view: View, selection: &Sele
                 // chosen in point mode
                 let fill = if selection.point_chosen(drawing, node) { SEL } else { Color32::WHITE };
                 painter.circle(at, KNOB, fill, line);
+            }
+            Handle::Control(node) => {
+                let fill = if selection.point_chosen(drawing, node) { SEL } else { Color32::WHITE };
+                painter.circle(at, KNOB * 0.65, fill, Stroke::new(1.0, SEL));
             }
             Handle::Mid(_) => {
                 painter.circle_filled(at, KNOB * 0.75, SEL.gamma_multiply(0.45));
