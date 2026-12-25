@@ -92,6 +92,21 @@ pub fn wrap(elements: &mut Vec<Arc<Element>>, ids: &[u64], id: u64, style: Style
     true
 }
 
+/// The frame and its members, when `ids` is one frame alone that has any.
+pub fn contents(elements: &[Arc<Element>], ids: &[u64]) -> Option<(u64, Vec<u64>)> {
+    let &[id] = ids else { return None };
+    frame_of(elements, id)?;
+    let members: Vec<u64> = elements.iter().filter(|e| e.frame == Some(id) && !e.locked).map(|e| e.id).collect();
+    (!members.is_empty()).then_some((id, members))
+}
+
+/// Let the members of the frame `id` go; they stay where they are.
+pub fn release(elements: &mut [Arc<Element>], members: &[u64]) {
+    for slot in elements.iter_mut().filter(|e| members.contains(&e.id)) {
+        Arc::make_mut(slot).frame = None;
+    }
+}
+
 /// A frame that is new or resized takes what is wholly inside it and lets go of what it no
 /// longer touches.
 pub fn retake(elements: &mut [Arc<Element>], id: u64) {

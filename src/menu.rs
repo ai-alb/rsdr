@@ -252,6 +252,13 @@ impl App {
         if crate::boxtext::can_box(&self.selection, &self.drawing) && line(ui, "Wrap text in box", "") {
             self.box_text();
         }
+        if let Some((_, members)) = crate::frames::contents(&self.drawing.elements, &ids) {
+            if line(ui, "Select frame contents", "") {
+                self.frame_contents(members, false);
+            } else if line(ui, "Release frame contents", "") {
+                self.frame_contents(members, true);
+            }
+        }
         if line(ui, "Lock", &self.keymap.label(Act::Lock)) {
             self.lock();
         }

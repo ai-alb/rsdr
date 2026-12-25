@@ -270,6 +270,19 @@ impl App {
         }
     }
 
+    /// Select what is in the frame; `release` also takes it out of the frame.
+    pub(crate) fn frame_contents(&mut self, members: Vec<u64>, release: bool) {
+        if release {
+            self.edit(|s, d| {
+                crate::frames::release(std::sync::Arc::make_mut(&mut d.elements).as_mut_slice(), &members);
+                s.choose(members);
+                true
+            });
+        } else if !self.busy() {
+            self.selection.choose(members);
+        }
+    }
+
     pub(crate) fn lock(&mut self) {
         self.edit(|s, d| s.lock(d));
     }
