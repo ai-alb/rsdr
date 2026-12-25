@@ -4,7 +4,7 @@
 use vello_common::kurbo::{Point, Vec2};
 
 use super::{change, Action, Handle, Selection};
-use crate::doc::{Document, Element, LineShape, Shape};
+use crate::doc::{Document, Element, LineShape, Shape, MOST_BENDS};
 use crate::tools;
 
 impl Selection {
@@ -40,6 +40,23 @@ impl Selection {
         self.elements(drawing).any(|e| is_bent(e))
     }
 
+    pub fn can_close(&self, drawing: &Document) -> bool {
+        self.elements(drawing).any(|e| is_open(e))
+    }
+
+    /// Give each open selected line a last stretch back to where it starts (Excalidraw's
+    /// `Convert to polygon`). Its ends let go of any shape.
+    pub fn close_lines(&self, drawing: &mut Document) -> bool {
+        let chosen: Vec<_> = self.elements(drawing).filter(|e| is_open(e)).cloned().collect();
+        change(drawing, &chosen, |e| {
+            let mut new = e.clone();
+            new.mid.push(new.to);
+            new.to = new.from;
+            new.bind = [None, None];
+            new
+        })
+    }
+
     /// Back to plain two-point lines: the ends stay, every bend goes.
     pub fn straighten(&self, drawing: &mut Document) -> bool {
         let chosen: Vec<_> = self.elements(drawing).filter(|e| is_bent(e)).cloned().collect();
@@ -50,6 +67,11 @@ impl Selection {
             new
         })
     }
+}
+
+/// A line with a bend whose ends are apart. An elbow line finds its own way, so it is left.
+fn is_open(e: &Element) -> bool {
+    e.shape == Shape::Line && e.style.line != LineShape::Elbow && !e.mid.is_empty() && e.mid.len() < MOST_BENDS && !e.loops()
 }
 
 /// The points of a freehand stroke are not bends.

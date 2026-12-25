@@ -270,7 +270,22 @@ impl App {
             self.copy_parts(ctx, elements, area);
             return;
         }
-        match crate::svg::write(&elements, area, choice.file == 2, choice.clear, choice.dark) {
+        self.copy_svg(ctx, elements, area, choice.file == 2);
+    }
+
+    /// The selection, on the clipboard as the code of an SVG.
+    pub(crate) fn copy_as_svg(&mut self, ctx: &egui::Context) {
+        if self.busy() {
+            return;
+        }
+        let (elements, area) = self.export_parts(Area::Selected);
+        self.copy_svg(ctx, elements, area, false);
+    }
+
+    /// `word`: as `SVG for Word`. Colours, background and embedding as last chosen for export.
+    fn copy_svg(&mut self, ctx: &egui::Context, elements: std::sync::Arc<Vec<std::sync::Arc<crate::doc::Element>>>, area: Option<vello_common::kurbo::Rect>, word: bool) {
+        let choice = self.files.choice;
+        match crate::svg::write(&elements, area, word, choice.clear, choice.dark) {
             Ok(text) => {
                 let text = if choice.embed { crate::embed::svg(text, &crate::format::write(&elements)) } else { text };
                 ctx.copy_text(text);

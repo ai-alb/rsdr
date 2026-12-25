@@ -174,6 +174,9 @@ impl App {
         if line(ui, "Copy as picture", &self.keymap.label(Act::CopyPicture)) {
             self.copy_as_picture(ui.ctx());
         }
+        if line(ui, "Copy as SVG", "") {
+            self.copy_as_svg(ui.ctx());
+        }
         self.paste_line(ui, at);
         if line(ui, "Duplicate", &self.keymap.label(Act::Duplicate)) {
             self.duplicate();
@@ -248,6 +251,9 @@ impl App {
         let words = words.join("\n\n");
         if !words.is_empty() && line(ui, "Copy text", "") {
             ui.ctx().copy_text(words);
+        }
+        if self.selection.can_close(&self.drawing) && line(ui, "Close line", "") {
+            self.edit(|s, d| s.close_lines(d));
         }
         if crate::boxtext::can_unbind(&self.selection, &self.drawing) && line(ui, "Unbind text", "") {
             self.unbind_text();
