@@ -137,7 +137,7 @@ impl App {
                     }
                 }
             });
-            list.scroll = out.state.offset().y;
+            list.scroll = out.state.clamped_offset().y;
             list.high = out.inner_rect.height();
         });
         close |= modal.should_close();
