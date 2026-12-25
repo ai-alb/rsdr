@@ -199,6 +199,13 @@ impl App {
             self.link_box.picking = false;
             return None;
         }
+        // `Esc` gives up the box and brings the export window back; taken out of the input, or
+        // the window would close on it at once
+        if self.tool == Tool::ExportArea && !self.chrome.covered() && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
+            self.leave_area();
+            self.reopen_export();
+            return None;
+        }
         // `Esc` closes the search, also after `egui` has taken the cursor out of its box
         if self.search.is_some() && self.typing.is_none() && !self.chrome.covered() && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.search = None;

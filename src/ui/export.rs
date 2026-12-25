@@ -2,7 +2,6 @@
 //! file. The preview is drawn off the UI thread.
 
 use std::sync::mpsc::{self, Receiver, TryRecvError};
-use std::sync::Arc;
 
 use eframe::egui::{self, pos2, vec2, Color32, Rect, Sense, Stroke, StrokeKind};
 
@@ -68,6 +67,9 @@ impl App {
             self.finish_typing();
         }
         self.finish_gesture();
+        if self.tool == Tool::ExportArea {
+            self.leave_area();
+        }
         self.chrome.menu = false;
         // as in Excalidraw: with something selected, that is what is exported at first
         self.files.choice.area = if self.selection.is_empty() { Area::Drawing } else { Area::Selected };

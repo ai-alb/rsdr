@@ -66,24 +66,29 @@ impl App {
         });
         let pressed = pressed && resp.contains_pointer();
         let laser = self.tool == Tool::Laser && !space;
-        if pressed && !space {
+        let boxing = self.tool == Tool::ExportArea && !space;
+        if pressed && !space && !boxing {
             if let Some(p) = pressed_at.or(at) {
                 // a press on the mark of a link opens it
                 self.press_mark(p, origin);
             }
         }
+        let press = Press { space, shift, down, pressed, pressed_at, at, now };
+        self.area_gesture(&press, &to_drawing);
         if self.tool == Tool::Laser {
-            self.point_gesture(&Press { space, shift, down, pressed, pressed_at, at, now }, to_drawing);
+            self.point_gesture(&press, to_drawing);
         }
         let panning = resp.dragged_by(egui::PointerButton::Middle)
             || resp.dragged_by(egui::PointerButton::Secondary)
-            || (!laser && resp.dragged_by(egui::PointerButton::Primary));
+            || (!laser && !boxing && resp.dragged_by(egui::PointerButton::Primary));
         if panning {
             let d = resp.drag_delta();
             self.view.pan(Vec2::new(d.x.into(), d.y.into()));
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
         } else if resp.hovered() {
-            let cursor = if laser {
+            let cursor = if boxing {
+                egui::CursorIcon::Crosshair
+            } else if laser {
                 egui::CursorIcon::None
             } else if at.is_some_and(|p| self.over_mark(p, origin)) {
                 egui::CursorIcon::PointingHand

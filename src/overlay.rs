@@ -114,6 +114,17 @@ pub fn eraser(painter: &egui::Painter, origin: Pos2, view: View, eraser: Option<
     }
 }
 
+/// The box being dragged to pick what to export.
+pub fn area(painter: &egui::Painter, origin: Pos2, view: View, from: Point, to: Point) {
+    let screen = |p: Point| {
+        let q = view.affine() * p;
+        origin + egui::vec2(q.x as f32, q.y as f32)
+    };
+    let r = egui::Rect::from_two_pos(screen(from), screen(to));
+    painter.rect_filled(r, 0.0, SEL.gamma_multiply(0.1));
+    painter.rect_stroke(r, 0.0, Stroke::new(1.5, SEL), StrokeKind::Middle);
+}
+
 /// The loop of the lasso, closed by a faint line back to its start.
 pub fn lasso(painter: &egui::Painter, origin: Pos2, view: View, lasso: &Lasso) {
     let screen = |p: Point| {

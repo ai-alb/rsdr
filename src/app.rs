@@ -88,6 +88,8 @@ pub struct App {
     pub(crate) picking: Option<crate::eyedrop::Picking>,
     /// The edge of a picture being cropped that is held.
     pub(crate) crop_grab: Option<crate::crop::Grab>,
+    /// The box being dragged to pick what to export: where it started, and the pointer.
+    pub(crate) area_drag: Option<(Point, Point)>,
     pub(crate) laser: Laser,
     /// The draft as it is shown; replaced only when the draft changes.
     pub(crate) shown_draft: Option<Arc<doc::Element>>,
@@ -137,6 +139,7 @@ impl App {
             lasso: None,
             picking: None,
             crop_grab: None,
+            area_drag: None,
             laser: Laser::default(),
             shown_draft: None,
             next_seed: 1,
@@ -242,6 +245,9 @@ impl eframe::App for App {
                 let moving_view = resp.dragged_by(egui::PointerButton::Middle) || resp.dragged_by(egui::PointerButton::Secondary) || ui.input(|i| i.key_down(egui::Key::Space));
                 if let Some(lasso) = &self.lasso {
                     overlay::lasso(&ui.painter_at(rect), rect.min, self.view, lasso);
+                }
+                if let Some((from, to)) = self.area_drag {
+                    overlay::area(&ui.painter_at(rect), rect.min, self.view, from, to);
                 }
                 let now = ui.input(|i| i.time);
                 let trail = self.laser.age(now);

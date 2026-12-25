@@ -34,6 +34,8 @@ pub enum Tool {
     Laser,
     /// Draw freehand, and get the shape that was meant.
     AutoShape,
+    /// Drag a box round the part of the drawing to export.
+    ExportArea,
     /// Drag the edges of the picture with this id.
     Crop(u64),
     Draw(Shape),

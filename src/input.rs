@@ -53,23 +53,25 @@ const REVEAL_ROOM: f64 = 80.0;
 impl App {
     /// A shape is being drawn, dragged or erased, so no other edit may start.
     pub(crate) fn busy(&self) -> bool {
-        self.draft.is_some() || self.selection.busy() || self.erasing.is_some() || self.lasso.is_some() || self.crop_grab.is_some()
+        self.draft.is_some() || self.selection.busy() || self.erasing.is_some() || self.lasso.is_some() || self.crop_grab.is_some() || self.area_drag.is_some()
     }
 
     /// The mouse is in the middle of a change. Unlike `busy`, not so between the clicks of a
     /// line: the drawing is whole then, so it is saved and the hidden cards can be shown.
     pub(crate) fn dragging(&self) -> bool {
-        self.draft.as_ref().is_some_and(|d| !d.clicking) || self.selection.busy() || self.erasing.is_some() || self.crop_grab.is_some()
+        self.draft.as_ref().is_some_and(|d| !d.clicking) || self.selection.busy() || self.erasing.is_some() || self.crop_grab.is_some() || self.area_drag.is_some()
     }
 
     pub(crate) fn set_tool(&mut self, tool: Tool) {
         self.finish_typing();
         self.finish_gesture();
-        // the lasso adds to the selection while Shift is held, so it keeps it
-        if !matches!(tool, Tool::Select | Tool::Lasso) {
+        // the lasso adds to the selection while Shift is held, and the selection can still be
+        // exported after the box tool
+        if !matches!(tool, Tool::Select | Tool::Lasso | Tool::ExportArea) {
             self.selection.clear();
         }
         self.lasso = None;
+        self.area_drag = None;
         self.picking = None;
         self.tool = tool;
     }
@@ -440,6 +442,7 @@ impl App {
         let now = ui.input(|i| i.time);
         let press = Press { space, shift, down, pressed: pressed && resp.contains_pointer(), pressed_at, at, now };
         self.crop_gesture(&press, &to_drawing);
+        self.area_gesture(&press, &to_drawing);
         self.point_gesture(&press, to_drawing);
 
         // on release, so a press that closed the text box does not open another at once
@@ -503,7 +506,7 @@ impl App {
             let cursor = match self.tool {
                 _ if self.selection.keyed() => egui::CursorIcon::Grabbing,
                 _ if hand => egui::CursorIcon::Grab,
-                Tool::Draw(_) | Tool::AutoShape | Tool::Note | Tool::Bucket | Tool::Lasso => egui::CursorIcon::Crosshair,
+                Tool::Draw(_) | Tool::AutoShape | Tool::Note | Tool::Bucket | Tool::Lasso | Tool::ExportArea => egui::CursorIcon::Crosshair,
                 // the ring is painted instead
                 Tool::Erase | Tool::Laser => egui::CursorIcon::None,
                 Tool::Text => egui::CursorIcon::Text,

@@ -52,6 +52,7 @@ impl App {
             Tool::Erase => Some("Hold {Alt} to unmark"),
             Tool::Note => Some("Click for a note or drag to size it (Shift: any shape), then type; {Esc} to finish"),
             Tool::Crop(_) => Some("Drag an edge or corner to crop, inside to move the crop; {Esc} or a click outside finishes; {Shift+C}: show the whole picture; right-click: delete the hidden parts"),
+            Tool::ExportArea => Some("Drag a box round the part to export; {Esc} to go back"),
             Tool::Bucket => Some("Click inside a shape to fill it with the chosen background"),
             Tool::Draw(Shape::Pen) => Some("Drag to draw, release to finish"),
             Tool::Draw(Shape::Arrow) => Some("Drag, or click point by point; {A} again for the next arrow type; {Alt} fixes an end on its spot, {Ctrl} leaves it unattached"),
@@ -87,7 +88,8 @@ impl App {
     }
 
     pub(crate) fn hint(&self, ctx: &egui::Context) {
-        if self.mode != Mode::Edit || ctx.content_rect().width() < NARROW {
+        // the box tool works in view mode too, and needs its line there
+        if (self.mode != Mode::Edit && self.tool != Tool::ExportArea) || ctx.content_rect().width() < NARROW {
             return;
         }
         let Some(text) = self.hint_text() else { return };
