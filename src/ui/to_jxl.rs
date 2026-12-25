@@ -244,7 +244,8 @@ impl App {
         }
         let book = &self.book;
         self.chrome.to_jxl.ready.retain(|(drawing, ..)| book.sheet(*drawing).is_some());
-        if self.busy() || self.typing.is_some() || self.mode == Mode::View {
+        // a cut under way looks for the picture it started from
+        if self.busy() || self.typing.is_some() || self.mode == Mode::View || self.chrome.cropping.is_some() {
             return;
         }
         let current = self.book.current;
@@ -258,7 +259,9 @@ impl App {
         self.history.rewrite(|elements| swapped(elements, &new));
         self.drawing.elements = Arc::new(swapped(&self.drawing.elements, &new));
         self.revision += 1;
-        self.files.note = format!("Re-encoding saved {}", size_text(saved));
+        // after what is still shown, which may say that a file was not added
+        let said = format!("Re-encoding saved {}", size_text(saved));
+        self.files.note = if self.files.note.is_empty() { said } else { format!("{}; {said}", self.files.note) };
         ctx.request_repaint();
     }
 }
