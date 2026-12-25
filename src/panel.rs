@@ -461,15 +461,16 @@ impl App {
 
     fn selection_sections(&mut self, ui: &mut egui::Ui) {
         heading(ui, "Layers");
+        let layers = [
+            (Order::Back, Icon::ToBack, self.keymap.tip("To back: draw below everything", Act::ToBack)),
+            (Order::Backward, Icon::Backward, self.keymap.tip("Down one place", Act::Lower)),
+            (Order::Forward, Icon::Forward, self.keymap.tip("Up one place", Act::Raise)),
+            (Order::Front, Icon::ToFront, self.keymap.tip("To front: draw above everything", Act::ToFront)),
+        ];
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
-            for (order, icon, tip) in [
-                (Order::Back, Icon::ToBack, "To back: draw below everything"),
-                (Order::Backward, Icon::Backward, "Down one place ([)"),
-                (Order::Forward, Icon::Forward, "Up one place (])"),
-                (Order::Front, Icon::ToFront, "To front: draw above everything"),
-            ] {
-                if widgets::button(ui, icon, false, tip).clicked() {
+            for (order, icon, tip) in layers {
+                if widgets::button(ui, icon, false, &tip).clicked() {
                     self.reorder(order);
                 }
             }
@@ -507,7 +508,7 @@ impl App {
             if widgets::button(ui, Icon::Duplicate, false, &self.keymap.tip("Copy the selected shapes", Act::Duplicate)).clicked() {
                 self.duplicate();
             }
-            if widgets::button(ui, Icon::Delete, false, "Delete the selected shapes (Del or Backspace)").clicked() {
+            if widgets::button(ui, Icon::Delete, false, &self.keymap.tip("Delete the selected shapes", Act::Delete)).clicked() {
                 self.edit(|s, d| s.delete(d));
             }
             if join && widgets::button(ui, Icon::Drawn(sym::GROUP), false, &self.keymap.tip("Make the selected shapes one", Act::Group)).clicked() {
@@ -522,8 +523,8 @@ impl App {
                     ui.ctx().request_repaint();
                 }
             }
-            for (across, icon, tip) in [(true, Icon::FlipH, "Mirror left to right (Shift+H)"), (false, Icon::FlipV, "Mirror top to bottom (Shift+V)")] {
-                if widgets::button(ui, icon, false, tip).clicked() {
+            for (across, icon, act, what) in [(true, Icon::FlipH, Act::MirrorAcross, "Mirror left to right"), (false, Icon::FlipV, Act::MirrorDown, "Mirror top to bottom")] {
+                if widgets::button(ui, icon, false, &self.keymap.tip(what, act)).clicked() {
                     self.flip(across);
                 }
             }

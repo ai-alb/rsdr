@@ -471,6 +471,8 @@ impl App {
     /// The window is closing: one last save. If that cannot be done, say so and offer a file.
     pub(crate) fn close(&mut self) {
         self.finish_gesture();
+        // a text box left empty must not be saved as a shape nobody can see
+        self.finish_typing();
         // the process ends after this, and would take a running export with it
         if let Some(export) = self.files.export.take() {
             let said = export.recv().unwrap_or_else(|_| "Export failed".into());

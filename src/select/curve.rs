@@ -304,7 +304,13 @@ pub fn removed(e: &Element, chosen: &BTreeSet<usize>) -> Option<Element> {
             remove(&mut subs[s], i);
         }
     }
-    subs.retain(|s| s.at.len() > 1 && !s.segs.is_empty());
+    // only a piece that lost points can have become too short; a closed loop of one point stays
+    let mut number = 0;
+    subs.retain(|s| {
+        let lost = gone.iter().any(|&(piece, _)| piece == number);
+        number += 1;
+        !lost || (s.at.len() > 1 && !s.segs.is_empty())
+    });
     (!subs.is_empty()).then(|| write(e, &subs))
 }
 

@@ -68,13 +68,39 @@ impl ToJxl {
         }
     }
 
-    /// A conversion by hand takes over from the one behind.
-    fn take_over(&mut self, pictures: &[Arc<Picture>]) {
-        self.taken.extend(pictures.iter().map(|p| p.id));
+    /// A conversion by hand takes over from the one behind. Gives back what that one still
+    /// had to do with these pictures.
+    fn take_over(&mut self, pictures: &[Arc<Picture>]) -> Vec<Lot> {
+        let ids: HashSet<u64> = pictures.iter().map(|p| p.id).collect();
+        let mut owed = Vec::new();
         for lot in &mut self.waiting {
-            lot.pictures.retain(|p| !self.taken.contains(&p.id));
+            let (theirs, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut lot.pictures).into_iter().partition(|p| ids.contains(&p.id));
+            lot.pictures = rest;
+            owed.push(Lot { drawing: lot.drawing, mode: lot.mode, pictures: theirs });
         }
         self.waiting.retain(|lot| !lot.pictures.is_empty());
+        if let Some(behind) = &self.behind {
+            let theirs = behind.asked.iter().filter(|p| ids.contains(&p.id)).cloned().collect();
+            owed.push(Lot { drawing: behind.drawing, mode: behind.mode, pictures: theirs });
+        }
+        for (drawing, mode, outcomes) in &self.ready {
+            let theirs = pictures.iter().filter(|p| outcomes.iter().any(|o| o.old == p.id)).cloned().collect();
+            owed.push(Lot { drawing: *drawing, mode: *mode, pictures: theirs });
+        }
+        owed.retain(|lot| !lot.pictures.is_empty());
+        self.taken.extend(ids);
+        owed
+    }
+
+    /// The conversion by hand did not replace these: the drawing's own mode gets them again.
+    /// Not where it would only try the same once more.
+    fn give_back(&mut self, owed: Vec<Lot>, tried: Jxl, replaced: &HashMap<u64, Arc<Picture>>, dropped: bool) {
+        for Lot { drawing, mode, pictures } in owed {
+            if dropped || mode != tried {
+                let back = pictures.into_iter().filter(|p| !replaced.contains_key(&p.id)).collect();
+                self.later(drawing, mode, back);
+            }
+        }
     }
 
     /// Put in shapes about to be pasted what has since replaced their pictures.
@@ -104,6 +130,10 @@ struct Running {
     drawing: u64,
     mode: Jxl,
     from: Receiver<Vec<Outcome>>,
+    /// Behind: the pictures being converted.
+    asked: Vec<Arc<Picture>>,
+    /// By hand: what was taken over from behind.
+    owed: Vec<Lot>,
     /// Waits here while the mouse or the keyboard is in the middle of a change.
     done: Option<Vec<Outcome>>,
 }
@@ -216,9 +246,9 @@ impl App {
         let chosen = pictures.clone();
         match start(ctx, mode, pictures) {
             Ok(from) => {
-                self.chrome.to_jxl.take_over(&chosen);
+                let owed = self.chrome.to_jxl.take_over(&chosen);
                 self.files.note = "Converting to JXL\u{2026}".into();
-                self.chrome.to_jxl.running = Some(Running { drawing: self.book.current, mode, from, done: None });
+                self.chrome.to_jxl.running = Some(Running { drawing: self.book.current, mode, from, asked: Vec::new(), owed, done: None });
             }
             Err(e) => self.files.note = format!("Cannot convert: {e}"),
         }
@@ -233,6 +263,7 @@ impl App {
                 Err(mpsc::TryRecvError::Empty) => {}
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.files.note = "Not converted: the encoder stopped".into();
+                    self.chrome.to_jxl.give_back(running.owed, running.mode, &HashMap::new(), true);
                     return;
                 }
             }
@@ -246,9 +277,11 @@ impl App {
         let Some(outcomes) = running.done else { return };
         if running.drawing != self.book.current {
             self.files.note = "Not converted: another drawing was opened meanwhile".into();
+            self.chrome.to_jxl.give_back(running.owed, running.mode, &HashMap::new(), true);
             return;
         }
         let new = self.chrome.to_jxl.note_kept(running.mode, &outcomes);
+        self.chrome.to_jxl.give_back(running.owed, running.mode, &new, false);
         if !new.is_empty() {
             self.edit(|_, drawing| {
                 drawing.elements = Arc::new(swapped(&drawing.elements, &new));
@@ -270,8 +303,9 @@ impl App {
         }
         if self.chrome.to_jxl.behind.is_none() {
             if let Some(Lot { drawing, mode, pictures }) = self.chrome.to_jxl.waiting.pop_front() {
+                let asked = pictures.clone();
                 match start(ctx, mode, pictures) {
-                    Ok(from) => self.chrome.to_jxl.behind = Some(Running { drawing, mode, from, done: None }),
+                    Ok(from) => self.chrome.to_jxl.behind = Some(Running { drawing, mode, from, asked, owed: Vec::new(), done: None }),
                     Err(e) => self.files.note = format!("Cannot convert: {e}"),
                 }
             }
