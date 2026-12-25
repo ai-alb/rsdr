@@ -26,6 +26,14 @@ const MOST_AREA: f64 = 64.0e6;
 /// The file's bytes, and its width and height. `most`: pixels for each drawing unit, unless
 /// the drawing is too big for that.
 pub fn write(elements: &[Arc<Element>], area: Option<Rect>, clear: bool, dark: bool, most: f64) -> Result<(Vec<u8>, u16, u16), String> {
+    let (bytes, width, height) = pixels(elements, area, clear, dark, most)?;
+    // on a background all of it is opaque, so the premultiplied bytes are the plain ones
+    let file = encode(&bytes, width.into(), height.into(), clear)?;
+    Ok((file, width, height))
+}
+
+/// The pixels `write` packs, four bytes each, not premultiplied, and their width and height.
+pub fn pixels(elements: &[Arc<Element>], area: Option<Rect>, clear: bool, dark: bool, most: f64) -> Result<(Vec<u8>, u16, u16), String> {
     let (made, cuts, around) = sketched(elements, area, dark)?;
     let (scale, width, height) = size(around.width(), around.height(), most);
     let back = (!clear).then(|| theme::background(dark));
@@ -33,9 +41,7 @@ pub fn write(elements: &[Arc<Element>], area: Option<Rect>, clear: bool, dark: b
     if clear {
         unpremultiply(&mut bytes);
     }
-    // on a background all of it is opaque, so the premultiplied bytes are the plain ones
-    let file = encode(&bytes, width.into(), height.into(), clear)?;
-    Ok((file, width, height))
+    Ok((bytes, width, height))
 }
 
 /// The pixels as a PNG file, none of them changed: a byte a pixel and a list of colours when

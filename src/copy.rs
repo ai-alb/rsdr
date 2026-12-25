@@ -40,10 +40,8 @@ pub(crate) struct Copied {
 
 /// The shapes as pixels, as the PNG export with these settings would hold them.
 fn pixels(elements: &[std::sync::Arc<Element>], area: Option<vello_common::kurbo::Rect>, clear: bool, dark: bool, scale: f64) -> Result<egui::ColorImage, String> {
-    let (bytes, _, _) = crate::png::write(elements, area, clear, dark, scale)?;
-    let image = image::load_from_memory(&bytes).map_err(|e| e.to_string())?.into_rgba8();
-    let size = [image.width() as usize, image.height() as usize];
-    Ok(egui::ColorImage::from_rgba_unmultiplied(size, image.as_raw()))
+    let (rgba, width, height) = crate::png::pixels(elements, area, clear, dark, scale)?;
+    Ok(egui::ColorImage::from_rgba_unmultiplied([width.into(), height.into()], &rgba))
 }
 
 /// How far the pointer goes, in points, before a press with Ctrl is a drag of the file.
