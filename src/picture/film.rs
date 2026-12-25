@@ -57,7 +57,15 @@ impl Reel {
     /// Add a frame of `ms` milliseconds. When the frames no longer fit, all of them are made
     /// half as large, without reading the file again. False when they cannot be made smaller.
     fn take(&mut self, image: DynamicImage, ms: u64) -> bool {
-        let mut image = if image.width() > self.side || image.height() > self.side { image.thumbnail(self.side, self.side) } else { image };
+        // later frames get exactly the size of those held: rounding in two steps can differ
+        let mut image = if !self.film.frames.is_empty() {
+            let (width, height) = (self.film.width, self.film.height);
+            if (image.width(), image.height()) != (width, height) { image.thumbnail_exact(width, height) } else { image }
+        } else if image.width() > self.side || image.height() > self.side {
+            image.thumbnail(self.side, self.side)
+        } else {
+            image
+        };
         loop {
             let size = image.width() as usize * image.height() as usize * 4;
             if self.film.bytes().saturating_add(size) <= MOST_BYTES {
@@ -73,7 +81,7 @@ impl Reel {
             for frame in &mut self.film.frames {
                 // all frames have the size of the one before this
                 let Some(old) = RgbaImage::from_raw(self.film.width, self.film.height, std::mem::take(frame)) else { return false };
-                *frame = DynamicImage::ImageRgba8(old).thumbnail(side, side).into_rgba8().into_raw();
+                *frame = DynamicImage::ImageRgba8(old).thumbnail_exact(image.width(), image.height()).into_rgba8().into_raw();
             }
             (self.film.width, self.film.height) = (image.width(), image.height());
         }
