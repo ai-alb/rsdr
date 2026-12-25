@@ -23,12 +23,14 @@ use crate::picture::Picture;
 /// Exported files older than this are removed; a newer one may still be waiting to be pasted.
 const KEEP: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
-/// Write each picture to a temporary file with the name and dates of the one it came from,
-/// each in a folder of its own, as two may be called the same.
-fn files(pictures: &[Arc<Picture>]) -> Result<Vec<PathBuf>, String> {
-    let folder = std::env::temp_dir().join("rsdraw-pictures");
-    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
-    for old in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
+/// Where the pictures going out are written.
+fn temp() -> PathBuf {
+    std::env::temp_dir().join("rsdraw-pictures")
+}
+
+/// Remove what was written there longer than `KEEP` ago.
+pub fn sweep() {
+    for old in std::fs::read_dir(temp()).into_iter().flatten().flatten() {
         // a folder's own date is when it was last written to; the file in it has an older one
         let stale = old.metadata().and_then(|m| m.modified()).is_ok_and(|at| at.elapsed().is_ok_and(|age| age > KEEP));
         if stale {
@@ -36,6 +38,14 @@ fn files(pictures: &[Arc<Picture>]) -> Result<Vec<PathBuf>, String> {
             let _ = std::fs::remove_dir_all(old.path()).or_else(|_| std::fs::remove_file(old.path()));
         }
     }
+}
+
+/// Write each picture to a temporary file with the name and dates of the one it came from,
+/// each in a folder of its own, as two may be called the same.
+fn files(pictures: &[Arc<Picture>]) -> Result<Vec<PathBuf>, String> {
+    let folder = temp();
+    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    sweep();
     pictures
         .iter()
         .map(|p| {
