@@ -171,6 +171,7 @@ impl App {
             Act::TextLarger => self.step_text(true),
             Act::WrapFrame => self.wrap_in_frame(),
             Act::Fonts => self.open_font_list(),
+            Act::Picture => self.files.ask = Some(Ask::Picture),
             Act::Theme => self.set_dark(ctx, !self.dark),
             Act::Snap => {
                 self.snap = !self.snap;

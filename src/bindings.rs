@@ -88,6 +88,7 @@ acts! {
     TextLarger, "text_larger", "Larger letters", "Ctrl+Shift+Period";
     WrapFrame, "wrap_frame", "Wrap in frame", "";
     Fonts, "fonts", "Choose a font", "Shift+F";
+    Picture, "picture", "Insert picture", "9";
     Theme, "theme", "Light / dark theme", "Shift+Alt+D";
     Snap, "snap", "Snapping on / off", "Alt+S";
 }

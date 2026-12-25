@@ -49,7 +49,7 @@ impl App {
         }
         widgets::divider(ui);
         for (ask, glyph, name, act, tip) in [
-            (Some(Ask::Picture), Glyph::Picture, "Insert picture\u{2026}", None, "Add PNG, JPG, WebP, GIF, AVIF, JXL or SVG pictures; dragging files onto the window works too"),
+            (Some(Ask::Picture), Glyph::Picture, "Insert picture\u{2026}", Some(Act::Picture), "Add PNG, JPG, WebP, GIF, AVIF, JXL or SVG pictures; dragging files onto the window works too"),
             (Some(Ask::Import), Glyph::Open, "Open / import\u{2026}", Some(Act::Open), "Add the shapes of a .rsdraw file"),
             (Some(Ask::Export), Glyph::Save, "Save a copy\u{2026}", Some(Act::Save), "Save the drawing as a .rsdraw file"),
             (None, Glyph::Export, "Export image\u{2026}", Some(Act::Export), "Save a PNG or SVG picture"),
