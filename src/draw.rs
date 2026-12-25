@@ -85,6 +85,25 @@ impl App {
                     }
                 });
             }
+            // a real pen: every movement, each with the force reported just before it
+            if draft.element().shape == Shape::Pen && by_speed {
+                ui.input(|i| {
+                    // on the first frame, only what follows the touch itself
+                    let mut live = !pressed;
+                    for event in &i.events {
+                        match event {
+                            egui::Event::Touch { phase, force: Some(force), .. } if !matches!(phase, egui::TouchPhase::End | egui::TouchPhase::Cancel) => {
+                                live |= *phase == egui::TouchPhase::Start;
+                                if live {
+                                    draft.press(*force);
+                                }
+                            }
+                            egui::Event::PointerMoved(p) if live && draft.pressed() => draft.drag(to_drawing(*p), false, view.zoom),
+                            _ => {}
+                        }
+                    }
+                });
+            }
             if let Some(p) = at {
                 draft.drag(to_drawing(p), shift, view.zoom);
             }

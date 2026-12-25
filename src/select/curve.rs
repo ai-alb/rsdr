@@ -391,6 +391,7 @@ mod tests {
             frame: None,
             outline,
             wrap: None,
+            force: Vec::new(),
         }
     }
 

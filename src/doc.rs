@@ -339,6 +339,9 @@ pub struct Element {
     pub outline: Option<Arc<crate::vector::Outline>>,
     /// Text elements only: the width its lines wrap to; `None`: as wide as the longest line.
     pub wrap: Option<f64>,
+    /// Freehand strokes drawn with a pen: how hard it pressed at each of `points`, 0 to 255.
+    /// Empty, or not one for each: the width follows the speed.
+    pub force: Vec<u8>,
 }
 
 /// Most groups one element can be in.

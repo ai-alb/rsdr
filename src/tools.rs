@@ -56,13 +56,15 @@ pub struct Draft {
     /// A line put down point by point with clicks: `from` and `mid` are set, `to` follows
     /// the pointer.
     pub clicking: bool,
+    /// What a pen last reported it is pressed with.
+    force: Option<u8>,
 }
 
 impl Draft {
     /// `number` is new for every shape: it is its id and fixes its wobble.
     pub fn new(shape: Shape, style: Style, number: u64, at: Point) -> Self {
         let style = if shape == Shape::Frame { frame_style(style) } else { style };
-        Self { element: Element { id: number, shape, from: at, to: at, mid: Vec::new(), angle: 0.0, style, seed: number, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None, crop: None, frame: None, outline: None, wrap: None }, targets: None, snapping: false, guides: Vec::new(), clicking: false }
+        Self { element: Element { id: number, shape, from: at, to: at, mid: Vec::new(), angle: 0.0, style, seed: number, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None, crop: None, frame: None, outline: None, wrap: None, force: Vec::new() }, targets: None, snapping: false, guides: Vec::new(), clicking: false, force: None }
     }
 
     /// A sticky note being dragged to its size.
@@ -137,7 +139,24 @@ impl Draft {
         self.guides.clear();
     }
 
+    /// A pen is pressed with `force`, 0 to 1: the points that follow carry it.
+    pub fn press(&mut self, force: f32) {
+        let force = (force.clamp(0.0, 1.0) * 255.0).round() as u8;
+        self.force = Some(force);
+        let e = &mut self.element;
+        // only from the start of a stroke, so that there is one for every point
+        if e.force.is_empty() && e.mid.is_empty() && e.from == e.to {
+            e.force = vec![force; 2];
+        }
+    }
+
+    /// Whether a real pen draws this.
+    pub fn pressed(&self) -> bool {
+        self.force.is_some()
+    }
+
     fn extend(&mut self, to: Point, zoom: f64) {
+        let force = self.force;
         let e = &mut self.element;
         if to.distance(e.to) * zoom <= SPACING || e.mid.len() >= MOST_BENDS {
             return;
@@ -145,6 +164,11 @@ impl Draft {
         // the first point stands for both ends until there is a second one
         if e.from != e.to || !e.mid.is_empty() {
             e.mid.push(e.to);
+            if !e.force.is_empty() {
+                e.force.extend(force);
+            }
+        } else if let (Some(last), Some(force)) = (e.force.last_mut(), force) {
+            *last = force;
         }
         e.to = to;
     }

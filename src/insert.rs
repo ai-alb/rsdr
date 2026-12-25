@@ -82,6 +82,7 @@ fn framed(picture: Picture, place: Place, nth: usize) -> Element {
         frame: None,
         outline: None,
         wrap: None,
+        force: Vec::new(),
     }
 }
 
@@ -398,6 +399,7 @@ impl App {
             frame: None,
             outline: None,
             wrap: None,
+            force: Vec::new(),
         };
         element.fit();
         let half = (element.to - element.from) / 2.0;

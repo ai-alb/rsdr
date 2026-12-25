@@ -110,6 +110,7 @@ fn blank(shape: Shape, from: Point, to: Point, style: Style) -> Element {
         frame: None,
         outline: None,
         wrap: None,
+        force: Vec::new(),
     }
 }
 
@@ -125,6 +126,17 @@ fn typed(v: &Value) -> String {
     }
     text.truncate(end);
     text
+}
+
+/// A stroke's `pressures`, if there is one for each of its `count` points; a dot gets two, as
+/// ours has two ends.
+fn forces(v: &Value, count: usize) -> Option<Vec<u8>> {
+    let list = v.get("pressures")?.as_array().filter(|a| a.len() == count)?;
+    let mut all: Vec<u8> = list.iter().map(|f| f.as_f64().map(|f| (f.clamp(0.0, 1.0) * 255.0).round() as u8)).collect::<Option<_>>()?;
+    if all.len() == 1 {
+        all.push(all[0]);
+    }
+    Some(all)
 }
 
 /// The font settings of a text element of theirs.
@@ -303,6 +315,8 @@ impl<'a> Reading<'a> {
                 let (factor, pressure) = match () {
                     () if even => (PEN.2, false),
                     () if from_speed => (PEN.0, true),
+                    // a real pen's own forces
+                    () if forces(v, all.len()).is_some() => (PEN.0, true),
                     () => (PEN.1, false),
                 };
                 style.width = (style.width * factor).clamp(UNSEEN, 400.0);
@@ -311,6 +325,9 @@ impl<'a> Reading<'a> {
                 let mut e = blank(Shape::Pen, first, last, style);
                 if all.len() > 2 {
                     e.mid = all[1..all.len() - 1].to_vec();
+                }
+                if !even && !from_speed {
+                    e.force = forces(v, all.len()).unwrap_or_default();
                 }
                 e.angle = angle;
                 e

@@ -58,7 +58,7 @@ fn build(e: &Element, letters: bool) -> shapes::Element {
         };
         items.push(Item { path: letters, paint: Paint::Solid, color: style.stroke });
     } else if e.shape == Shape::Pen && style.pressure && style.dash == Dash::Solid {
-        let path = freehand::outline(&e.points(), style.width);
+        let path = freehand::outline(&e.points(), style.width, &e.force);
         items.push(Item { path, paint: Paint::Solid, color: style.stroke });
     } else if e.shape == Shape::Pen {
         stroke(&mut outline, &e.points());
@@ -519,7 +519,7 @@ mod tests {
 
     fn made(shape: Shape, fill: Fill, look: Look) -> shapes::Element {
         let style = Style { fill, look, ..Style::default() };
-        element(&Element { id: 7, shape, from: Point::new(500.0, 400.0), to: Point::new(700.0, 520.0), mid: Vec::new(), angle: 0.0, style, seed: 7, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None, crop: None, frame: None, outline: None, wrap: None })
+        element(&Element { id: 7, shape, from: Point::new(500.0, 400.0), to: Point::new(700.0, 520.0), mid: Vec::new(), angle: 0.0, style, seed: 7, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None, crop: None, frame: None, outline: None, wrap: None, force: Vec::new() })
     }
 
     #[test]
@@ -552,7 +552,7 @@ mod tests {
     fn corners_dashes_and_opacity() {
         let of = |round, dash, look, opacity| {
             let style = Style { round, dash, look, opacity, fill: Fill::Hatch, ..Style::default() };
-            element(&Element { id: 1, shape: Shape::Rectangle, from: Point::ZERO, to: Point::new(200.0, 120.0), mid: Vec::new(), angle: 0.0, style, seed: 1, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None, crop: None, frame: None, outline: None, wrap: None })
+            element(&Element { id: 1, shape: Shape::Rectangle, from: Point::ZERO, to: Point::new(200.0, 120.0), mid: Vec::new(), angle: 0.0, style, seed: 1, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None, crop: None, frame: None, outline: None, wrap: None, force: Vec::new() })
         };
         let moves = |e: &shapes::Element| e.items()[1].path.elements().iter().filter(|p| matches!(p, kurbo::PathEl::MoveTo(_))).count();
         assert_eq!(moves(&of(false, Dash::Solid, Look::Clean, 100)), 1);
@@ -581,7 +581,7 @@ mod tests {
         use Head::*;
         let of = |shape, tail, head| {
             let style = Style { tail, head, ..Style::default() };
-            element(&Element { id: 1, shape, from: Point::ZERO, to: Point::new(200.0, 0.0), mid: Vec::new(), angle: 0.0, style, seed: 1, text: String::new(), bind: [Option::None; 2], pins: Vec::new(), picture: Option::None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None, crop: None, frame: None, outline: None, wrap: None })
+            element(&Element { id: 1, shape, from: Point::ZERO, to: Point::new(200.0, 0.0), mid: Vec::new(), angle: 0.0, style, seed: 1, text: String::new(), bind: [Option::None; 2], pins: Vec::new(), picture: Option::None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None, crop: None, frame: None, outline: None, wrap: None, force: Vec::new() })
         };
         let bare = of(Shape::Arrow, None, None).items()[0].path.elements().len();
         for kind in [Open, Double, Half, Triangle, HollowTriangle, Diamond, HollowDiamond, Dot, HollowDot, Bar, Crow, Cross] {

@@ -30,6 +30,7 @@ pub fn shape(stroke: &Element, zoom: f64) -> Option<Element> {
     }
     let made = |shape, from, to| {
         let mut e = stroke.clone();
+        e.force.clear();
         (e.shape, e.from, e.to) = (shape, from, to);
         e.mid.clear();
         e
@@ -176,6 +177,7 @@ fn polygon(stroke: &Element, corners: &[Point]) -> Element {
     let mut steps: Vec<Step> = corners.iter().enumerate().map(|(k, &p)| if k == 0 { Step::Move(part(p)) } else { Step::Line(part(p)) }).collect();
     steps.push(Step::Close);
     let mut e = stroke.clone();
+    e.force.clear();
     (e.shape, e.from, e.to) = (Shape::Path, around.origin(), Point::new(around.x1, around.y1));
     e.mid.clear();
     e.outline = Some(Arc::new(Outline { steps, fill: None, even_odd: false, stroke: None }));

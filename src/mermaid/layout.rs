@@ -149,6 +149,7 @@ pub(crate) fn blank(shape: Shape, from: Point, to: Point, style: Style) -> Eleme
         frame: None,
         outline: None,
         wrap: None,
+        force: Vec::new(),
     }
 }
 

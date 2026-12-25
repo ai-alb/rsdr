@@ -1,5 +1,6 @@
-//! A freehand stroke whose width follows the speed of the hand, as Excalidraw draws it for a
-//! mouse (`perfect-freehand`, simulated pressure): points far apart mean a fast, thin stretch.
+//! A freehand stroke whose width follows how hard a pen pressed, or else the speed of the hand,
+//! as Excalidraw draws it (`perfect-freehand`): for a mouse, points far apart mean a fast, thin
+//! stretch.
 //! The outline is many small pieces that overlap, all wound the same way, so a non-zero fill
 //! shows their union, also where the stroke crosses itself.
 
@@ -18,7 +19,9 @@ const FAST: f64 = 4.25;
 /// Half width at rest is the chosen width: this over `sin(pi / 4)`.
 const SIZE: f64 = std::f64::consts::SQRT_2;
 
-pub(super) fn outline(points: &[Point], width: f64) -> BezPath {
+/// `force`: the pen's, one for each point; anything else is not used.
+pub(super) fn outline(points: &[Point], width: f64, force: &[u8]) -> BezPath {
+    let force = (force.len() == points.len()).then_some(force);
     let mut path = BezPath::new();
     let Some(&first) = points.first() else { return path };
     let mut pressure = 0.5;
@@ -28,7 +31,11 @@ pub(super) fn outline(points: &[Point], width: f64) -> BezPath {
         // the stroke ends exactly where the hand did
         smooth = if i + 1 == points.len() { p } else { smooth.lerp(p, STREAMLINE) };
         let gap = last.map_or(0.0, |(before, _)| before.distance(smooth));
-        if last.is_some() {
+        if let Some(force) = force {
+            let now = f64::from(force[i]) / 255.0;
+            // half way from the last one, against a jittery pen
+            pressure = if i == 0 { now } else { (pressure + now) / 2.0 };
+        } else if last.is_some() {
             let speed = (gap / (width * FAST)).min(1.0);
             pressure = (pressure + (1.0 - speed - pressure) * speed * CHANGE).min(1.0);
         }
