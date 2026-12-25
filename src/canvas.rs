@@ -307,6 +307,8 @@ impl Canvas {
         if sides != self.drawn {
             self.settle = if sides.is_empty() { 0 } else { SETTLE };
         }
+        // after those on screen have had their turn
+        self.pictures.ahead(self.elements.iter().filter_map(|e| e.picture.as_ref().map(|(picture, _)| picture)));
         self.pictures.trim(&sides, picture::MOST_HELD);
         self.drawn = sides;
         let done = renderer.render_tracked(&rs.device, &rs.queue, &self.frame, &t.view, &params);

@@ -1,7 +1,7 @@
 //! Pictures: the bytes as they came in, and the smaller copies that are drawn.
 //! No `egui` here, so it can be tested on its own.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::Cursor;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
@@ -131,7 +131,8 @@ impl Picture {
     pub fn from_file(mut self, origin: Origin) -> Self {
         if !origin.name.is_empty() {
             let mut key = self.bytes.len().to_le_bytes().to_vec();
-            key.extend(number(&self.bytes).to_le_bytes());
+            // still the number of the bytes, as `new` made it: not worked out a second time
+            key.extend(self.id.to_le_bytes());
             key.extend(origin.modified.to_le_bytes());
             key.extend(origin.created.to_le_bytes());
             key.extend(origin.name.as_bytes());
@@ -292,6 +293,9 @@ pub struct Copies<T> {
     running: usize,
     /// Goes up with every frame that `sides` plans.
     frame: u64,
+    /// Pictures already read ahead: once each, so one dropped for room is not read again
+    /// until it is wanted.
+    early: HashSet<u64>,
     /// Called from a decoding thread when there is something to pick up.
     wake: Arc<dyn Fn() + Send + Sync>,
 }
@@ -299,7 +303,7 @@ pub struct Copies<T> {
 impl<T> Default for Copies<T> {
     fn default() -> Self {
         let (sent, done) = mpsc::channel();
-        Self { held: HashMap::new(), sent, done, running: 0, frame: 0, wake: Arc::new(|| {}) }
+        Self { held: HashMap::new(), sent, done, running: 0, frame: 0, early: HashSet::new(), wake: Arc::new(|| {}) }
     }
 }
 
@@ -374,6 +378,19 @@ impl<T: Clone> Copies<T> {
             }
         }
         held.copy.clone()
+    }
+
+    /// Read, small, pictures that are not on screen, so that something is there at once when
+    /// they come into view. One decode is left free for what is on screen.
+    pub fn ahead<'a>(&mut self, all: impl Iterator<Item = &'a Arc<Picture>>) {
+        for picture in all {
+            if self.running + 1 >= most_running() {
+                break;
+            }
+            if !self.held.contains_key(&picture.id) && self.early.insert(picture.id) {
+                self.get(picture, SMALLEST.min(picture.longest_copy()));
+            }
+        }
     }
 
     /// Pick up finished decodes. True if there were any, so the canvas is drawn again.
