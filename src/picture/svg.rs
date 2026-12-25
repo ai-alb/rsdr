@@ -1,8 +1,10 @@
 //! SVG pictures: kept as written, drawn at whatever size is asked for. Nothing outside the
 //! file is read: an SVG can name files and network shares, and the app is offline.
 
+use std::io::Cursor;
 use std::sync::LazyLock;
 
+use image::ImageReader;
 use resvg::{tiny_skia, usvg};
 
 /// The longest side of a copy, and of the size an SVG is taken to have.
@@ -25,10 +27,26 @@ pub fn is_svg(bytes: &[u8]) -> bool {
 fn tree(bytes: &[u8], fonts: bool) -> Result<usvg::Tree, String> {
     let mut resolvers = usvg::Resolvers::default();
     resolvers.image_href.resolve_string = Box::new(|_, _, _| None);
+    // a few bytes of header can ask for any amount of memory at the first draw
+    let plain = usvg::ImageHrefResolver::default_data_resolver();
+    resolvers.image_href.resolve_data = Box::new(move |mime, data, options, nested| {
+        let kind = plain(mime, data, options, nested)?;
+        let raster = match &kind {
+            usvg::ImageKind::JPEG(data) | usvg::ImageKind::PNG(data) | usvg::ImageKind::GIF(data) | usvg::ImageKind::WEBP(data) => Some(data.clone()),
+            _ => None,
+        };
+        raster.map_or(true, |data| fits_memory(&data)).then_some(kind)
+    });
     if fonts {
         resolvers.font = &*FONTS;
     }
     usvg::Tree::from_data(bytes, &usvg::Options::default(), &resolvers).map_err(|e| format!("the SVG cannot be read: {e}"))
+}
+
+/// Whether a picture held by an SVG states no more pixels than one on its own may have.
+fn fits_memory(bytes: &[u8]) -> bool {
+    let size = ImageReader::new(Cursor::new(bytes)).with_guessed_format().ok().and_then(|reader| reader.into_dimensions().ok());
+    size.is_some_and(|(w, h)| u64::from(w) * u64::from(h) <= super::MOST_PIXELS)
 }
 
 /// The parsed file, with its text as outlines.
