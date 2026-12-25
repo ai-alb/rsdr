@@ -7,7 +7,8 @@
 //! `quadrantChart`: `quadrant`; `gantt`: `gantt`; `gitGraph`: `git`;
 //! `kanban`: `kanban`; `xychart`: `xychart`;
 //! `requirementDiagram`: `requirement`;
-//! `packet`: `packet`; `sankey`: `sankey`; `block`: `block`. Other types are not read.
+//! `packet`: `packet`; `sankey`: `sankey`; `block`: `block`;
+//! `C4Context` and the other C4 ones: `c4`. Other types are not read.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -15,6 +16,7 @@ use std::sync::Arc;
 use vello_common::kurbo::Point;
 
 mod block;
+mod c4;
 mod class;
 mod er;
 mod gantt;
@@ -126,6 +128,7 @@ pub fn shapes(text: &str, style: Style) -> Result<(Vec<Element>, bool), &'static
         Some("classDiagram" | "classDiagram-v2") => class::parse(rest)?,
         Some("erDiagram") => er::parse(rest)?,
         Some("requirementDiagram") => requirement::parse(rest)?,
+        Some(first @ ("C4Context" | "C4Container" | "C4Component" | "C4Dynamic" | "C4Deployment")) => c4::parse(rest, first == "C4Dynamic")?,
         Some("mindmap") => mindmap::parse(text)?,
         _ => parse(text)?,
     };
@@ -163,7 +166,7 @@ fn parse(text: &str) -> Result<Chart, &'static str> {
     let first = lines.next().ok_or("there is no text")?;
     let mut words = first.split_whitespace();
     if !matches!(words.next(), Some("flowchart" | "graph")) {
-        return Err("only Mermaid flowcharts, state, class, entity, sequence, mind map, pie, timeline, journey, quadrant, Gantt, git, kanban, XY chart, requirement, packet, Sankey and block diagrams can be read");
+        return Err("only Mermaid flowcharts, state, class, entity, sequence, mind map, pie, timeline, journey, quadrant, Gantt, git, kanban, XY chart, requirement, packet, Sankey, block and C4 diagrams can be read");
     }
     (chart.across, chart.backwards) = words.next().and_then(flow).unwrap_or_default();
     for line in lines {
