@@ -27,14 +27,14 @@ enum Ask {
 }
 
 /// A section with actions, or with keys and drags that stay as they are.
-enum Section {
+pub(super) enum Section {
     Acts(&'static str, &'static [Act]),
     Fixed(&'static str, &'static [(&'static str, &'static [&'static str])]),
 }
 
 use Act::*;
 
-const LEFT: &[Section] = &[
+pub(super) const LEFT: &[Section] = &[
     Section::Acts("Tools", &[Hand, Select, Rectangle, Diamond, Ellipse, Arrow, Line, Pen, Text, Note, Frame, Eraser, Bucket, Lasso, Laser, EyeStroke, EyeFill, AutoShape, KeepTool]),
     Section::Acts("View", &[ZoomIn, ZoomOut, Actual, Fit, ShowChosen, FillChosen, Grid, Theme, Snap, Cards, Find, ViewMode, ZenMode, Stats]),
     Section::Fixed("Always the same", &[
@@ -45,7 +45,7 @@ const LEFT: &[Section] = &[
         ("With resize key: link text, picture", &["X", "drag"]),
     ]),
 ];
-const RIGHT: &[Section] = &[
+pub(super) const RIGHT: &[Section] = &[
     Section::Acts("Editor", &[Undo, Redo, Duplicate, Delete, SelectAll, CopyPicture, CopyStyle, PasteStyle, Link, Lock, Edit, Straighten, SwitchShape, TextSmaller, TextLarger, FullSize, ShareSize, ShowWhole]),
     Section::Acts("Arrange", &[Rotate, Resize, Lower, Raise, ToBack, ToFront, MirrorAcross, MirrorDown, Group, Ungroup, WrapFrame, AlignLeft, AlignRight, AlignTop, AlignBottom]),
     Section::Acts("Files", &[Open, Save, Export, Library, Palette, Help]),
@@ -67,7 +67,7 @@ fn cap_width(painter: &egui::Painter, word: &str) -> f32 {
 }
 
 /// The caps of one key, ending at `right`. Returns their left edge.
-fn caps(painter: &egui::Painter, words: &[&str], right: f32, y: f32, fill: Color32, ink: Color32) -> f32 {
+pub(super) fn caps(painter: &egui::Painter, words: &[&str], right: f32, y: f32, fill: Color32, ink: Color32) -> f32 {
     let mut x = right;
     for word in words.iter().rev() {
         let width = cap_width(painter, word);
