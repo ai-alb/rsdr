@@ -4,6 +4,7 @@
 #![recursion_limit = "256"]
 
 mod app;
+mod area;
 mod arrange;
 mod bindings;
 mod book;

@@ -10,10 +10,12 @@ use super::glyphs::Glyph;
 use super::sheet::{self, part};
 use super::widgets::{self, colors};
 use crate::app::App;
+use crate::area::Area;
 use crate::files::{self, Ask};
 use crate::picture;
 use crate::png::{self, Preview};
 use crate::theme;
+use crate::tools::Tool;
 
 /// The largest preview, in points.
 const VIEW: egui::Vec2 = vec2(412.0, 354.0);
@@ -25,7 +27,7 @@ const GAP: f32 = 24.0;
 #[derive(Clone, Copy, PartialEq)]
 struct Key {
     revision: usize,
-    selected: bool,
+    area: Area,
     clear: bool,
     dark: bool,
 }
@@ -68,23 +70,28 @@ impl App {
         self.finish_gesture();
         self.chrome.menu = false;
         // as in Excalidraw: with something selected, that is what is exported at first
-        self.files.choice.selected = !self.selection.is_empty();
+        self.files.choice.area = if self.selection.is_empty() { Area::Drawing } else { Area::Selected };
+        self.reopen_export();
+    }
+
+    /// Show the window with its settings as they are.
+    pub(crate) fn reopen_export(&mut self) {
         self.chrome.export = Some(Window::default());
+    }
+
+    /// `Selected` with nothing selected.
+    fn nothing_chosen(&self) -> bool {
+        self.files.choice.area == Area::Selected && self.selection.is_empty()
     }
 
     /// Start a new preview if what goes into the picture changed, and take one that is ready.
     fn preview(&mut self, ctx: &egui::Context, window: &mut Window) {
         let choice = self.files.choice;
-        let key = Key { revision: self.revision, selected: choice.selected, clear: choice.clear, dark: choice.dark };
+        let key = Key { revision: self.revision, area: choice.area, clear: choice.clear, dark: choice.dark };
         if window.key != Some(key) {
             window.key = Some(key);
             window.shown = None;
-            let (elements, area) = if choice.selected {
-                let (chosen, area) = self.selection.to_export(&self.drawing);
-                (Arc::new(chosen), area)
-            } else {
-                (self.drawing.elements.clone(), None)
-            };
+            let (elements, area) = self.export_parts(choice.area);
             let box_of = (VIEW * ctx.pixels_per_point()).round();
             let (done, coming) = mpsc::channel();
             let ctx = ctx.clone();
@@ -126,16 +133,10 @@ impl App {
         }
         let Some(key) = self.size_key(window) else { return };
         let choice = self.files.choice;
-        let empty = choice.selected && self.selection.is_empty();
-        if empty || window.sizing.is_some() || window.sized.is_some_and(|(of, _)| of == key) {
+        if self.nothing_chosen() || window.sizing.is_some() || window.sized.is_some_and(|(of, _)| of == key) {
             return;
         }
-        let (elements, area) = if choice.selected {
-            let (chosen, area) = self.selection.to_export(&self.drawing);
-            (Arc::new(chosen), area)
-        } else {
-            (self.drawing.elements.clone(), None)
-        };
+        let (elements, area) = self.export_parts(choice.area);
         let (done, coming) = mpsc::channel();
         let ctx = ctx.clone();
         std::thread::spawn(move || {
@@ -160,6 +161,7 @@ impl App {
         let mut close = false;
         let mut ask = None;
         let mut copy = false;
+        let mut pick = false;
         let frame = sheet::frame(dark, egui::Margin::symmetric(24, 20));
         let modal = egui::Modal::new(egui::Id::unique("export")).frame(frame).show(ctx, |ui| {
             let p = colors(dark);
@@ -186,10 +188,27 @@ impl App {
                 if let Some(i) = sheet::switch(ui, None, "File type", usize::from(out.file.min(2)), files) {
                     out.file = i as u8;
                 }
+                let all = part("Drawing", "The whole drawing");
+                let chosen = part("Selected", "Only the selected shapes; one frame alone: what is inside its edges");
+                let boxed = part("Pick\u{2026}", "Drag a box on the canvas: what is inside it, cut at its edges");
                 if !self.selection.is_empty() {
-                    let which = [part("Off", "The whole drawing"), part("On", "Only the selected shapes; one frame alone: what is inside its edges")];
-                    if let Some(i) = sheet::switch(ui, None, "Only selected", usize::from(out.selected), which) {
-                        out.selected = i == 1;
+                    let at = match out.area {
+                        Area::Drawing => 0,
+                        Area::Selected => 1,
+                        Area::Picked(_) => 2,
+                    };
+                    match sheet::switch(ui, None, "Area", at, [all, chosen, boxed]) {
+                        Some(0) => out.area = Area::Drawing,
+                        Some(1) => out.area = Area::Selected,
+                        Some(_) => pick = true,
+                        None => {}
+                    }
+                } else {
+                    let at = usize::from(matches!(out.area, Area::Picked(_)));
+                    match sheet::switch(ui, None, "Area", at, [all, boxed]) {
+                        Some(0) => out.area = Area::Drawing,
+                        Some(_) => pick = true,
+                        None => {}
                     }
                 }
                 let behind = [part("Off", "See-through background"), part("On", "On a background")];
@@ -217,7 +236,7 @@ impl App {
                 };
                 // the buttons stand at the bottom of the column
                 ui.add_space((ui.available_height() - 2.0 * 40.0 - 8.0).max(0.0));
-                let any = !self.files.choice.selected || !self.selection.is_empty();
+                let any = !self.nothing_chosen();
                 ui.add_enabled_ui(any, |ui| {
                     if sheet::big(ui, Glyph::Open, save, true, "Save to a file").clicked() {
                         ask = Some(kind);
@@ -227,7 +246,10 @@ impl App {
             });
         });
         close |= modal.should_close();
-        if copy {
+        if pick {
+            self.set_tool(Tool::ExportArea);
+            ctx.request_repaint();
+        } else if copy {
             self.copy_export(ctx);
         } else if let Some(kind) = ask {
             // the window goes, so that the outcome can be seen
@@ -241,16 +263,11 @@ impl App {
     /// What the window shows, on the clipboard: a picture, or the code of an SVG.
     fn copy_export(&mut self, ctx: &egui::Context) {
         let choice = self.files.choice;
+        let (elements, area) = self.export_parts(choice.area);
         if choice.file == 0 {
-            self.copy_picture(ctx, !choice.selected);
+            self.copy_parts(ctx, elements, area);
             return;
         }
-        let (elements, area) = if choice.selected {
-            let (chosen, area) = self.selection.to_export(&self.drawing);
-            (Arc::new(chosen), area)
-        } else {
-            (self.drawing.elements.clone(), None)
-        };
         match crate::svg::write(&elements, area, choice.file == 2, choice.clear, choice.dark) {
             Ok(text) => {
                 let text = if choice.embed { crate::embed::svg(text, &crate::format::write(&elements)) } else { text };
@@ -282,7 +299,7 @@ impl App {
             }
         }
         let name = self.book.sheet(self.book.current).map_or("", |s| &*s.name);
-        let empty = choice.selected && self.selection.is_empty();
+        let empty = self.nothing_chosen();
         let message = |text: &str| {
             let ink = if choice.clear { p.text } else { Color32::from_gray(110) };
             painter.text(area.center(), egui::Align2::CENTER_CENTER, text, egui::FontId::proportional(13.0), ink);

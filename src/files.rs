@@ -6,6 +6,7 @@ use std::sync::mpsc::{self, Receiver};
 
 use eframe::egui;
 
+use crate::area::Area;
 use crate::app::App;
 use crate::book::{Book, Sheet};
 use crate::doc::Element;
@@ -57,8 +58,8 @@ pub(crate) fn file_bytes(elements: &[Arc<Element>], area: Option<vello_common::k
 /// What an SVG or PNG export takes in and how, as picked in the menu. Kept until the app closes.
 #[derive(Clone, Copy)]
 pub(crate) struct Choice {
-    /// Only the selected shapes.
-    pub selected: bool,
+    /// The part of the drawing taken in.
+    pub area: Area,
     /// No background behind the drawing.
     pub clear: bool,
     /// Colours and background as on the dark canvas.
@@ -73,7 +74,7 @@ pub(crate) struct Choice {
 
 impl Default for Choice {
     fn default() -> Self {
-        Self { selected: false, clear: false, dark: false, scale: 2, file: 0, embed: false }
+        Self { area: Area::Drawing, clear: false, dark: false, scale: 2, file: 0, embed: false }
     }
 }
 
@@ -304,14 +305,10 @@ impl App {
     fn export(&mut self, ctx: &egui::Context, window: &eframe::Frame, kind: Ask) {
         let choice = self.files.choice;
         // the .rsdraw copy always holds the whole drawing
-        let (elements, area) = if choice.selected && !matches!(kind, Ask::Export) {
-            let (chosen, area) = self.selection.to_export(&self.drawing);
-            (Arc::new(chosen), area)
-        } else {
-            (self.drawing.elements.clone(), None)
-        };
+        let taken = if matches!(kind, Ask::Export) { Area::Drawing } else { choice.area };
+        let (elements, area) = self.export_parts(taken);
         // an empty frame still makes a (blank) picture
-        if choice.selected && elements.is_empty() && area.is_none() {
+        if taken == Area::Selected && elements.is_empty() && area.is_none() {
             self.files.note = "Nothing is selected to export".into();
             return;
         }

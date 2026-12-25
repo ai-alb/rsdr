@@ -5,6 +5,7 @@ use std::sync::Arc;
 use eframe::egui;
 use vello_common::kurbo::{Point, Rect};
 
+use crate::area::Area;
 use crate::bindings::Act;
 use crate::app::App;
 use crate::arrange;
@@ -133,15 +134,16 @@ impl App {
     }
 
     /// `whole`: all of the drawing, whatever is selected.
-    pub(crate) fn copy_picture(&mut self, ctx: &egui::Context, whole: bool) {
+    fn copy_picture(&mut self, ctx: &egui::Context, whole: bool) {
+        let (elements, area) = self.export_parts(if whole { Area::Drawing } else { Area::Selected });
+        self.copy_parts(ctx, elements, area);
+    }
+
+    /// `elements` cut to `area`, on the clipboard as a picture.
+    pub(crate) fn copy_parts(&mut self, ctx: &egui::Context, elements: Arc<Vec<Arc<Element>>>, area: Option<Rect>) {
         if self.busy() {
             return;
         }
-        let (elements, area) = if whole {
-            (self.drawing.elements.to_vec(), None)
-        } else {
-            self.selection.to_export(&self.drawing)
-        };
         if elements.is_empty() && area.is_none() {
             self.files.note = "Copy as picture: the drawing is empty".into();
             return;
