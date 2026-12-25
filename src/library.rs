@@ -15,6 +15,8 @@ const FILE: &str = "library.json";
 const APP: &str = "rsdraw-library";
 /// A larger file is not read as a library to import.
 const LARGEST_IMPORT: u64 = 64 * 1024 * 1024;
+/// Most characters of an item's name.
+pub const NAME_LIMIT: usize = 100;
 
 /// What an import of an Excalidraw library gave.
 pub struct Brought {
@@ -28,13 +30,15 @@ pub struct Brought {
 pub struct Item {
     /// As stored.
     scene: String,
+    /// What the user calls it; empty if it has no name.
+    pub name: String,
     pub elements: Arc<Vec<Arc<Element>>>,
 }
 
 impl Item {
     pub fn new(scene: String) -> Result<Self, String> {
         let elements = Arc::new(format::read(&scene)?.into_iter().map(Arc::new).collect());
-        Ok(Self { scene, elements })
+        Ok(Self { scene, name: String::new(), elements })
     }
 }
 
@@ -63,12 +67,18 @@ fn parse(text: &str) -> Result<Vec<Item>, String> {
         return Err(damaged());
     }
     let list = file.get("items").and_then(Value::as_array).ok_or_else(damaged)?;
-    list.iter().map(|v| v.as_str().ok_or_else(damaged).and_then(|scene| Item::new(scene.to_owned()).map_err(|_| damaged()))).collect()
+    let mut items: Vec<Item> = list.iter().map(|v| v.as_str().ok_or_else(damaged).and_then(|scene| Item::new(scene.to_owned()).map_err(|_| damaged()))).collect::<Result<_, _>>()?;
+    // a list beside the items, so that an older version still reads the file
+    for (item, name) in items.iter_mut().zip(file.get("names").and_then(Value::as_array).into_iter().flatten()) {
+        item.name = name.as_str().unwrap_or_default().to_owned();
+    }
+    Ok(items)
 }
 
 fn text(items: &[Item]) -> String {
     let scenes: Vec<&str> = items.iter().map(|i| i.scene.as_str()).collect();
-    json!({ "app": APP, "items": scenes }).to_string()
+    let names: Vec<&str> = items.iter().map(|i| i.name.as_str()).collect();
+    json!({ "app": APP, "items": scenes, "names": names }).to_string()
 }
 
 /// Write beside the file, then swap, so a failed write never leaves half a file.
@@ -76,6 +86,15 @@ pub fn save(folder: &Path, items: &[Item]) -> Result<(), String> {
     let path = path(folder)?;
     let beside = path.with_extension("json.tmp");
     std::fs::write(&beside, text(items)).and_then(|()| std::fs::rename(&beside, &path)).map_err(|e| format!("Cannot write {FILE}: {e}"))
+}
+
+/// Keep the new name of `item`, which is number `at`. The file is read again, and nothing is
+/// written if another item is at that place by now.
+pub fn rename(folder: &Path, at: usize, item: &Item) -> Result<(), String> {
+    let mut items = load(folder)?;
+    let Some(found) = items.get_mut(at).filter(|i| i.scene == item.scene) else { return Err("The library has changed".into()) };
+    found.name.clone_from(&item.name);
+    save(folder, &items)
 }
 
 /// The text of a library file that was picked.
@@ -121,7 +140,8 @@ pub fn add_excalidraw(items: &mut Vec<Item>, text: &str) -> Result<Brought, Stri
         let elements: Vec<Arc<Element>> = scene.elements.into_iter().map(Arc::new).collect();
         match Item::new(format::write(&elements)) {
             Ok(new) if items.iter().any(|i| i.scene == new.scene) => brought.known += 1,
-            Ok(new) => {
+            Ok(mut new) => {
+                new.name = item.get("name").and_then(Value::as_str).unwrap_or_default().chars().take(NAME_LIMIT).collect();
                 items.push(new);
                 brought.added += 1;
             }
@@ -139,6 +159,9 @@ mod tests {
     fn what_is_kept_reads_back_and_damage_is_refused() {
         let items = vec![Item::new(format::write(&[])).unwrap()];
         assert_eq!(parse(&text(&items)).map(|all| all.len()), Ok(1));
+        let mut named = items;
+        named[0].name = "Door".into();
+        assert_eq!(parse(&text(&named)).map(|all| all[0].name.clone()), Ok("Door".to_owned()));
         assert!(parse("{}").is_err());
         assert!(parse(r#"{"app":"rsdraw-library","items":["x"]}"#).is_err());
     }
