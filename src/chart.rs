@@ -217,7 +217,16 @@ impl Made {
 /// The chart around the origin, and what to say when something is shown other than as given.
 /// `style`: that of new shapes.
 pub fn shapes(text: &str, kind: Kind, style: Style) -> Result<(Vec<Element>, Option<&'static str>), &'static str> {
-    let table = table(text)?;
+    draw(&table(text)?, kind, &[], style)
+}
+
+/// Bars with lines over them, from values already read (a Mermaid `xychart`). Every series has a
+/// value for each label; `as_line` says which are lines.
+pub(crate) fn mixed(title: String, labels: Vec<String>, series: Vec<(String, Vec<f64>)>, as_line: &[bool], style: Style) -> Result<(Vec<Element>, Option<&'static str>), &'static str> {
+    draw(&Table { title, labels, series }, Kind::Bar, as_line, style)
+}
+
+fn draw(table: &Table, kind: Kind, as_line: &[bool], style: Style) -> Result<(Vec<Element>, Option<&'static str>), &'static str> {
     let plain = Style {
         fill: Fill::None,
         dash: Dash::Solid,
@@ -236,11 +245,15 @@ pub fn shapes(text: &str, kind: Kind, style: Style) -> Result<(Vec<Element>, Opt
     let below_zero = table.series.iter().any(|s| s.1.iter().any(|&v| v < 0.0));
     let clipped = below_zero.then_some("values below zero are shown as zero");
     if kind == Kind::Radar {
-        let log = radar::draw(&mut out, &table, plain, faint)?;
+        let log = radar::draw(&mut out, table, plain, faint)?;
         return Ok((out.0, clipped.or(log.then_some("values are on a log scale"))));
     }
 
     let count = table.series.len();
+    // series that are bars share each slot among themselves
+    let is_line = |s: usize| kind == Kind::Line || as_line.get(s) == Some(&true);
+    let bars = (0..count).filter(|&s| !is_line(s)).count();
+    let mut bar = 0;
     let extra = (PER_SERIES * (count.saturating_sub(1)) as f64).min(MOST_EXTRA);
     let (slot, height) = match kind {
         Kind::Bar => (SLOT + extra, HEIGHT),
@@ -270,17 +283,19 @@ pub fn shapes(text: &str, kind: Kind, style: Style) -> Result<(Vec<Element>, Opt
     for (s, (_, values)) in table.series.iter().enumerate() {
         let colour = COLOURS[s % COLOURS.len()];
         let own = Style { stroke: colour, fill_color: colour, fill: Fill::Solid, ..plain };
-        match kind {
+        let shown = if is_line(s) { Kind::Line } else { kind };
+        match shown {
             Kind::Bar => {
-                let gap = if count > 1 { (GAP / (count + 1) as f64).floor().max(1.0) } else { 0.0 };
-                let wide = ((slot - gap * (count - 1) as f64) / count as f64).max(2.0);
+                let gap = if bars > 1 { (GAP / (bars + 1) as f64).floor().max(1.0) } else { 0.0 };
+                let wide = ((slot - gap * (bars - 1) as f64) / bars as f64).max(2.0);
                 for (i, &value) in values.iter().enumerate() {
                     let high = value.max(0.0) * scale;
                     if high > 0.0 {
-                        let left = middle(i) - slot / 2.0 + s as f64 * (wide + gap);
+                        let left = middle(i) - slot / 2.0 + bar as f64 * (wide + gap);
                         out.add(Shape::Rectangle, Point::new(left, -high), Point::new(left + wide, 0.0), own);
                     }
                 }
+                bar += 1;
             }
             Kind::Line | Kind::Radar => {
                 let points: Vec<Point> = values.iter().enumerate().map(|(i, &v)| Point::new(middle(i), -v.max(0.0) * scale)).collect();
@@ -317,7 +332,7 @@ pub fn shapes(text: &str, kind: Kind, style: Style) -> Result<(Vec<Element>, Opt
 
     // which colour is which
     if count > 1 {
-        out.legend(&table, width / 2.0, bottom + GAP * 2.0, LETTERS, plain);
+        out.legend(table, width / 2.0, bottom + GAP * 2.0, LETTERS, plain);
     }
     Ok((out.0, clipped))
 }

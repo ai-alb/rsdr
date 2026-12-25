@@ -5,7 +5,7 @@
 //! `erDiagram`: `er`; `mindmap`: `mindmap`;
 //! `pie`: `pie`; `timeline`: `timeline`; `journey`: `journey`;
 //! `quadrantChart`: `quadrant`; `gantt`: `gantt`; `gitGraph`: `git`;
-//! `kanban`: `kanban`. Other types are not read.
+//! `kanban`: `kanban`; `xychart`: `xychart`. Other types are not read.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -27,6 +27,7 @@ mod sequence;
 mod sheet;
 mod state;
 mod timeline;
+mod xychart;
 
 pub(crate) use layout::blank;
 
@@ -107,6 +108,7 @@ pub fn shapes(text: &str, style: Style) -> Result<(Vec<Element>, bool), &'static
         Some("timeline") => return timeline::shapes(rest, style).map(|(sheet, lost)| (sheet.made, lost)),
         Some(first) if first == "gitGraph" || first.starts_with("gitGraph ") => return git::shapes(first, rest, style).map(|(sheet, lost)| (sheet.made, lost)),
         Some("kanban") => return kanban::shapes(text, style).map(|(sheet, lost)| (sheet.made, lost)),
+        Some(first) if first.starts_with("xychart") => return xychart::shapes(first, rest, style),
         Some("gantt") => return gantt::shapes(rest, style).map(|(sheet, lost)| (sheet.made, lost)),
         Some("journey") => return journey::shapes(rest, style).map(|(sheet, lost)| (sheet.made, lost)),
         Some("quadrantChart") => return quadrant::shapes(rest, style).map(|(sheet, lost)| (sheet.made, lost)),
@@ -151,7 +153,7 @@ fn parse(text: &str) -> Result<Chart, &'static str> {
     let first = lines.next().ok_or("there is no text")?;
     let mut words = first.split_whitespace();
     if !matches!(words.next(), Some("flowchart" | "graph")) {
-        return Err("only Mermaid flowcharts, state, class, entity, sequence, mind map, pie, timeline, journey, quadrant, Gantt, git and kanban diagrams can be read");
+        return Err("only Mermaid flowcharts, state, class, entity, sequence, mind map, pie, timeline, journey, quadrant, Gantt, git, kanban and XY chart diagrams can be read");
     }
     (chart.across, chart.backwards) = words.next().and_then(flow).unwrap_or_default();
     for line in lines {
