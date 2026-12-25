@@ -5,7 +5,8 @@
 //! `erDiagram`: `er`; `mindmap`: `mindmap`;
 //! `pie`: `pie`; `timeline`: `timeline`; `journey`: `journey`;
 //! `quadrantChart`: `quadrant`; `gantt`: `gantt`; `gitGraph`: `git`;
-//! `kanban`: `kanban`; `xychart`: `xychart`. Other types are not read.
+//! `kanban`: `kanban`; `xychart`: `xychart`;
+//! `requirementDiagram`: `requirement`. Other types are not read.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -23,6 +24,7 @@ mod look;
 mod mindmap;
 mod pie;
 mod quadrant;
+mod requirement;
 mod sequence;
 mod sheet;
 mod state;
@@ -116,6 +118,7 @@ pub fn shapes(text: &str, style: Style) -> Result<(Vec<Element>, bool), &'static
         Some("stateDiagram" | "stateDiagram-v2") => state::parse(rest)?,
         Some("classDiagram" | "classDiagram-v2") => class::parse(rest)?,
         Some("erDiagram") => er::parse(rest)?,
+        Some("requirementDiagram") => requirement::parse(rest)?,
         Some("mindmap") => mindmap::parse(text)?,
         _ => parse(text)?,
     };
@@ -153,7 +156,7 @@ fn parse(text: &str) -> Result<Chart, &'static str> {
     let first = lines.next().ok_or("there is no text")?;
     let mut words = first.split_whitespace();
     if !matches!(words.next(), Some("flowchart" | "graph")) {
-        return Err("only Mermaid flowcharts, state, class, entity, sequence, mind map, pie, timeline, journey, quadrant, Gantt, git, kanban and XY chart diagrams can be read");
+        return Err("only Mermaid flowcharts, state, class, entity, sequence, mind map, pie, timeline, journey, quadrant, Gantt, git, kanban, XY chart and requirement diagrams can be read");
     }
     (chart.across, chart.backwards) = words.next().and_then(flow).unwrap_or_default();
     for line in lines {
