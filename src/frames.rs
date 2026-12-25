@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use vello_common::kurbo::{BezPath, Point, Rect, Shape as _};
 
-use crate::doc::{Element, Shape};
+use crate::doc::{Element, Shape, Style};
 use crate::geom;
 
 fn frame_of(elements: &[Arc<Element>], id: u64) -> Option<&Arc<Element>> {
@@ -62,6 +62,34 @@ pub fn adopt(elements: &mut [Arc<Element>], ids: &[u64], at: Option<Point>) {
             Arc::make_mut(&mut elements[i]).frame = frame;
         }
     }
+}
+
+/// Room between a new frame and what it was put round, as in Excalidraw.
+const PADDING: f64 = 16.0;
+
+/// Whether these can be put in a new frame: something is chosen, and no frame is among it.
+pub fn can_wrap(elements: &[Arc<Element>], ids: &[u64]) -> bool {
+    !ids.is_empty() && !elements.iter().any(|e| e.shape == Shape::Frame && ids.contains(&e.id))
+}
+
+/// Put a frame numbered `id` round the elements `ids` and make them its members. It goes just
+/// under the lowest of them.
+pub fn wrap(elements: &mut Vec<Arc<Element>>, ids: &[u64], id: u64, style: Style) -> bool {
+    if !can_wrap(elements, ids) {
+        return false;
+    }
+    let area = elements.iter().filter(|e| ids.contains(&e.id)).map(|e| geom::bounds(e)).reduce(|a, b| a.union(b));
+    let (Some(area), Some(lowest)) = (area, elements.iter().position(|e| ids.contains(&e.id))) else { return false };
+    for slot in elements.iter_mut() {
+        if ids.contains(&slot.id) {
+            Arc::make_mut(slot).frame = Some(id);
+        }
+    }
+    let area = area.inflate(PADDING, PADDING);
+    let mut frame = crate::mermaid::blank(Shape::Frame, area.origin(), Point::new(area.x1, area.y1), style);
+    (frame.id, frame.seed) = (id, id);
+    elements.insert(lowest, Arc::new(frame));
+    true
 }
 
 /// A frame that is new or resized takes what is wholly inside it and lets go of what it no

@@ -239,6 +239,10 @@ impl App {
         if self.selection.can_ungroup(&self.drawing) && line(ui, "Ungroup", &self.keymap.label(Act::Ungroup)) {
             self.ungroup();
         }
+        let ids: Vec<u64> = self.selection.elements(&self.drawing).map(|e| e.id).collect();
+        if crate::frames::can_wrap(&self.drawing.elements, &ids) && line(ui, "Wrap in frame", &self.keymap.label(Act::WrapFrame)) {
+            self.wrap_in_frame();
+        }
         if line(ui, "Lock", &self.keymap.label(Act::Lock)) {
             self.lock();
         }

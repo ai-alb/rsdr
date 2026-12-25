@@ -84,6 +84,9 @@ acts! {
     Export, "export", "Export image", "Ctrl+Shift+E";
     Help, "help", "This window", "Questionmark F1";
     Palette, "palette", "Command palette", "Ctrl+Slash Ctrl+Shift+P";
+    TextSmaller, "text_smaller", "Smaller letters", "Ctrl+Shift+Comma";
+    TextLarger, "text_larger", "Larger letters", "Ctrl+Shift+Period";
+    WrapFrame, "wrap_frame", "Wrap in frame", "";
 }
 
 /// A key with the modifiers held for it.

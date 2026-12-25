@@ -242,6 +242,34 @@ impl App {
         self.edit(|s, d| s.ungroup(d));
     }
 
+    /// Letters a step larger or smaller: those selected, else those of new shapes.
+    pub(crate) fn step_text(&mut self, larger: bool) {
+        if self.selection.elements(&self.drawing).next().is_none() {
+            self.style.size = arrange::stepped(self.style.size, larger);
+            self.files.note = format!("Text size {}", self.style.size).into();
+        } else {
+            self.edit(|s, d| arrange::step_text(s, d, larger));
+        }
+    }
+
+    /// A new frame round the selection, which is then selected.
+    pub(crate) fn wrap_in_frame(&mut self) {
+        let id = self.next_seed;
+        let style = crate::tools::frame_style(self.style);
+        let mut made = false;
+        self.edit(|s, d| {
+            let ids: Vec<u64> = s.elements(d).map(|e| e.id).collect();
+            made = crate::frames::wrap(std::sync::Arc::make_mut(&mut d.elements), &ids, id, style);
+            if made {
+                s.choose([id]);
+            }
+            made
+        });
+        if made {
+            self.next_seed += 1;
+        }
+    }
+
     pub(crate) fn lock(&mut self) {
         self.edit(|s, d| s.lock(d));
     }

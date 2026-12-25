@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use vello_common::kurbo::{Point, Rect, Vec2};
 
-use crate::doc::{Document, Element, LineShape, Prop, Shape};
+use crate::doc::{Document, Element, LineShape, Prop, Shape, TEXT_SIZES};
 use crate::geom;
 use crate::links;
 use crate::select::Selection;
@@ -81,6 +81,33 @@ pub fn reorder(selection: &Selection, drawing: &mut Document, order: Order) -> b
         return false;
     }
     drawing.elements = Arc::new(list);
+    true
+}
+
+/// How much one press changes the letter height, as Excalidraw does.
+const TEXT_STEP: f64 = 1.1;
+
+/// The next letter height up or down from `size`.
+pub fn stepped(size: f64, larger: bool) -> f64 {
+    let size = if larger { size * TEXT_STEP } else { size / TEXT_STEP };
+    size.round().clamp(TEXT_SIZES.0, TEXT_SIZES.1)
+}
+
+/// Make the letters of each selected text and label a step larger or smaller, each from its
+/// own height.
+pub fn step_text(selection: &Selection, drawing: &mut Document, larger: bool) -> bool {
+    let ids = chosen(selection, drawing);
+    let lettered = |e: &Element| ids.contains(&e.id) && e.shape != Shape::Frame && (e.shape == Shape::Text || !e.text.is_empty());
+    if !drawing.elements.iter().any(|e| lettered(e) && stepped(e.style.size, larger) != e.style.size) {
+        return false;
+    }
+    for slot in Arc::make_mut(&mut drawing.elements) {
+        if lettered(slot) {
+            let e = Arc::make_mut(slot);
+            e.style.size = stepped(e.style.size, larger);
+            e.fit();
+        }
+    }
     true
 }
 
