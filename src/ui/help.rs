@@ -42,6 +42,7 @@ const LEFT: &[Section] = &[
         ("Paste", &["Ctrl", "V"]), ("Nudge", &["Arrows"]), ("Nudge by 10", &["Shift", "Arrows"]), ("Add linked box", &["Ctrl", "Arrows"]),
         ("Follow links", &["Alt", "Arrows"]), ("15\u{b0} steps, equal sides", &["Shift", "drag"]), ("Flip snapping, unattached", &["Ctrl", "drag"]),
         ("Fix arrow end on spot", &["Alt", "drag"]),
+        ("With resize key: link text, picture", &["X", "drag"]),
     ]),
 ];
 const RIGHT: &[Section] = &[

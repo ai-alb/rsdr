@@ -98,6 +98,8 @@ pub struct Selection {
     pub free: bool,
     /// A dragged end stays on the very spot it is dropped.
     pub fixed: bool,
+    /// A dragged end takes a text or picture itself, not the shape under it (`X` held).
+    pub label: bool,
     /// Drags snap to other shapes.
     pub snapping: bool,
     /// What the drag under way lines up with.
@@ -441,10 +443,10 @@ impl Selection {
                 }
                 // a dragged end attaches as it goes, so it slides round the shape under it
                 let attach = g.original.first().filter(|_| !self.free).map(|line| (line.id, [node == 0, node == line.mid.len() + 1]));
-                let fixed = self.fixed;
+                let (fixed, label) = (self.fixed, self.label);
                 change_then(drawing, &g.original, |e| node_moved(e, node, by, shift), |elements| {
                     if let Some((id, ends)) = attach.filter(|(_, ends)| ends.contains(&true)) {
-                        links::attach(elements, id, ends, zoom, fixed);
+                        links::attach(elements, id, ends, zoom, fixed, label);
                     }
                 })
             }

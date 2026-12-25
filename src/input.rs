@@ -8,6 +8,7 @@ use vello_common::kurbo::{Point, Rect, Vec2};
 
 use crate::mode::Mode;
 use crate::app::App;
+use crate::bindings::Act;
 use crate::arrange::{self, Order};
 use crate::doc::{Document, Element, Head, Prop, Shape};
 use crate::eraser::Eraser;
@@ -370,6 +371,10 @@ impl App {
         let (free, fixed) = ui.input(|i| (i.modifiers.command, i.modifiers.alt));
         self.selection.free = free;
         self.selection.fixed = fixed;
+        // the resize key (X), free while an end is drawn or dragged: the end takes a text or
+        // picture itself, not the shape it lies on
+        let keys = self.keymap.keys(Act::Resize);
+        self.selection.label = ui.input(|i| keys.iter().flatten().any(|c| i.key_down(c.key)));
         // Ctrl turns snapping the other way for as long as it is held
         let snapping = self.snap != ui.input(|i| i.modifiers.command);
         self.selection.snapping = snapping;

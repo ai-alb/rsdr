@@ -62,8 +62,15 @@ fn reach(zoom: f64) -> f64 {
 
 /// The box shape or text that an end dropped at `at` attaches to, the topmost of its kind.
 /// A box shape wins, so a text written in one does not take its ends; a text that `at` is on
-/// wins over a box shape that is only near.
-pub fn target(elements: &[Arc<Element>], at: Point, zoom: f64) -> Option<&Arc<Element>> {
+/// wins over a box shape that is only near. `label`: a text or picture under `at` wins over the
+/// shape it lies on.
+pub fn target(elements: &[Arc<Element>], at: Point, zoom: f64, label: bool) -> Option<&Arc<Element>> {
+    if label {
+        let on = |e: &&Arc<Element>| matches!(e.shape, Shape::Text | Shape::Image) && takes_ends(e.shape) && inside(e, at);
+        if let Some(found) = elements.iter().rev().find(on) {
+            return Some(found);
+        }
+    }
     let top = |text: bool| {
         elements.iter().rev().find(|e| takes_ends(e.shape) && (e.shape == Shape::Text) == text && (inside(e, at) || geom::hit(e, at, reach(zoom))))
     };
@@ -280,13 +287,13 @@ pub fn update(elements: &mut [Arc<Element>]) -> bool {
 
 /// Attach the chosen ends of line `id` to whatever shapes they lie on. Both ends on one shape
 /// stay free: such a line would have nowhere to go.
-pub fn attach(elements: &mut [Arc<Element>], id: u64, ends: [bool; 2], zoom: f64, fixed: bool) {
+pub fn attach(elements: &mut [Arc<Element>], id: u64, ends: [bool; 2], zoom: f64, fixed: bool, label: bool) {
     let Some(i) = elements.iter().position(|e| e.id == id && e.shape.is_line()) else { return };
     let mut new = Element::clone(&elements[i]);
     let points = new.points();
     let last = points.len() - 1;
     let at = [points[0], points[last]];
-    let found = at.map(|at| target(elements, at, zoom));
+    let found = at.map(|at| target(elements, at, zoom, label));
     // where each end's line comes from: the spot the other end aims at if that stays as it
     // is, else the neighbouring point
     let from = |k: usize| {
@@ -338,13 +345,14 @@ pub fn attach(elements: &mut [Arc<Element>], id: u64, ends: [bool; 2], zoom: f64
 
 /// How a line still being drawn will lie once let go: both ends attached to what they are on.
 /// `free`: nothing is attached, but an elbow arrow is still routed. `fixed`: ends stay where they are.
-pub fn preview(elements: &[Arc<Element>], line: &Element, zoom: f64, free: bool, fixed: bool) -> Element {
+/// `label`: as for `target`.
+pub fn preview(elements: &[Arc<Element>], line: &Element, zoom: f64, free: bool, fixed: bool, label: bool) -> Element {
     let mut all = elements.to_vec();
     all.push(Arc::new(line.clone()));
     if free {
         update(&mut all);
     } else {
-        attach(&mut all, line.id, [true, true], zoom, fixed);
+        attach(&mut all, line.id, [true, true], zoom, fixed, label);
     }
     all.pop().map_or_else(|| line.clone(), |e| Element::clone(&e))
 }

@@ -19,6 +19,7 @@ impl App {
         let view = self.view;
         // Ctrl: an end does not attach to a shape. Alt: it is fixed on its spot
         let (free, fixed) = (self.selection.free, self.selection.fixed);
+        let label = self.selection.label;
         let (space, shift, down, pressed, pressed_at, at) = ui.input(|i| {
             let p = &i.pointer;
             (i.key_down(egui::Key::Space), i.modifiers.shift, p.primary_down(), p.primary_pressed(), p.press_origin(), p.latest_pos())
@@ -104,7 +105,7 @@ impl App {
             .draft
             .as_ref()
             .filter(|d| d.element().shape.is_line() && d.is_meant(view.zoom))
-            .map(|d| links::preview(&self.drawing.elements, d.element(), view.zoom, free, fixed));
+            .map(|d| links::preview(&self.drawing.elements, d.element(), view.zoom, free, fixed, label));
         let now = attached.as_ref().or_else(|| self.draft.as_ref().map(Draft::element));
         if now != self.shown_draft.as_deref() {
             self.shown_draft = now.map(|e| Arc::new(e.clone()));
@@ -153,7 +154,7 @@ impl App {
                 // an elbow arrow still needs its route
                 links::update(elements);
             } else {
-                links::attach(elements, id, [true, true], self.view.zoom, fixed);
+                links::attach(elements, id, [true, true], self.view.zoom, fixed, self.selection.label);
             }
         }
         self.history.record(before, &self.drawing.elements);
