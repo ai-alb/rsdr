@@ -145,7 +145,8 @@ pub fn restyle(selection: &Selection, drawing: &mut Document, prop: Prop) -> boo
 
 /// Mirror the selection about its middle, left to right or (`across` false) top to bottom.
 pub fn flip(selection: &Selection, drawing: &mut Document, across: bool) -> bool {
-    let ids = chosen(selection, drawing);
+    // a frame takes what is in it along; the middle is that of the selection alone
+    let ids: BTreeSet<u64> = selection.with_contents(drawing).iter().map(|e| e.id).collect();
     let with_width = |e: &Arc<Element>| geom::bounds(e).inflate(e.margin(), e.margin());
     let Some(middle) = selection.elements(drawing).map(with_width).reduce(|a, b| a.union(b)).map(|r| r.center()) else { return false };
     let mirror = |p: Point| if across { Point::new(2.0 * middle.x - p.x, p.y) } else { Point::new(p.x, 2.0 * middle.y - p.y) };

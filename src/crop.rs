@@ -317,7 +317,7 @@ impl App {
             self.files.note = "Crop not applied: another drawing was opened meanwhile".into();
             return;
         }
-        let (mut was, mut now, mut failed) = (0, 0, None);
+        let (mut was, mut now, mut cut, mut kept, mut failed) = (0, 0, 0, 0, None);
         self.edit(|_, drawing| {
             let mut changed = false;
             let elements = Arc::make_mut(&mut drawing.elements);
@@ -326,6 +326,7 @@ impl App {
                 let same = |e: &&mut Arc<Element>| e.id == part.id && !e.locked && e.crop == Some(part.window) && e.picture.as_ref().is_some_and(|p| p.id == part.old.id);
                 let Some(slot) = elements.iter_mut().find(same) else {
                     failed = Some("the picture changed meanwhile".to_owned());
+                    kept += 1;
                     continue;
                 };
                 match new {
@@ -336,14 +337,19 @@ impl App {
                         (element.picture, element.crop) = (Some(new), None);
                         *slot = Arc::new(element);
                         changed = true;
+                        cut += 1;
                     }
-                    Err(e) => failed = Some(e),
+                    Err(e) => {
+                        failed = Some(e);
+                        kept += 1;
+                    }
                 }
             }
             changed
         });
         self.files.note = match failed {
-            Some(e) => format!("Crop not applied: {e}"),
+            Some(e) if cut == 0 => format!("Crop not applied: {e}"),
+            Some(e) => format!("Hidden parts cut away from {cut} of {} pictures; not the rest: {e}", cut + kept),
             None => format!("Hidden parts cut away: {} is now {}", size_text(was), size_text(now)),
         };
     }
