@@ -226,6 +226,12 @@ pub(crate) fn mixed(title: String, labels: Vec<String>, series: Vec<(String, Vec
     draw(&Table { title, labels, series }, Kind::Bar, as_line, style)
 }
 
+/// A radar chart from values already read (a Mermaid `radar`). Every series has a value for
+/// each label.
+pub(crate) fn radar_chart(title: String, labels: Vec<String>, series: Vec<(String, Vec<f64>)>, style: Style) -> Result<(Vec<Element>, Option<&'static str>), &'static str> {
+    draw(&Table { title, labels, series }, Kind::Radar, &[], style)
+}
+
 fn draw(table: &Table, kind: Kind, as_line: &[bool], style: Style) -> Result<(Vec<Element>, Option<&'static str>), &'static str> {
     let plain = Style {
         fill: Fill::None,

@@ -8,7 +8,8 @@
 //! `kanban`: `kanban`; `xychart`: `xychart`;
 //! `requirementDiagram`: `requirement`;
 //! `packet`: `packet`; `sankey`: `sankey`; `block`: `block`;
-//! `C4Context` and the other C4 ones: `c4`; `architecture`: `arch`. Other types are not read.
+//! `C4Context` and the other C4 ones: `c4`; `architecture`: `arch`;
+//! `radar`: `radar`; `treemap`: `treemap`. Other types are not read.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -30,12 +31,14 @@ mod mindmap;
 mod packet;
 mod pie;
 mod quadrant;
+mod radar;
 mod requirement;
 mod sankey;
 mod sequence;
 mod sheet;
 mod state;
 mod timeline;
+mod treemap;
 mod xychart;
 
 pub(crate) use layout::blank;
@@ -121,6 +124,8 @@ pub fn shapes(text: &str, style: Style) -> Result<(Vec<Element>, bool), &'static
         Some("packet" | "packet-beta") => return packet::shapes(rest, style).map(|(sheet, lost)| (sheet.made, lost)),
         Some("sankey" | "sankey-beta") => return sankey::shapes(rest, style).map(|(sheet, lost)| (sheet.made, lost)),
         Some("architecture" | "architecture-beta") => return arch::shapes(rest, style).map(|(sheet, lost)| (sheet.made, lost)),
+        Some("radar" | "radar-beta") => return radar::shapes(rest, style),
+        Some("treemap" | "treemap-beta") => return treemap::shapes(text, style).map(|(sheet, lost)| (sheet.made, lost)),
         Some("block" | "block-beta") => return block::shapes(rest, style).map(|(sheet, lost)| (sheet.made, lost)),
         Some("gantt") => return gantt::shapes(rest, style).map(|(sheet, lost)| (sheet.made, lost)),
         Some("journey") => return journey::shapes(rest, style).map(|(sheet, lost)| (sheet.made, lost)),
@@ -168,7 +173,7 @@ fn parse(text: &str) -> Result<Chart, &'static str> {
     let first = lines.next().ok_or("there is no text")?;
     let mut words = first.split_whitespace();
     if !matches!(words.next(), Some("flowchart" | "graph")) {
-        return Err("only Mermaid flowcharts, state, class, entity, sequence, mind map, pie, timeline, journey, quadrant, Gantt, git, kanban, XY chart, requirement, packet, Sankey, block, C4 and architecture diagrams can be read");
+        return Err("only Mermaid flowcharts, state, class, entity, sequence, mind map, pie, timeline, journey, quadrant, Gantt, git, kanban, XY chart, requirement, packet, Sankey, block, C4, architecture, radar and treemap diagrams can be read");
     }
     (chart.across, chart.backwards) = words.next().and_then(flow).unwrap_or_default();
     for line in lines {
