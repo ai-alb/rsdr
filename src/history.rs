@@ -43,6 +43,13 @@ impl History {
         self.nudged_at = Some(now);
     }
 
+    /// Change every step, for a change that is no step of its own.
+    pub fn rewrite(&mut self, change: impl Fn(&[Arc<Element>]) -> Vec<Arc<Element>>) {
+        for step in self.past.iter_mut().chain(&mut self.future) {
+            *step = Arc::new(change(step.as_slice()));
+        }
+    }
+
     pub fn can_undo(&self) -> bool {
         !self.past.is_empty()
     }

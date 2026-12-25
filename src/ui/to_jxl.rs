@@ -1,7 +1,8 @@
-//! Converting the chosen pictures to JPEG XL, from the right-click menu or the picture card.
+//! Converting pictures to JPEG XL: the chosen ones, from the right-click menu or the picture
+//! card, and new ones of a drawing with a JXL mode, after they have landed.
 //! A picture that is kept says why, with how much larger the JXL would have been.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::mpsc::{self, Receiver};
 use std::sync::Arc;
 
@@ -16,6 +17,12 @@ use crate::picture::{self, size_text, Picture};
 #[derive(Default)]
 pub(crate) struct ToJxl {
     running: Option<Running>,
+    /// New pictures still to convert, one lot at a time.
+    waiting: VecDeque<Lot>,
+    /// The lot being converted.
+    behind: Option<Running>,
+    /// Converted, for drawings that are not shown.
+    ready: Vec<(u64, Jxl, Vec<Outcome>)>,
     /// What was said of a picture that was kept, by its id: for `Lossy`, then `Lossless`.
     kept: HashMap<u64, [Option<String>; 2]>,
 }
@@ -24,12 +31,43 @@ impl ToJxl {
     /// A conversion under way is not taken in.
     pub(super) fn stop(&mut self) {
         self.running = None;
+        self.waiting.clear();
+        self.behind = None;
+        self.ready.clear();
+    }
+
+    /// Keep what is said of the pictures left as they are; gives back the converted ones.
+    fn note_kept(&mut self, mode: Jxl, outcomes: &[Outcome]) -> HashMap<u64, Arc<Picture>> {
+        let slot = usize::from(mode == Jxl::Lossless);
+        let mut new = HashMap::new();
+        for o in outcomes {
+            match &o.result {
+                Ok(picture) => {
+                    new.insert(o.old, picture.clone());
+                }
+                Err((why, would)) => self.kept.entry(o.old).or_default()[slot] = Some(kept_line(mode, o.now, why, *would)),
+            }
+        }
+        new
+    }
+
+    /// Convert these new pictures of `drawing` when their turn comes.
+    pub(crate) fn later(&mut self, drawing: u64, mode: Jxl, pictures: Vec<Arc<Picture>>) {
+        if mode != Jxl::Original && !pictures.is_empty() {
+            self.waiting.push_back(Lot { drawing, mode, pictures });
+        }
     }
 
     /// The lines the picture card shows under its buttons.
     pub(crate) fn kept(&self, picture: u64) -> impl Iterator<Item = &str> {
         self.kept.get(&picture).into_iter().flatten().filter_map(|line| line.as_deref())
     }
+}
+
+struct Lot {
+    drawing: u64,
+    mode: Jxl,
+    pictures: Vec<Arc<Picture>>,
 }
 
 struct Running {
@@ -110,6 +148,29 @@ fn summary(mode: Jxl, outcomes: &[Outcome]) -> String {
     text
 }
 
+/// Convert on a thread of its own.
+fn start(ctx: &egui::Context, mode: Jxl, pictures: Vec<Arc<Picture>>) -> Result<Receiver<Vec<Outcome>>, std::io::Error> {
+    let (sent, from) = mpsc::channel();
+    let ctx = ctx.clone();
+    let work = move || {
+        let outcomes: Vec<Outcome> = pictures
+            .iter()
+            .map(|old| {
+                let mut would = 0;
+                let result = match encode::smaller(old, mode, &mut would) {
+                    Ok((new, _)) => Ok(Arc::new(new)),
+                    Err(why) => Err((why, would)),
+                };
+                Outcome { old: old.id, now: old.bytes.len(), result }
+            })
+            .collect();
+        // the app may be closing
+        let _ = sent.send(outcomes);
+        ctx.request_repaint();
+    };
+    std::thread::Builder::new().name(picture::THREAD.into()).spawn(work).map(|_| from)
+}
+
 impl App {
     /// Convert every selected picture. It runs beside the window; `converted` takes it in.
     pub(crate) fn convert_to_jxl(&mut self, ctx: &egui::Context, mode: Jxl) {
@@ -122,26 +183,8 @@ impl App {
         if pictures.is_empty() {
             return;
         }
-        let (sent, from) = mpsc::channel();
-        let ctx = ctx.clone();
-        let work = move || {
-            let outcomes: Vec<Outcome> = pictures
-                .iter()
-                .map(|old| {
-                    let mut would = 0;
-                    let result = match encode::smaller(old, mode, &mut would) {
-                        Ok((new, _)) => Ok(Arc::new(new)),
-                        Err(why) => Err((why, would)),
-                    };
-                    Outcome { old: old.id, now: old.bytes.len(), result }
-                })
-                .collect();
-            // the app may be closing
-            let _ = sent.send(outcomes);
-            ctx.request_repaint();
-        };
-        match std::thread::Builder::new().name(picture::THREAD.into()).spawn(work) {
-            Ok(_) => {
+        match start(ctx, mode, pictures) {
+            Ok(from) => {
                 self.files.note = "Converting to JXL\u{2026}".into();
                 self.chrome.to_jxl.running = Some(Running { drawing: self.book.current, mode, from, done: None });
             }
@@ -171,18 +214,7 @@ impl App {
             self.files.note = "Not converted: another drawing was opened meanwhile".into();
             return;
         }
-        let slot = usize::from(running.mode == Jxl::Lossless);
-        let mut new = HashMap::new();
-        for o in &outcomes {
-            match &o.result {
-                Ok(picture) => {
-                    new.insert(o.old, picture.clone());
-                }
-                Err((why, would)) => {
-                    self.chrome.to_jxl.kept.entry(o.old).or_default()[slot] = Some(kept_line(running.mode, o.now, why, *would));
-                }
-            }
-        }
+        let new = self.chrome.to_jxl.note_kept(running.mode, &outcomes);
         if !new.is_empty() {
             self.edit(|_, drawing| {
                 drawing.elements = Arc::new(swapped(&drawing.elements, &new));
@@ -190,5 +222,43 @@ impl App {
             });
         }
         self.files.note = summary(running.mode, &outcomes);
+    }
+
+    /// Once a frame: convert new pictures and put them in place of the originals. This is no
+    /// undo step: undo and redo show the converted picture too.
+    pub(crate) fn convert_behind(&mut self, ctx: &egui::Context) {
+        if let Some(running) = self.chrome.to_jxl.behind.take() {
+            match running.from.try_recv() {
+                Ok(outcomes) => self.chrome.to_jxl.ready.push((running.drawing, running.mode, outcomes)),
+                Err(mpsc::TryRecvError::Empty) => self.chrome.to_jxl.behind = Some(running),
+                Err(mpsc::TryRecvError::Disconnected) => self.files.note = "Not converted: the encoder stopped".into(),
+            }
+        }
+        if self.chrome.to_jxl.behind.is_none() {
+            if let Some(Lot { drawing, mode, pictures }) = self.chrome.to_jxl.waiting.pop_front() {
+                match start(ctx, mode, pictures) {
+                    Ok(from) => self.chrome.to_jxl.behind = Some(Running { drawing, mode, from, done: None }),
+                    Err(e) => self.files.note = format!("Cannot convert: {e}"),
+                }
+            }
+        }
+        let book = &self.book;
+        self.chrome.to_jxl.ready.retain(|(drawing, ..)| book.sheet(*drawing).is_some());
+        if self.busy() || self.typing.is_some() || self.mode == Mode::View {
+            return;
+        }
+        let current = self.book.current;
+        let Some(at) = self.chrome.to_jxl.ready.iter().position(|(drawing, ..)| *drawing == current) else { return };
+        let (_, mode, outcomes) = self.chrome.to_jxl.ready.remove(at);
+        let new = self.chrome.to_jxl.note_kept(mode, &outcomes);
+        if new.is_empty() {
+            return;
+        }
+        let saved: usize = outcomes.iter().filter_map(|o| o.result.as_ref().ok().map(|p| o.now.saturating_sub(p.bytes.len()))).sum();
+        self.history.rewrite(|elements| swapped(elements, &new));
+        self.drawing.elements = Arc::new(swapped(&self.drawing.elements, &new));
+        self.revision += 1;
+        self.files.note = format!("Re-encoding saved {}", size_text(saved));
+        ctx.request_repaint();
     }
 }

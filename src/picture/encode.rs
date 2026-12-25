@@ -45,14 +45,6 @@ const DISTANCE: f32 = 1.0;
 /// picture stays as it was.
 const MOST_MEMORY: u64 = 8 * 1024 * 1024 * 1024;
 
-/// `picture` as JPEG XL if the mode asks for it and that is smaller, and the bytes saved.
-pub fn applied(picture: Picture, mode: Jxl) -> (Picture, usize) {
-    match smaller(&picture, mode, &mut 0) {
-        Ok(new) => new,
-        Err(_) => (picture, 0),
-    }
-}
-
 /// The smaller JPEG XL picture and the bytes it saves, or why the picture is kept as it is.
 /// `would`: set to the size of the JXL when that is why it is kept.
 pub fn smaller(picture: &Picture, mode: Jxl, would: &mut usize) -> Result<(Picture, usize), &'static str> {

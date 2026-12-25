@@ -17,7 +17,7 @@ use crate::excalidraw;
 use crate::format;
 use crate::library;
 use crate::links;
-use crate::picture::encode::{self, Jxl};
+use crate::picture::encode::Jxl;
 use crate::picture::{self, origin, Picture};
 use crate::text;
 
@@ -35,8 +35,9 @@ const MOST_PASTED: usize = format::MOST_TEXT / 8;
 /// The narrowest and widest that pasted text is wrapped to, in drawing units.
 const PASTE_WIDTH: (f64, f64) = (200.0, 600.0);
 
-/// The shapes read from the files, and what to say about it.
-type Read = (Vec<Element>, String);
+/// The shapes read from the files, what to say about it, and the pictures that came in as they
+/// are, for the drawing's JXL mode to convert once they are on it.
+type Read = (Vec<Element>, String, Vec<Arc<Picture>>);
 
 pub(crate) struct Arriving {
     /// The drawing that was shown when they were asked for.
@@ -50,8 +51,6 @@ struct Place {
     middle: Point,
     area: Size,
     zoom: f64,
-    /// What the drawing does with new pictures.
-    jxl: Jxl,
 }
 
 /// A picture element at its actual size: a pixel of it to a screen point at the zoom in use, as
@@ -162,8 +161,7 @@ fn read(sources: Vec<Source>, place: Place) -> Read {
     let mut elements = Vec::new();
     let mut failed = Vec::new();
     let mut more = Vec::new();
-    let mut pictures = 0;
-    let mut saved = 0;
+    let mut pictures = Vec::new();
     let mut next = 1;
     for source in sources {
         let (name, drawing, picture) = match source {
@@ -223,13 +221,11 @@ fn read(sources: Vec<Source>, place: Place) -> Read {
                 elements.extend(shapes);
             }),
             (None, Some(picture)) => picture.map(|picture| {
-                let (picture, less) = encode::applied(picture, place.jxl);
-                saved += less;
-                let mut element = framed(picture, place, pictures);
+                let mut element = framed(picture, place, pictures.len());
                 (element.id, element.seed) = (next, next);
                 next += 1;
+                pictures.extend(element.picture.clone());
                 elements.push(element);
-                pictures += 1;
             }),
             (None, None) => Ok(()),
         };
@@ -248,7 +244,7 @@ fn read(sources: Vec<Source>, place: Place) -> Read {
     for lost in more {
         note = format!("{note}; {lost}");
     }
-    (elements, with_saved(note, saved))
+    (elements, note, pictures)
 }
 
 /// The picture on the clipboard as the program that copied it wrote it (browsers put a `PNG`
@@ -269,24 +265,16 @@ fn encode(image: &egui::ColorImage) -> Result<Vec<u8>, String> {
     Ok(bytes.into_inner())
 }
 
-/// The note with what re-encoding saved, if it saved anything.
-fn with_saved(note: String, saved: usize) -> String {
-    match saved {
-        0 => note,
-        saved => format!("{note}; re-encoding saved {}", picture::size_text(saved)),
-    }
-}
-
 fn pasted(copied: Option<Vec<u8>>, image: &egui::ColorImage, place: Place) -> Read {
     let bytes = copied.map_or_else(|| encode(image), Ok);
     match bytes.and_then(Picture::new) {
         Ok(picture) => {
-            let (picture, saved) = encode::applied(picture, place.jxl);
             let mut element = framed(picture, place, 0);
             (element.id, element.seed) = (1, 1);
-            (vec![element], with_saved("Pasted a picture".into(), saved))
+            let pictures = element.picture.iter().cloned().collect();
+            (vec![element], "Pasted a picture".into(), pictures)
         }
-        Err(e) => (Vec::new(), format!("Not pasted: {e}")),
+        Err(e) => (Vec::new(), format!("Not pasted: {e}"), Vec::new()),
     }
 }
 
@@ -354,8 +342,8 @@ impl App {
         }
         // what the libraries gave is said again with the rest, so that it is not lost
         self.arrive(ctx, place, move |place| {
-            let (elements, note) = read(rest, place);
-            (elements, if said.is_empty() { note } else { format!("{said}; {note}") })
+            let (elements, note, pictures) = read(rest, place);
+            (elements, if said.is_empty() { note } else { format!("{said}; {note}") }, pictures)
         });
     }
 
@@ -430,8 +418,7 @@ impl App {
 
     fn place(&self) -> Place {
         let centre = Point::new(self.canvas_size.width / 2.0, self.canvas_size.height / 2.0);
-        let jxl = self.book.sheet(self.book.current).map_or(Jxl::Original, |s| s.jxl);
-        Place { middle: self.view.affine().inverse() * centre, area: self.canvas_size / self.view.zoom, zoom: self.view.zoom, jxl }
+        Place { middle: self.view.affine().inverse() * centre, area: self.canvas_size / self.view.zoom, zoom: self.view.zoom }
     }
 
     /// Run `work` on its own thread and add what it gives to the drawing shown now.
@@ -468,11 +455,13 @@ impl App {
                 n += 1;
             } else {
                 match self.files.arriving[n].from.try_recv() {
-                    Ok((elements, note)) => {
+                    Ok((elements, note, pictures)) => {
                         self.files.arriving.remove(n);
                         self.files.note = note;
                         if !elements.is_empty() {
                             self.add(elements);
+                            let mode = self.book.sheet(into).map_or(Jxl::Original, |s| s.jxl);
+                            self.chrome.to_jxl.later(into, mode, pictures);
                         }
                     }
                     Err(TryRecvError::Empty) => n += 1,
