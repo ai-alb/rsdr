@@ -9,6 +9,10 @@ use super::{avif, decoder, encode, jxl, moving, Picture};
 impl Picture {
     /// Whether this is an animation, of which `cut` keeps only the first frame.
     pub fn moves(&self) -> bool {
+        super::caught(std::panic::AssertUnwindSafe(|| self.animated())).unwrap_or(false)
+    }
+
+    fn animated(&self) -> bool {
         if jxl::is_jxl(&self.bytes) {
             return jxl::moves(&self.bytes);
         }
@@ -44,7 +48,11 @@ impl Picture {
 
     /// Only the pixels inside `window` (left, top, right, bottom, as shares of the picture), as
     /// a PNG: nothing of the rest is in it.
-    pub fn cut(&self, [l, t, r, b]: [f64; 4]) -> Result<Vec<u8>, String> {
+    pub fn cut(&self, window: [f64; 4]) -> Result<Vec<u8>, String> {
+        super::caught(std::panic::AssertUnwindSafe(|| self.part(window))).unwrap_or_else(|_| Err("the picture could not be read".into()))
+    }
+
+    fn part(&self, [l, t, r, b]: [f64; 4]) -> Result<Vec<u8>, String> {
         let (image, profile) = self.full()?;
         let (x, y, wide, high) = rect([l, t, r, b], image.width(), image.height());
         let part = image.crop_imm(x, y, wide, high);

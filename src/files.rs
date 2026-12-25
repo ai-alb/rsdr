@@ -46,6 +46,7 @@ pub(crate) fn file_bytes(elements: &[Arc<Element>], area: Option<vello_common::k
             .map(|(bytes, w, h)| (bytes, format!(" ({w} x {h})")))?,
         _ => (format::write(elements).into_bytes(), String::new()),
     };
+    let more = format!("{more}{}", still_inside(elements, area.is_some(), choice.embed, kind));
     if !choice.embed || !matches!(kind, Ask::Svg | Ask::Word | Ask::Png) {
         return Ok((bytes, more));
     }
@@ -57,6 +58,21 @@ pub(crate) fn file_bytes(elements: &[Arc<Element>], area: Option<vello_common::k
         _ => crate::embed::svg(String::from_utf8(bytes).map_err(|e| e.to_string())?, &scene).into_bytes(),
     };
     Ok((bytes, more))
+}
+
+/// What to say when a file holds more than it shows.
+pub(crate) fn still_inside(elements: &[Arc<Element>], area: bool, embed: bool, kind: Ask) -> String {
+    let vectors = matches!(kind, Ask::Svg | Ask::Word);
+    let mut said = String::new();
+    // an SVG picture is not cut: the whole of it goes into the SVG and into the embedded drawing
+    let cropped = elements.iter().filter(|e| e.crop.is_some() && e.picture.as_ref().is_some_and(|p| p.kind() == "SVG")).count();
+    if cropped > 0 && (vectors || (embed && matches!(kind, Ask::Png))) {
+        said += &format!("; cropped SVG pictures, hidden parts still in the file: {cropped}");
+    }
+    if vectors && area {
+        said += "; what is outside the area is hidden in the SVG, not removed";
+    }
+    said
 }
 
 /// What an SVG or PNG export takes in and how. All but the area is saved as a setting.

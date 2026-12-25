@@ -3,7 +3,7 @@
 //! theirs the same way, packed with zlib; those are read, never written. No `egui` here.
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::doc::Element;
 use crate::format;
@@ -39,9 +39,9 @@ pub fn clean(elements: &[Arc<Element>]) -> Result<(Vec<Arc<Element>>, usize), St
             let (new, cut) = match made.get(&key) {
                 Some(done) => Clone::clone(done),
                 None => {
-                    let (new, cut, stilled) = picture.cleaned(e.crop).map_err(|why| format!("{}: {why}", picture.label()))?;
+                    let (new, cut, stilled) = cleaned(picture, e.crop).map_err(|why| format!("{}: {why}", picture.label()))?;
                     stills += usize::from(stilled);
-                    let done = (Arc::new(new), cut);
+                    let done = (new, cut);
                     made.insert(key, done.clone());
                     done
                 }
@@ -55,6 +55,32 @@ pub fn clean(elements: &[Arc<Element>]) -> Result<(Vec<Arc<Element>>, usize), St
         })
         .collect::<Result<_, String>>()?;
     Ok((shapes, stills))
+}
+
+/// An animation and the window it was cut to, what came out, and whether only a still did.
+type Kept = ((u64, [u64; 4]), Arc<Picture>, bool);
+
+/// `Picture::cleaned`, keeping the last few cut animations: the export window makes the file
+/// over and over to learn its size.
+fn cleaned(picture: &Picture, window: Option<[f64; 4]>) -> Result<(Arc<Picture>, bool, bool), String> {
+    static CUTS: Mutex<Vec<Kept>> = Mutex::new(Vec::new());
+    let Some(moving) = window.filter(|_| picture.stays_moving()) else {
+        let (new, cut, stilled) = picture.cleaned(window)?;
+        return Ok((Arc::new(new), cut, stilled));
+    };
+    // held while cutting, so only one thread at a time holds all those frames
+    let mut cuts = CUTS.lock().unwrap_or_else(PoisonError::into_inner);
+    let key = (picture.id, moving.map(f64::to_bits));
+    if let Some((_, new, stilled)) = cuts.iter().find(|kept| kept.0 == key) {
+        return Ok((new.clone(), true, *stilled));
+    }
+    let (new, cut, stilled) = picture.cleaned(window)?;
+    let new = Arc::new(new);
+    if cuts.len() >= 4 {
+        cuts.remove(0);
+    }
+    cuts.push((key, new.clone(), stilled));
+    Ok((new, cut, stilled))
 }
 
 /// Put `scene` into the PNG file `bytes`, ahead of its closing chunk.

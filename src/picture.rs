@@ -127,19 +127,23 @@ impl Picture {
             return Err("not a PNG, JPG, WebP, GIF, AVIF, JXL or SVG picture".into());
         }
         let vector = svg::is_svg(&bytes);
-        let (w, h, turn) = if vector {
-            let (w, h) = svg::size(&bytes)?;
-            (w, h, Orientation::NoTransforms)
-        } else if avif::is_avif(&bytes) {
-            avif::header(&bytes)?
-        } else if jxl::is_jxl(&bytes) {
-            let (w, h) = jxl::size(&bytes)?;
-            (w, h, Orientation::NoTransforms)
-        } else {
-            let (decoder, turn) = decoder(&bytes)?;
-            let (w, h) = decoder.dimensions();
-            (w, h, turn)
+        let header = || -> Result<(u32, u32, Orientation), String> {
+            Ok(if vector {
+                let (w, h) = svg::size(&bytes)?;
+                (w, h, Orientation::NoTransforms)
+            } else if avif::is_avif(&bytes) {
+                avif::header(&bytes)?
+            } else if jxl::is_jxl(&bytes) {
+                let (w, h) = jxl::size(&bytes)?;
+                (w, h, Orientation::NoTransforms)
+            } else {
+                let (decoder, turn) = decoder(&bytes)?;
+                let (w, h) = decoder.dimensions();
+                (w, h, turn)
+            })
         };
+        // a reader that panics on a bad file must not close the app
+        let (w, h, turn) = caught(std::panic::AssertUnwindSafe(header)).map_err(|_| "the picture could not be read")??;
         let (width, height) = if sideways(turn) { (h, w) } else { (w, h) };
         if width == 0 || height == 0 || u64::from(width) * u64::from(height) > MOST_PIXELS {
             return Err(format!("the picture is {width} x {height} pixels, which cannot be shown"));
@@ -205,6 +209,10 @@ impl Picture {
     /// and JPEG that need no turning go without their metadata, a JXL made from such a JPEG as
     /// that JPEG again. Everything else becomes PNG.
     pub fn for_export(&self) -> Result<(&'static str, std::borrow::Cow<'_, [u8]>), String> {
+        caught(std::panic::AssertUnwindSafe(|| self.exported())).unwrap_or_else(|_| Err("the picture could not be read".into()))
+    }
+
+    fn exported(&self) -> Result<(&'static str, std::borrow::Cow<'_, [u8]>), String> {
         let upright = || matches!(decoder(&self.bytes), Ok((_, Orientation::NoTransforms)));
         let kind = self.kind();
         if matches!(kind, "PNG" | "JPG") && upright() {

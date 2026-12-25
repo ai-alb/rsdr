@@ -6,7 +6,7 @@ use std::io::Cursor;
 use image::codecs::gif::GifDecoder;
 use image::codecs::webp::WebPDecoder;
 use image::metadata::LoopCount;
-use image::{imageops, AnimationDecoder, DynamicImage, ImageFormat, RgbaImage};
+use image::{imageops, AnimationDecoder, DynamicImage, ImageDecoder, ImageFormat, RgbaImage};
 use jxl_encoder::Limits;
 
 use super::{cut, encode, jxl, moving, Picture};
@@ -48,12 +48,15 @@ fn read(bytes: &[u8], cut: &mut Cut) -> Option<u32> {
     if jxl::is_jxl(bytes) {
         return jxl::frames(bytes, &mut |image: DynamicImage, ms| cut.take(image.into_rgba8(), ms));
     }
+    // the colour profile of a WebP, which the frames written out do not carry
+    let mut profile = None;
     let (frames, plays) = if matches!(image::guess_format(bytes), Ok(ImageFormat::Gif)) {
         let decoder = GifDecoder::new(Cursor::new(bytes)).ok()?;
         let plays = moving::plays(bytes, decoder.loop_count());
         (decoder.into_frames(), plays)
     } else {
-        let decoder = WebPDecoder::new(Cursor::new(bytes)).ok()?;
+        let mut decoder = WebPDecoder::new(Cursor::new(bytes)).ok()?;
+        profile = decoder.icc_profile().ok().flatten();
         let plays = match decoder.loop_count() {
             LoopCount::Infinite => 0,
             LoopCount::Finite(n) => n.get(),
@@ -66,7 +69,12 @@ fn read(bytes: &[u8], cut: &mut Cut) -> Option<u32> {
         let (numerator, denominator) = frame.delay().numer_denom_ms();
         let ms = u64::from(numerator / denominator.max(1));
         // as for playing, a time of next to nothing is a tenth of a second
-        if !cut.take(frame.into_buffer(), if ms <= 10 { 100 } else { ms }) {
+        let mut image = frame.into_buffer();
+        if let Some(profile) = &profile {
+            let stored = DynamicImage::ImageRgba8(image);
+            image = encode::to_srgb(&stored, profile).unwrap_or(stored).into_rgba8();
+        }
+        if !cut.take(image, if ms <= 10 { 100 } else { ms }) {
             break;
         }
     }

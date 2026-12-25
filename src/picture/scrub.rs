@@ -12,8 +12,13 @@ const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 impl Picture {
     /// The same picture without EXIF, text and file name, cut to `window` if there is one.
     /// The first flag says whether it was cut, the second that it was an animation too large to
-    /// cut as one. An SVG stays as it is.
+    /// cut as one. An SVG stays as it is, whole.
     pub fn cleaned(&self, window: Option<[f64; 4]>) -> Result<(Self, bool, bool), String> {
+        // a decoder that panics on a bad file must end as a message
+        super::caught(std::panic::AssertUnwindSafe(|| self.clean(window))).unwrap_or_else(|_| Err("the picture could not be read".into()))
+    }
+
+    fn clean(&self, window: Option<[f64; 4]>) -> Result<(Self, bool, bool), String> {
         if self.vector {
             return Ok((Self::new(self.bytes.clone())?, false, false));
         }
@@ -24,13 +29,19 @@ impl Picture {
         // a JXL made from a JPEG holds all that the JPEG did
         let jpeg = if jxl::is_jxl(&self.bytes) { jxl::rebuilt_jpeg(&self.bytes) } else { None };
         let source = jpeg.as_deref().unwrap_or(&self.bytes);
-        let bytes = match bare(source) {
-            Some(bytes) => bytes.into_owned(),
-            // one that cannot be walked through would take its metadata along: pixels only
-            None if jpeg.is_some() || matches!(self.kind(), "JPG" | "PNG") => self.cut([0.0, 0.0, 1.0, 1.0])?,
-            None => self.bytes.clone(),
+        let walked = bare(source).map(Cow::into_owned).or_else(|| match self.kind() {
+            "GIF" => gif(source),
+            // without its EXIF a still one would lose its turn: pixels then
+            "WebP" if self.moves() || matches!(decoder(source), Ok((_, Orientation::NoTransforms))) => webp(source),
+            _ => None,
+        });
+        let (bytes, stilled) = match walked {
+            Some(bytes) => (bytes, false),
+            // AVIF, JXL, or a file that cannot be walked through would take its metadata
+            // along: pixels only
+            None => self.cut_moving([0.0, 0.0, 1.0, 1.0])?,
         };
-        Ok((Self::new(bytes)?, false, false))
+        Ok((Self::new(bytes)?, false, stilled))
     }
 }
 
@@ -56,7 +67,9 @@ fn exif(turn: Orientation) -> [u8; 26] {
     tiff
 }
 
-/// Without APP1 (EXIF, XMP), APP13, comments, and anything after the end of the picture.
+/// Only what draws the picture: of the application segments the JFIF header (without its
+/// thumbnail), the colour profile and Adobe's colour transform. No comments, and nothing after
+/// the end of the picture.
 fn jpeg(bytes: &[u8], turn: Orientation) -> Option<Vec<u8>> {
     let mut out = vec![0xFF, 0xD8];
     if turn != Orientation::NoTransforms {
@@ -86,8 +99,18 @@ fn jpeg(bytes: &[u8], turn: Orientation) -> Option<Vec<u8>> {
                 let length = usize::from(u16::from_be_bytes([*bytes.get(at + 2)?, *bytes.get(at + 3)?]));
                 let mut end = at.checked_add(2 + length)?;
                 let segment = bytes.get(at..end)?;
-                if !matches!(marker, 0xE1 | 0xED | 0xFE) {
-                    out.extend_from_slice(segment);
+                match marker {
+                    0xE0 => {
+                        if segment.len() >= 18 && segment[4..].starts_with(b"JFIF\0") {
+                            out.extend_from_slice(&[0xFF, 0xE0, 0, 16]);
+                            out.extend_from_slice(&segment[4..16]);
+                            out.extend_from_slice(&[0, 0]);
+                        }
+                    }
+                    0xE2 if segment.get(4..).is_some_and(|data| data.starts_with(b"ICC_PROFILE\0")) => out.extend_from_slice(segment),
+                    0xEE => out.extend_from_slice(segment),
+                    0xE1..=0xEF | 0xFE => {}
+                    _ => out.extend_from_slice(segment),
                 }
                 // picture data follows a scan header, up to the next marker
                 if marker == 0xDA {
@@ -103,7 +126,7 @@ fn jpeg(bytes: &[u8], turn: Orientation) -> Option<Vec<u8>> {
     }
 }
 
-/// Without text, EXIF and time chunks, and anything after the end.
+/// Only the chunks that draw the picture (animation included), and nothing after the end.
 fn png(bytes: &[u8], turn: Orientation) -> Option<Vec<u8>> {
     let mut out = PNG.to_vec();
     let mut turned = turn == Orientation::NoTransforms;
@@ -122,7 +145,7 @@ fn png(bytes: &[u8], turn: Orientation) -> Option<Vec<u8>> {
             out.extend_from_slice(&crate::embed::crc(&data).to_be_bytes());
             turned = true;
         }
-        if !matches!(name, b"tEXt" | b"zTXt" | b"iTXt" | b"eXIf" | b"tIME") {
+        if matches!(name, b"IHDR" | b"PLTE" | b"IDAT" | b"IEND" | b"tRNS" | b"gAMA" | b"cHRM" | b"sRGB" | b"iCCP" | b"sBIT" | b"cICP" | b"mDCv" | b"cLLi" | b"bKGD" | b"pHYs" | b"acTL" | b"fcTL" | b"fdAT") {
             out.extend_from_slice(chunk);
         }
         if name == b"IEND" {
@@ -130,4 +153,85 @@ fn png(bytes: &[u8], turn: Orientation) -> Option<Vec<u8>> {
         }
         at = end;
     }
+}
+
+/// A GIF without comments, plain text and application blocks other than the loop count and the
+/// colour profile. `None` if it cannot be walked through.
+fn gif(bytes: &[u8]) -> Option<Vec<u8>> {
+    // a colour table follows when the top bit is set; its size is in the low three
+    let table = |flags: u8| if flags & 0x80 == 0 { 0 } else { 3usize << ((flags & 7) + 1) };
+    // past a chain of sub-blocks, which a zero length ends
+    let past = |mut at: usize| -> Option<usize> {
+        loop {
+            let length = usize::from(*bytes.get(at)?);
+            at += 1 + length;
+            if length == 0 {
+                return Some(at);
+            }
+        }
+    };
+    if !bytes.starts_with(b"GIF8") {
+        return None;
+    }
+    let mut at = 13 + table(*bytes.get(10)?);
+    let mut out = bytes.get(..at)?.to_vec();
+    loop {
+        match *bytes.get(at)? {
+            0x3B => {
+                out.push(0x3B);
+                return Some(out);
+            }
+            0x2C => {
+                // the descriptor, its table and the smallest code size, then the data
+                let end = past(at + 11 + table(*bytes.get(at + 9)?))?;
+                out.extend_from_slice(bytes.get(at..end)?);
+                at = end;
+            }
+            0x21 => {
+                let label = *bytes.get(at + 1)?;
+                let end = past(at + 2)?;
+                let block = bytes.get(at..end)?;
+                let name = block.get(3..14);
+                let wanted = [b"NETSCAPE2.0", b"ANIMEXTS1.0", b"ICCRGBG1012"].iter().any(|n| name == Some(n.as_slice()));
+                if label == 0xF9 || (label == 0xFF && wanted) {
+                    out.extend_from_slice(block);
+                }
+                at = end;
+            }
+            _ => return None,
+        }
+    }
+}
+
+/// A WebP with only the chunks that draw it: no EXIF, XMP or others. `None` if it cannot be
+/// walked through.
+fn webp(bytes: &[u8]) -> Option<Vec<u8>> {
+    if bytes.get(..4)? != b"RIFF" || bytes.get(8..12)? != b"WEBP" {
+        return None;
+    }
+    let size = u32::from_le_bytes(bytes.get(4..8)?.try_into().ok()?) as usize;
+    let end = size.checked_add(8)?.min(bytes.len());
+    let mut out = bytes[..12].to_vec();
+    let mut at = 12;
+    while at + 8 <= end {
+        let name = bytes.get(at..at + 4)?;
+        let length = u32::from_le_bytes(bytes.get(at + 4..at + 8)?.try_into().ok()?) as usize;
+        // chunks start at even places
+        let next = at.checked_add(8)?.checked_add(length)?.checked_add(length & 1)?;
+        if matches!(name, b"VP8X" | b"ICCP" | b"ANIM" | b"ANMF" | b"ALPH" | b"VP8 " | b"VP8L") {
+            let from = out.len();
+            out.extend_from_slice(bytes.get(at..at.checked_add(8)?.checked_add(length)?)?);
+            if length & 1 == 1 {
+                out.push(0);
+            }
+            if name == b"VP8X" {
+                // the flags no longer say EXIF or XMP
+                *out.get_mut(from + 8)? &= !0x0C;
+            }
+        }
+        at = next;
+    }
+    let size = u32::try_from(out.len() - 8).ok()?;
+    out[4..8].copy_from_slice(&size.to_le_bytes());
+    Some(out)
 }

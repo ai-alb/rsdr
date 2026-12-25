@@ -285,11 +285,21 @@ impl App {
     /// `word`: as `SVG for Word`. Colours, background and embedding as last chosen for export.
     fn copy_svg(&mut self, ctx: &egui::Context, elements: std::sync::Arc<Vec<std::sync::Arc<crate::doc::Element>>>, area: Option<vello_common::kurbo::Rect>, word: bool) {
         let choice = self.files.choice;
-        match crate::svg::write(&elements, area, word, choice.clear, choice.dark) {
-            Ok(text) => {
-                let text = if choice.embed { crate::embed::svg(text, &crate::format::write(&elements)) } else { text };
+        // the embedded drawing is cleaned as for a saved file
+        let made = crate::svg::write(&elements, area, word, choice.clear, choice.dark).and_then(|text| {
+            if !choice.embed {
+                return Ok((text, 0));
+            }
+            let (shapes, stills) = crate::embed::clean(&elements)?;
+            Ok((crate::embed::svg(text, &crate::format::write(&shapes)), stills))
+        });
+        match made {
+            Ok((text, stills)) => {
                 ctx.copy_text(text);
-                self.files.note = "SVG code copied".into();
+                let kind = if word { files::Ask::Word } else { files::Ask::Svg };
+                let more = files::still_inside(&elements, area.is_some(), choice.embed, kind);
+                let still = if stills > 0 { format!("; animations too large to cut, first frame only: {stills}") } else { String::new() };
+                self.files.note = format!("SVG code copied{still}{more}");
             }
             Err(e) => self.files.note = format!("Not copied: {e}"),
         }
