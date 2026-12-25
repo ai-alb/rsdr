@@ -57,6 +57,8 @@ pub struct Picking {
     /// Not yet seen by the mouse: the press that chose the eyedropper is not one that gives up.
     fresh: bool,
     shot: Option<Shot>,
+    /// Pictures decoded for `shot`: a pan draws it again without decoding them again.
+    decoded: png::Decoded,
     /// The pointer on the canvas and the colour under it.
     under: Option<(egui::Pos2, Rgb)>,
 }
@@ -73,7 +75,7 @@ impl App {
         self.shown_draft = None;
         self.lasso = None;
         self.link_box.picking = false;
-        self.picking = Some(Picking { part, held, fresh: true, shot: None, under: None });
+        self.picking = Some(Picking { part, held, fresh: true, shot: None, decoded: png::Decoded::new(), under: None });
     }
 
     /// The mouse while picking. `origin`: the top left corner of the canvas.
@@ -98,7 +100,11 @@ impl App {
             let stale = picking.shot.as_ref().is_none_or(|s| s.zoom != view.zoom || s.offset != view.offset || s.revision != revision || (s.width, s.height) != (width, height));
             if stale {
                 let area = view.affine().inverse().transform_rect_bbox(Rect::new(0.0, 0.0, f64::from(width), f64::from(height)));
-                match png::snapshot(&self.drawing.elements, area, view.zoom, width, height) {
+                // another zoom asks for other sizes: none of the old ones would be used
+                if picking.shot.as_ref().is_some_and(|s| s.zoom != view.zoom) {
+                    picking.decoded.clear();
+                }
+                match png::snapshot(&self.drawing.elements, area, view.zoom, width, height, &mut picking.decoded) {
                     Ok(rgba) => picking.shot = Some(Shot { zoom: view.zoom, offset: view.offset, revision, width, height, rgba }),
                     Err(e) => {
                         self.files.note = format!("No colour could be picked: {e}");

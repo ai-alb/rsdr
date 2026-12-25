@@ -23,6 +23,9 @@ use crate::theme;
 const MOST_SIDE: f64 = 16384.0;
 const MOST_AREA: f64 = 64.0e6;
 
+/// Pictures already decoded, by their id and the side asked for: width, height, pixels.
+pub type Decoded = HashMap<(u64, u32), (u32, u32, Blob<u8>)>;
+
 /// The file's bytes, and its width and height. `most`: pixels for each drawing unit, unless
 /// the drawing is too big for that.
 pub fn write(elements: &[Arc<Element>], area: Option<Rect>, clear: bool, dark: bool, most: f64) -> Result<(Vec<u8>, u16, u16), String> {
@@ -37,7 +40,7 @@ pub fn pixels(elements: &[Arc<Element>], area: Option<Rect>, clear: bool, dark: 
     let (made, cuts, around) = sketched(elements, area, dark)?;
     let (scale, width, height) = size(around.width(), around.height(), most);
     let back = (!clear).then(|| theme::background(dark));
-    let mut bytes = draw(&made, &cuts, around, back, scale, width, height)?;
+    let mut bytes = draw(&made, &cuts, around, back, scale, width, height, &mut Decoded::new())?;
     if clear {
         unpremultiply(&mut bytes);
     }
@@ -121,12 +124,12 @@ pub fn preview(elements: &[Arc<Element>], area: Option<Rect>, clear: bool, dark:
     let most = (wide / around.width()).min(high / around.height()).min(2.0);
     let (scale, width, height) = size(around.width(), around.height(), most);
     let back = (!clear).then(|| theme::background(dark));
-    let rgba = draw(&made, &cuts, around, back, scale, width, height)?;
+    let rgba = draw(&made, &cuts, around, back, scale, width, height, &mut Decoded::new())?;
     Ok(Preview { rgba, width, height, around: [around.width(), around.height()] })
 }
 
 /// The premultiplied pixels of `area` as a view shows it, on white, in the stored colours.
-pub fn snapshot(elements: &[Arc<Element>], area: Rect, scale: f64, width: u16, height: u16) -> Result<Vec<u8>, String> {
+pub fn snapshot(elements: &[Arc<Element>], area: Rect, scale: f64, width: u16, height: u16, held: &mut Decoded) -> Result<Vec<u8>, String> {
     let (made, cuts, around) = sketched(elements, Some(area), false)?;
     // what is out of view is left alone: its pictures need not be decoded
     let seen = |e: &shapes::Element| {
@@ -134,7 +137,7 @@ pub fn snapshot(elements: &[Arc<Element>], area: Rect, scale: f64, width: u16, h
         b.x0 <= around.x1 && b.x1 >= around.x0 && b.y0 <= around.y1 && b.y1 >= around.y0
     };
     let (made, cuts): (Vec<_>, Vec<_>) = made.into_iter().zip(cuts).filter(|(e, _)| seen(e)).unzip();
-    draw(&made, &cuts, around, Some(theme::background(false)), scale, width, height)
+    draw(&made, &cuts, around, Some(theme::background(false)), scale, width, height, held)
 }
 
 /// The width and height of the file `write` makes for a drawing of `around` units.
@@ -157,7 +160,7 @@ fn sketched(elements: &[Arc<Element>], area: Option<Rect>, dark: bool) -> Result
 }
 
 /// The premultiplied pixels of the drawing.
-fn draw(made: &[shapes::Element], cuts: &[Option<BezPath>], around: Rect, back: Option<Rgb>, scale: f64, width: u16, height: u16) -> Result<Vec<u8>, String> {
+fn draw(made: &[shapes::Element], cuts: &[Option<BezPath>], around: Rect, back: Option<Rgb>, scale: f64, width: u16, height: u16, held: &mut Decoded) -> Result<Vec<u8>, String> {
     let view = Affine::scale(scale) * Affine::translate(-around.origin().to_vec2());
     let mut context = RenderContext::new(width, height);
     if let Some(back) = back {
@@ -171,7 +174,7 @@ fn draw(made: &[shapes::Element], cuts: &[Option<BezPath>], around: Rect, back: 
         }
         let place = element.transform(view);
         if let Some((picture, frame)) = &element.picture {
-            image(&mut context, picture, place * *frame, element.alpha, element.window)?;
+            image(&mut context, picture, place * *frame, element.alpha, element.window, held)?;
         }
         context.set_transform(place);
         for item in element.items() {
@@ -219,12 +222,20 @@ fn color([r, g, b]: Rgb, alpha: f32) -> AlphaColor<Srgb> {
 }
 
 /// `unit`: from the unit square to the file's pixels.
-fn image(context: &mut RenderContext, picture: &Picture, unit: Affine, alpha: f32, part: Rect) -> Result<(), String> {
+fn image(context: &mut RenderContext, picture: &Picture, unit: Affine, alpha: f32, part: Rect, held: &mut Decoded) -> Result<(), String> {
     let [a, b, c, d, _, _] = unit.as_coeffs();
     // no more of the picture's pixels than it covers in the file
     let side = a.hypot(b).max(c.hypot(d)).ceil().clamp(1.0, MOST_SIDE) as u32;
-    let (w, h, rgba) = picture.pixels(side).map_err(|why| format!("{}: {why}", picture.label()))?;
-    let data = ImageData { data: Blob::from(rgba), format: ImageFormat::Rgba8, alpha_type: ImageAlphaType::Alpha, width: w, height: h };
+    let (w, h, rgba) = match held.get(&(picture.id, side)) {
+        Some(done) => done.clone(),
+        None => {
+            let (w, h, rgba) = picture.pixels(side).map_err(|why| format!("{}: {why}", picture.label()))?;
+            let done = (w, h, Blob::from(rgba));
+            held.insert((picture.id, side), done.clone());
+            done
+        }
+    };
+    let data = ImageData { data: rgba, format: ImageFormat::Rgba8, alpha_type: ImageAlphaType::Alpha, width: w, height: h };
     let brush = ImageBrush { image: ImageSource::from_peniko_image_data(&data), sampler: ImageSampler::default().multiply_alpha(alpha) };
     context.set_transform(unit * Affine::scale_non_uniform(1.0 / f64::from(w), 1.0 / f64::from(h)));
     context.set_paint(PaintType::Image(brush));
