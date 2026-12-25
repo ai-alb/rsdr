@@ -230,7 +230,7 @@ impl Prop {
             _ if shape == Shape::Image => matches!(self, Prop::Opacity(_)),
             // a text's colour is its stroke
             Prop::Ink(_) => shape.is_box() || shape.is_line(),
-            Prop::Background(_) | Prop::Fill(_) => shape.is_box() || shape == Shape::Path,
+            Prop::Background(_) | Prop::Fill(_) => shape.is_box() || matches!(shape, Shape::Path | Shape::Line | Shape::Pen),
             // a freehand stroke is hand-drawn already
             Prop::Look(_) => !matches!(shape, Shape::Pen | Shape::Text | Shape::Path),
             Prop::Round(_) => matches!(shape, Shape::Rectangle | Shape::Diamond),
@@ -384,6 +384,11 @@ impl Element {
     /// The points of a line: `from`, the bends, `to`.
     pub fn points(&self) -> Vec<Point> {
         std::iter::once(self.from).chain(self.mid.iter().copied()).chain(std::iter::once(self.to)).collect()
+    }
+
+    /// A line or freehand stroke whose ends meet, so that it can be filled (as Excalidraw).
+    pub fn loops(&self) -> bool {
+        matches!(self.shape, Shape::Line | Shape::Pen) && !self.mid.is_empty() && self.from.distance(self.to) <= 8.0
     }
 
     /// The line through the points as `points` gives them, without any wobble.

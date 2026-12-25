@@ -46,6 +46,10 @@ fn build(e: &Element, letters: bool) -> shapes::Element {
     let mut fill_rng = Rng::new(e.seed ^ 0x5EED);
     let mut items = Vec::new();
     let mut outline = BezPath::new();
+    // under the line or stroke, whichever way that is drawn
+    if style.fill != Fill::None && e.loops() {
+        items.push(crate::closed::fill(e, &mut fill_rng));
+    }
     if e.shape == Shape::Text {
         let letters = crate::text::outline(&e.text, style.face, style.size, e.rect().origin(), style.align.part(e.shape));
         items.push(Item { path: letters, paint: Paint::Solid, color: style.stroke });

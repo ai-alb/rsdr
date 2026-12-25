@@ -12,6 +12,7 @@ mod boxtext;
 mod canvas;
 mod chart;
 mod clip;
+mod closed;
 mod convert;
 mod copy;
 mod crop;

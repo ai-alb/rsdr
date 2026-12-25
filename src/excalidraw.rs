@@ -274,7 +274,6 @@ impl<'a> Reading<'a> {
                     () => LineShape::Straight,
                 };
                 style.round = false;
-                style.fill = Fill::None;
                 let shape = if kind == "arrow" { Shape::Arrow } else { Shape::Line };
                 if shape == Shape::Arrow {
                     style.tail = head(string(v, "startArrowhead"));
@@ -306,7 +305,6 @@ impl<'a> Reading<'a> {
                 };
                 style.width = (style.width * factor).clamp(UNSEEN, 400.0);
                 style.pressure = pressure;
-                style.fill = Fill::None;
                 style.dash = Dash::Solid;
                 let mut e = blank(Shape::Pen, first, last, style);
                 if all.len() > 2 {
@@ -361,7 +359,7 @@ impl<'a> Reading<'a> {
         // no transparent outline here: make it too thin to see, or give it the fill's colour
         if stroke.is_none() && !matches!(e.shape, Shape::Text | Shape::Image) {
             match background {
-                Some(fill) if !e.shape.is_box() || e.style.fill == Fill::Hatch => e.style.stroke = fill,
+                Some(fill) if !(e.shape.is_box() || e.loops()) || e.style.fill == Fill::Hatch => e.style.stroke = fill,
                 _ => {
                     e.style.width = UNSEEN;
                     e.style.dash = Dash::Solid;

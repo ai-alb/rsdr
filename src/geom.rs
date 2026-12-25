@@ -49,6 +49,9 @@ pub fn hit(e: &Element, p: Point, tolerance: f64) -> bool {
         if !e.text.is_empty() && crate::label::area(e).contains(p) {
             return true;
         }
+        if e.style.fill != Fill::None && e.loops() && crate::closed::holds(e, p) {
+            return true;
+        }
         if e.mid.is_empty() {
             return to_segment(p, e.from, e.to) <= reach;
         }
@@ -56,6 +59,9 @@ pub fn hit(e: &Element, p: Point, tolerance: f64) -> bool {
     }
     let p = if e.angle == 0.0 { p } else { e.turn().inverse() * p };
     if e.shape == Shape::Pen {
+        if e.style.fill != Fill::None && e.loops() && crate::closed::holds(e, p) {
+            return true;
+        }
         if e.mid.is_empty() {
             return to_segment(p, e.from, e.to) <= reach;
         }
