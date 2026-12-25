@@ -9,10 +9,11 @@ use eframe::{egui, egui_wgpu::RenderState, wgpu};
 use vello_common::kurbo::{Affine, BezPath, Rect, Stroke};
 use vello::OverflowState;
 use vello_common::peniko::Color;
-use vello::peniko::{Blob, ImageAlphaType, ImageBrush, ImageData, ImageFormat};
+use vello::peniko::ImageBrush;
 
 use crate::doc::{self, Document};
-use crate::picture::{self, Copies, Pixels};
+use crate::picture::{self, Copies};
+use crate::play::{self, Decoded, Players};
 use crate::sketch;
 use crate::theme;
 use crate::view::grid_lines;
@@ -36,10 +37,6 @@ const SETTLE: u8 = 3;
 
 fn unit() -> Rect {
     Rect::new(0.0, 0.0, 1.0, 1.0)
-}
-
-fn image_data(p: Pixels) -> ImageData {
-    ImageData { data: Blob::from(p.rgba), format: ImageFormat::Rgba8, alpha_type: ImageAlphaType::Alpha, width: p.width, height: p.height }
 }
 
 /// The last drawn frame, for the menu.
@@ -77,7 +74,9 @@ pub struct Canvas {
     /// The last frame was drawn with `vello_gpu` for that reason.
     pub fallback: bool,
     /// Decoded pictures.
-    pub pictures: Copies<ImageData>,
+    pub pictures: Copies<Decoded>,
+    /// The animations among those in view.
+    players: Players,
     /// The pictures drawn in the last frame and the side asked of each.
     drawn: HashMap<u64, u32>,
     /// Frames still to draw after the pictures changed. The atlas frees an old copy only after
@@ -128,10 +127,12 @@ impl Canvas {
             self.settle -= 1;
             redraw = true;
         }
-        if self.pictures.poll(image_data) {
+        if self.pictures.poll(play::keep) {
             self.settle = SETTLE;
             redraw = true;
         }
+        // the next frame of an animation is due
+        redraw |= self.players.wait().is_some_and(|wait| wait.is_zero());
         if !redraw && self.last == Some((view, revision, grid.is_some())) {
             return Some(id);
         }
@@ -178,6 +179,11 @@ impl Canvas {
         self.settle > 0 || self.vello.as_ref().is_some_and(|r| r.overflow_pending())
     }
 
+    /// How long until an animation in view changes.
+    pub fn wait(&self) -> Option<std::time::Duration> {
+        self.players.wait()
+    }
+
     /// Number of elements in the drawing.
     pub fn total(&self) -> usize {
         self.elements.len()
@@ -202,6 +208,8 @@ impl Canvas {
     }
 
     fn draw_gpu(&mut self, rs: &RenderState, view: Affine, lines: Option<(BezPath, f64)>) -> Times {
+        // pictures are grey boxes here: nothing moves
+        self.players.begin();
         let Some(t) = self.target.as_mut() else { return Times::default() };
         let start = Instant::now();
         let shown = visible(&self.elements, view, t.size.0.into(), t.size.1.into());
@@ -246,6 +254,8 @@ impl Canvas {
             })
             .collect();
         let sides = self.pictures.sides(&pictures);
+        self.players.begin();
+        self.players.keep_only(renderer, &sides);
         for &i in &shown {
             let at = self.elements[i].transform(view);
             let cut = crate::frames::cut(&self.sources, &self.sources[i]);
@@ -255,7 +265,11 @@ impl Canvas {
             'one: {
             if let Some((picture, frame)) = &self.elements[i].picture {
                 match self.pictures.get(picture, sides[&picture.id]) {
-                    Some(image) => {
+                    Some(copy) => {
+                        let image = match copy {
+                            Decoded::Still(image) => image,
+                            Decoded::Moving(film) => self.players.image(rs, renderer, picture.id, &film),
+                        };
                         let (wide, high) = (f64::from(image.width), f64::from(image.height));
                         let pixels = Affine::scale_non_uniform(1.0 / wide, 1.0 / high);
                         let brush = ImageBrush::new(image).multiply_alpha(self.elements[i].alpha);

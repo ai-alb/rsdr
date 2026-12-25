@@ -240,6 +240,9 @@ impl eframe::App for App {
                     let uv = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
                     ui.painter().image(id, rect, uv, egui::Color32::WHITE);
                 }
+                if let Some(wait) = self.canvas.wait() {
+                    ui.ctx().request_repaint_after(wait);
+                }
                 let guides = self.draft.as_ref().map_or_else(|| self.selection.guides(), Draft::guides);
                 if let Tool::Crop(id) = self.tool {
                     if let Some(e) = self.drawing.elements.iter().find(|e| e.id == id) {

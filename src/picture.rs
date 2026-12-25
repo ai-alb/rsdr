@@ -9,6 +9,7 @@ use std::sync::Arc;
 mod avif;
 mod cut;
 pub mod encode;
+pub mod film;
 mod jxl;
 mod moving;
 pub mod origin;
@@ -184,6 +185,15 @@ impl Picture {
         }
     }
 
+    /// What the canvas draws: every frame of an animation, else the pixels.
+    fn copy(&self, side: u32) -> Result<Pixels, String> {
+        if let Some(film) = film::read(&self.bytes, side) {
+            return Ok(Pixels { width: film.width, height: film.height, rgba: Vec::new(), film: Some(film) });
+        }
+        let (width, height, rgba) = self.pixels(side)?;
+        Ok(Pixels { width, height, rgba, film: None })
+    }
+
     /// The pixels as drawn: turned as the file says, neither side over `side`, four bytes
     /// each. A GIF gives its first frame. An SVG is drawn with its longest side at `side`.
     pub fn pixels(&self, side: u32) -> Result<(u32, u32, Vec<u8>), String> {
@@ -253,6 +263,8 @@ pub struct Pixels {
     pub width: u32,
     pub height: u32,
     pub rgba: Vec<u8>,
+    /// An animation: its frames, and `rgba` is empty.
+    pub film: Option<film::Film>,
 }
 
 struct Held<T> {
@@ -346,8 +358,7 @@ impl<T: Clone> Copies<T> {
             let (picture, sent, wake) = (picture.clone(), self.sent.clone(), self.wake.clone());
             let work = move || {
                 // a decoder that panics on a bad file must still answer
-                let pixels = std::panic::catch_unwind(|| picture.pixels(side)).ok().and_then(Result::ok);
-                let pixels = pixels.map(|(width, height, rgba)| Pixels { width, height, rgba });
+                let pixels = std::panic::catch_unwind(|| picture.copy(side)).ok().and_then(Result::ok);
                 // nobody is listening if the app has closed
                 let _ = sent.send((picture.id, side, pixels));
                 wake();
@@ -373,7 +384,7 @@ impl<T: Clone> Copies<T> {
                 // is not tried again
                 if held.side == side {
                     if let Some(pixels) = pixels {
-                        held.bytes = pixels.rgba.len();
+                        held.bytes = pixels.rgba.len() + pixels.film.as_ref().map_or(0, film::Film::bytes);
                         held.copy = Some(keep(pixels));
                     }
                 }

@@ -68,7 +68,7 @@ pub fn stored(bytes: &[u8]) -> Result<DynamicImage, String> {
 
 /// The first frame in the colours it is stored in, sixteen bits for each channel.
 pub fn stored_deep(bytes: &[u8]) -> Result<DynamicImage, String> {
-    draw(&open(bytes)?, true)
+    draw(&open(bytes)?, 0, true).map(|d| d.0)
 }
 
 /// The first frame at the depth of the source, and the profile that says what its samples
@@ -82,7 +82,7 @@ pub fn full(bytes: &[u8]) -> Result<(DynamicImage, Option<Vec<u8>>), String> {
         image.request_color_encoding(EnumColourEncoding::srgb(RenderingIntent::Relative));
     }
     let profile = own.then(|| image.rendered_icc());
-    Ok((draw(&image, deep)?, profile))
+    Ok((draw(&image, 0, deep)?.0, profile))
 }
 
 /// Whether there is more than one frame.
@@ -95,11 +95,36 @@ fn render(bytes: &[u8], screen: bool) -> Result<DynamicImage, String> {
     if screen && !image.pixel_format().is_grayscale() {
         image.request_color_encoding(EnumColourEncoding::srgb(RenderingIntent::Relative));
     }
-    draw(&image, false)
+    draw(&image, 0, false).map(|d| d.0)
 }
 
-fn draw(image: &JxlImage, deep: bool) -> Result<DynamicImage, String> {
-    let render = image.render_frame(0).map_err(|e| format!("the JXL cannot be drawn: {e}"))?;
+/// Every frame of an animation in the colours of the screen, with its time in milliseconds,
+/// given to `take` until it says no. Returns the plays, 0 for ever; `None` for a still picture.
+pub fn frames(bytes: &[u8], take: &mut dyn FnMut(DynamicImage, u64) -> bool) -> Option<u32> {
+    let mut image = open(bytes).ok()?;
+    let count = image.num_loaded_keyframes();
+    if count < 2 {
+        return None;
+    }
+    let animation = image.image_header().metadata.animation.as_ref()?;
+    let (per_second, over, plays) = (u64::from(animation.tps_numerator.max(1)), u64::from(animation.tps_denominator), animation.num_loops);
+    if !image.pixel_format().is_grayscale() {
+        image.request_color_encoding(EnumColourEncoding::srgb(RenderingIntent::Relative));
+    }
+    for at in 0..count {
+        let Ok((frame, ticks)) = draw(&image, at, false) else { break };
+        // as for a GIF, a time of next to nothing is a tenth of a second
+        let ms = u64::from(ticks) * 1000 * over / per_second;
+        if !take(frame, if ms <= 10 { 100 } else { ms }) {
+            break;
+        }
+    }
+    Some(plays)
+}
+
+/// One frame and how many ticks it is shown.
+fn draw(image: &JxlImage, at: usize, deep: bool) -> Result<(DynamicImage, u32), String> {
+    let render = image.render_frame(at).map_err(|e| format!("the JXL cannot be drawn: {e}"))?;
     let mut stream = render.stream();
     let (width, height, channels) = (stream.width(), stream.height(), stream.channels());
     let length = width as usize * height as usize * channels as usize;
@@ -124,5 +149,6 @@ fn draw(image: &JxlImage, deep: bool) -> Result<DynamicImage, String> {
             _ => return Err("this kind of JXL colour is not supported".into()),
         }
     };
-    made.ok_or_else(|| "the decoded JXL is incomplete".into())
+    let made = made.ok_or("the decoded JXL is incomplete")?;
+    Ok((made, render.duration()))
 }

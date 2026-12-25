@@ -49,6 +49,7 @@ mod note;
 mod overlay;
 mod panel;
 mod picture;
+mod play;
 mod png;
 mod recognise;
 mod pointing;

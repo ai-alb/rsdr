@@ -14,7 +14,7 @@ const MOST_FRAMES: u64 = 2 * 1024 * 1024 * 1024;
 
 /// A frame time in hundredths of a second, as a GIF counts. A GIF time of 0 or 1 is shown as
 /// 10 by browsers, and a JXL frame of no time would not be shown at all.
-fn hundredths(numerator: u32, denominator: u32) -> u32 {
+pub(super) fn hundredths(numerator: u32, denominator: u32) -> u32 {
     let per = u64::from(denominator.max(1)) * 10;
     let time = u32::try_from((u64::from(numerator) + per / 2) / per).unwrap_or(u32::MAX);
     if time <= 1 { 10 } else { time }
