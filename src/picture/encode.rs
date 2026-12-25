@@ -43,7 +43,7 @@ pub const CRASHED: &str = "the encoder crashed";
 const DISTANCE: f32 = 1.0;
 /// The encoder needs many times the picture's size in memory: past this it refuses, and the
 /// picture stays as it was.
-const MOST_MEMORY: u64 = 8 * 1024 * 1024 * 1024;
+pub(super) const MOST_MEMORY: u64 = 8 * 1024 * 1024 * 1024;
 
 /// The smaller JPEG XL picture and the bytes it saves, or why the picture is kept as it is.
 /// `would`: set to the size of the JXL when that is why it is kept.

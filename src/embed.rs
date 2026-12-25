@@ -26,10 +26,12 @@ pub(crate) fn crc(bytes: &[u8]) -> u32 {
 }
 
 /// The elements as they go into an exported picture: a cropped picture as the part that shows,
-/// and no picture with its EXIF, text or file name.
-pub fn clean(elements: &[Arc<Element>]) -> Result<Vec<Arc<Element>>, String> {
+/// and no picture with its EXIF, text or file name. The number is of animations too large to
+/// cut as such, which have only their first frame.
+pub fn clean(elements: &[Arc<Element>]) -> Result<(Vec<Arc<Element>>, usize), String> {
+    let mut stills = 0;
     let mut made: HashMap<(u64, Option<[u64; 4]>), (Arc<Picture>, bool)> = HashMap::new();
-    elements
+    let shapes = elements
         .iter()
         .map(|e| {
             let Some(picture) = &e.picture else { return Ok(e.clone()) };
@@ -37,7 +39,8 @@ pub fn clean(elements: &[Arc<Element>]) -> Result<Vec<Arc<Element>>, String> {
             let (new, cut) = match made.get(&key) {
                 Some(done) => Clone::clone(done),
                 None => {
-                    let (new, cut) = picture.cleaned(e.crop).map_err(|why| format!("{}: {why}", picture.label()))?;
+                    let (new, cut, stilled) = picture.cleaned(e.crop).map_err(|why| format!("{}: {why}", picture.label()))?;
+                    stills += usize::from(stilled);
                     let done = (Arc::new(new), cut);
                     made.insert(key, done.clone());
                     done
@@ -50,7 +53,8 @@ pub fn clean(elements: &[Arc<Element>]) -> Result<Vec<Arc<Element>>, String> {
             }
             Ok(Arc::new(element))
         })
-        .collect()
+        .collect::<Result<_, String>>()?;
+    Ok((shapes, stills))
 }
 
 /// Put `scene` into the PNG file `bytes`, ahead of its closing chunk.

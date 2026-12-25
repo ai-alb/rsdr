@@ -6,6 +6,7 @@ use std::io::Cursor;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
 
+mod anim;
 mod avif;
 mod cut;
 pub mod encode;

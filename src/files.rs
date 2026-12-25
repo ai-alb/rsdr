@@ -49,7 +49,9 @@ pub(crate) fn file_bytes(elements: &[Arc<Element>], area: Option<vello_common::k
     if !choice.embed || !matches!(kind, Ask::Svg | Ask::Word | Ask::Png) {
         return Ok((bytes, more));
     }
-    let scene = format::write(&crate::embed::clean(elements)?);
+    let (shapes, stills) = crate::embed::clean(elements)?;
+    let more = if stills > 0 { format!("{more}; animations too large to cut, first frame only in the embedded drawing: {stills}") } else { more };
+    let scene = format::write(&shapes);
     let bytes = match kind {
         Ask::Png => crate::embed::png(bytes, &scene)?,
         _ => crate::embed::svg(String::from_utf8(bytes).map_err(|e| e.to_string())?, &scene).into_bytes(),

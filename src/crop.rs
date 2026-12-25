@@ -53,6 +53,8 @@ struct Part {
 struct Cut {
     part: Part,
     new: Result<Arc<Picture>, String>,
+    /// An animation too large to cut as one: `new` is its first frame.
+    stilled: bool,
 }
 
 pub fn window(e: &Element) -> Window {
@@ -264,7 +266,8 @@ impl App {
         if parts.is_empty() {
             return;
         }
-        let moving = parts.iter().any(|part| part.old.moves());
+        // an animated PNG does not play here, and is cut to its first frame
+        let moving = parts.iter().any(|part| part.old.moves() && !part.old.stays_moving());
         if moving && !crate::files::yes("An animated picture keeps only its first frame when the hidden parts are deleted. Delete them?".into()) {
             return;
         }
@@ -277,9 +280,10 @@ impl App {
                 .into_iter()
                 .map(|part| {
                     // a panic in a decoder leaves that picture as it was
-                    let run = std::panic::AssertUnwindSafe(|| part.old.cut(part.window).and_then(Picture::new));
-                    let new = crate::picture::caught(run).unwrap_or_else(|_| Err("the picture could not be read".into()));
-                    Cut { part, new: new.map(Arc::new) }
+                    let run = std::panic::AssertUnwindSafe(|| part.old.cut_moving(part.window).and_then(|(bytes, stilled)| Ok((Picture::new(bytes)?, stilled))));
+                    let made = crate::picture::caught(run).unwrap_or_else(|_| Err("the picture could not be read".into()));
+                    let stilled = made.as_ref().is_ok_and(|(_, stilled)| *stilled);
+                    Cut { part, new: made.map(|(new, _)| Arc::new(new)), stilled }
                 })
                 .collect();
             // the app may be closing
@@ -317,11 +321,16 @@ impl App {
             self.files.note = "Crop not applied: another drawing was opened meanwhile".into();
             return;
         }
+        let stills = cuts.iter().filter(|c| c.stilled).count();
+        if stills > 0 && !crate::files::yes(format!("Animations too large to stay animated: {stills}. Only the first frame of each would be kept. Delete the hidden parts?").into()) {
+            self.files.note = "Crop not applied".into();
+            return;
+        }
         let (mut was, mut now, mut cut, mut kept, mut failed) = (0, 0, 0, 0, None);
         self.edit(|_, drawing| {
             let mut changed = false;
             let elements = Arc::make_mut(&mut drawing.elements);
-            for Cut { part, new } in cuts {
+            for Cut { part, new, .. } in cuts {
                 // the shape may have been removed, locked or cropped again since
                 let same = |e: &&mut Arc<Element>| e.id == part.id && !e.locked && e.crop == Some(part.window) && e.picture.as_ref().is_some_and(|p| p.id == part.old.id);
                 let Some(slot) = elements.iter_mut().find(same) else {

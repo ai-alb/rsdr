@@ -11,13 +11,15 @@ const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 
 impl Picture {
     /// The same picture without EXIF, text and file name, cut to `window` if there is one.
-    /// The flag says whether it was cut. An SVG stays as it is.
-    pub fn cleaned(&self, window: Option<[f64; 4]>) -> Result<(Self, bool), String> {
+    /// The first flag says whether it was cut, the second that it was an animation too large to
+    /// cut as one. An SVG stays as it is.
+    pub fn cleaned(&self, window: Option<[f64; 4]>) -> Result<(Self, bool, bool), String> {
         if self.vector {
-            return Ok((Self::new(self.bytes.clone())?, false));
+            return Ok((Self::new(self.bytes.clone())?, false, false));
         }
         if let Some(window) = window {
-            return Ok((Self::new(self.cut(window)?)?, true));
+            let (bytes, stilled) = self.cut_moving(window)?;
+            return Ok((Self::new(bytes)?, true, stilled));
         }
         // a JXL made from a JPEG holds all that the JPEG did
         let jpeg = if jxl::is_jxl(&self.bytes) { jxl::rebuilt_jpeg(&self.bytes) } else { None };
@@ -28,7 +30,7 @@ impl Picture {
             None if jpeg.is_some() || matches!(self.kind(), "JPG" | "PNG") => self.cut([0.0, 0.0, 1.0, 1.0])?,
             None => self.bytes.clone(),
         };
-        Ok((Self::new(bytes)?, false))
+        Ok((Self::new(bytes)?, false, false))
     }
 }
 

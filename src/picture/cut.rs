@@ -7,7 +7,7 @@ use image::{DynamicImage, ImageDecoder, ImageEncoder, ImageFormat};
 use super::{avif, decoder, encode, jxl, moving, Picture};
 
 impl Picture {
-    /// Whether this is an animation, of which a cut keeps only the first frame.
+    /// Whether this is an animation, of which `cut` keeps only the first frame.
     pub fn moves(&self) -> bool {
         if jxl::is_jxl(&self.bytes) {
             return jxl::moves(&self.bytes);
@@ -46,10 +46,7 @@ impl Picture {
     /// a PNG: nothing of the rest is in it.
     pub fn cut(&self, [l, t, r, b]: [f64; 4]) -> Result<Vec<u8>, String> {
         let (image, profile) = self.full()?;
-        let (w, h) = (image.width(), image.height());
-        let edge = |share: f64, size: u32| (share * f64::from(size)).round() as u32;
-        let (x, y) = (edge(l, w).min(w.saturating_sub(1)), edge(t, h).min(h.saturating_sub(1)));
-        let (wide, high) = (edge(r, w).saturating_sub(x).clamp(1, w - x), edge(b, h).saturating_sub(y).clamp(1, h - y));
+        let (x, y, wide, high) = rect([l, t, r, b], image.width(), image.height());
         let part = image.crop_imm(x, y, wide, high);
         let mut png = Vec::new();
         let mut encoder = PngEncoder::new(&mut png);
@@ -60,6 +57,14 @@ impl Picture {
         part.write_with_encoder(encoder).map_err(|e| e.to_string())?;
         Ok(png)
     }
+}
+
+/// The pixels of a picture of `w` by `h` that `window` takes: left, top, width, height.
+pub(super) fn rect([l, t, r, b]: [f64; 4], w: u32, h: u32) -> (u32, u32, u32, u32) {
+    let edge = |share: f64, size: u32| (share * f64::from(size)).round() as u32;
+    let (x, y) = (edge(l, w).min(w.saturating_sub(1)), edge(t, h).min(h.saturating_sub(1)));
+    let (wide, high) = (edge(r, w).saturating_sub(x).clamp(1, w - x), edge(b, h).saturating_sub(y).clamp(1, h - y));
+    (x, y, wide, high)
 }
 
 /// Whether the profile's colour space, at byte 16 of its header, is that of the pixels.

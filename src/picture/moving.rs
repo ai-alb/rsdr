@@ -11,7 +11,7 @@ use jxl_encoder::{AnimationFrame, AnimationParams, Limits, LosslessConfig, Pixel
 use super::{encode, jxl, webp};
 
 /// Most bytes of all frames held at once, four for each pixel.
-const MOST_FRAMES: u64 = 2 * 1024 * 1024 * 1024;
+pub(super) const MOST_FRAMES: u64 = 2 * 1024 * 1024 * 1024;
 
 /// A frame time in hundredths of a second, as a GIF counts. A GIF time of 0 or 1 is shown as
 /// 10 by browsers, and a JXL frame of no time would not be shown at all.
@@ -66,9 +66,15 @@ pub fn from_gif(bytes: &[u8], limits: &Limits, would: &mut usize) -> Result<Opti
     if frames.len() < 2 {
         return Ok(None);
     }
+    smallest((width, height), &mut frames, opaque, plays, limits, bytes.len(), would).map(Some)
+}
+
+/// The smaller of the animated JXL and WebP of `frames` (four bytes a pixel, times in hundredths
+/// of a second), only if it is under `most` bytes and reads back the same.
+pub(super) fn smallest((width, height): (u32, u32), frames: &mut [(Vec<u8>, u32)], opaque: bool, plays: u32, limits: &Limits, most: usize, would: &mut usize) -> Result<Vec<u8>, &'static str> {
     // no see-through anywhere: three channels are smaller than four
     let (layout, channels) = if opaque {
-        for (pixels, _) in &mut frames {
+        for (pixels, _) in frames.iter_mut() {
             *pixels = pixels.chunks_exact(4).flat_map(|p| [p[0], p[1], p[2]]).collect();
         }
         (PixelLayout::Rgb8, 3)
@@ -76,10 +82,9 @@ pub fn from_gif(bytes: &[u8], limits: &Limits, would: &mut usize) -> Result<Opti
         (PixelLayout::Rgba8, 4)
     };
     // the two are made at once, so that trying both takes no longer than the slower one
-    let most = bytes.len();
     let mut as_jxl = 0;
     let (from_jxl, from_webp) = std::thread::scope(|scope| {
-        let frames = &frames;
+        let frames = &*frames;
         let other = std::thread::Builder::new().name(super::THREAD.into()).spawn_scoped(scope, move || {
             super::caught(std::panic::AssertUnwindSafe(|| webp::animation(width, height, frames, channels, plays, most))).ok().flatten()
         });
@@ -88,8 +93,8 @@ pub fn from_gif(bytes: &[u8], limits: &Limits, would: &mut usize) -> Result<Opti
         (from_jxl, other.ok().and_then(|thread| thread.join().ok()).flatten())
     });
     match (from_jxl, from_webp) {
-        (Ok(a), Some(Ok(b))) => Ok(Some(if b.len() < a.len() { b } else { a })),
-        (Ok(out), _) | (Err(_), Some(Ok(out))) => Ok(Some(out)),
+        (Ok(a), Some(Ok(b))) => Ok(if b.len() < a.len() { b } else { a }),
+        (Ok(out), _) | (Err(_), Some(Ok(out))) => Ok(out),
         (Err(why), other) => {
             if why == encode::NOT_SMALLER {
                 *would = match other {
