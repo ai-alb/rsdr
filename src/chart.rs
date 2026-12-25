@@ -1,9 +1,11 @@
-//! Copied spreadsheet cells as a bar or line chart made of ordinary shapes, all in one group.
+//! Copied spreadsheet cells as a bar, line or radar chart made of ordinary shapes, all in one group.
 //! Reading the cells and the sizes follow Excalidraw's `charts/`.
 
 use std::sync::Arc;
 
 use vello_common::kurbo::{Point, Vec2};
+
+mod radar;
 
 use crate::doc::{Dash, Element, Fill, Head, LineShape, Rgb, Shape, Style, VAlign};
 
@@ -31,6 +33,7 @@ const COLOURS: [Rgb; 6] = [[28, 126, 214], [224, 49, 49], [47, 158, 68], [240, 1
 pub enum Kind {
     Bar,
     Line,
+    Radar,
 }
 
 #[derive(Debug)]
@@ -195,24 +198,25 @@ impl Made {
         e.text = text.to_owned();
         e
     }
+
+    /// A swatch and a name for each series, in a row with its middle at `x`, `y`.
+    fn legend(&mut self, table: &Table, x: f64, y: f64, letters: f64, plain: Style) {
+        let wide: Vec<f64> = table.series.iter().map(|s| crate::text::measure(&s.0, plain.face, letters).x + GAP * 4.0).collect();
+        let mut x = x - wide.iter().sum::<f64>() / 2.0;
+        for (s, (title, _)) in table.series.iter().enumerate() {
+            let colour = COLOURS[s % COLOURS.len()];
+            let own = Style { stroke: colour, fill_color: colour, fill: Fill::Solid, ..plain };
+            self.add(Shape::Rectangle, Point::new(x, y - GAP / 2.0), Point::new(x + GAP, y + GAP / 2.0), own);
+            self.text(title, Point::new(x + GAP * 1.5, y), (0.0, 0.5), plain);
+            x += wide[s];
+        }
+    }
 }
 
-/// The chart around the origin, and whether something is shown other than as given.
+/// The chart around the origin, and what to say when something is shown other than as given.
 /// `style`: that of new shapes.
-pub fn shapes(text: &str, kind: Kind, style: Style) -> Result<(Vec<Element>, bool), &'static str> {
+pub fn shapes(text: &str, kind: Kind, style: Style) -> Result<(Vec<Element>, Option<&'static str>), &'static str> {
     let table = table(text)?;
-    let count = table.series.len();
-    let extra = (PER_SERIES * (count.saturating_sub(1)) as f64).min(MOST_EXTRA);
-    let (slot, height) = match kind {
-        Kind::Bar => (SLOT + extra, HEIGHT),
-        Kind::Line => (LINE_SLOT + extra, LINE_HEIGHT),
-    };
-    let step = slot + GAP;
-    let width = step * table.labels.len() as f64 + GAP;
-    let below_zero = table.series.iter().any(|s| s.1.iter().any(|&v| v < 0.0));
-    let most = table.series.iter().flat_map(|s| s.1.iter().copied()).fold(0.0, f64::max);
-    let scale = if most > 0.0 { height / most } else { 0.0 };
-
     let plain = Style {
         fill: Fill::None,
         dash: Dash::Solid,
@@ -227,8 +231,26 @@ pub fn shapes(text: &str, kind: Kind, style: Style) -> Result<(Vec<Element>, boo
         ..style
     };
     let faint = Style { dash: Dash::Dotted, opacity: style.opacity / 3, ..plain };
-    let top = -height - GAP;
     let mut out = Made(Vec::new());
+    let below_zero = table.series.iter().any(|s| s.1.iter().any(|&v| v < 0.0));
+    let clipped = below_zero.then_some("values below zero are shown as zero");
+    if kind == Kind::Radar {
+        let log = radar::draw(&mut out, &table, plain, faint)?;
+        return Ok((out.0, clipped.or(log.then_some("values are on a log scale"))));
+    }
+
+    let count = table.series.len();
+    let extra = (PER_SERIES * (count.saturating_sub(1)) as f64).min(MOST_EXTRA);
+    let (slot, height) = match kind {
+        Kind::Bar => (SLOT + extra, HEIGHT),
+        Kind::Line | Kind::Radar => (LINE_SLOT + extra, LINE_HEIGHT),
+    };
+    let step = slot + GAP;
+    let width = step * table.labels.len() as f64 + GAP;
+    let most = table.series.iter().flat_map(|s| s.1.iter().copied()).fold(0.0, f64::max);
+    let scale = if most > 0.0 { height / most } else { 0.0 };
+
+    let top = -height - GAP;
 
     // axes, and a line at the largest value
     out.add(Shape::Line, Point::ZERO, Point::new(width, 0.0), plain);
@@ -259,7 +281,7 @@ pub fn shapes(text: &str, kind: Kind, style: Style) -> Result<(Vec<Element>, boo
                     }
                 }
             }
-            Kind::Line => {
+            Kind::Line | Kind::Radar => {
                 let points: Vec<Point> = values.iter().enumerate().map(|(i, &v)| Point::new(middle(i), -v.max(0.0) * scale)).collect();
                 if let [first, between @ .., last] = points.as_slice() {
                     let line = out.add(Shape::Line, *first, *last, Style { fill: Fill::None, width: 2.0, ..own });
@@ -294,18 +316,9 @@ pub fn shapes(text: &str, kind: Kind, style: Style) -> Result<(Vec<Element>, boo
 
     // which colour is which
     if count > 1 {
-        let y = bottom + GAP * 2.0;
-        let wide: Vec<f64> = table.series.iter().map(|s| crate::text::measure(&s.0, style.face, LETTERS).x + GAP * 4.0).collect();
-        let mut x = width / 2.0 - wide.iter().sum::<f64>() / 2.0;
-        for (s, (title, _)) in table.series.iter().enumerate() {
-            let colour = COLOURS[s % COLOURS.len()];
-            let own = Style { stroke: colour, fill_color: colour, fill: Fill::Solid, ..plain };
-            out.add(Shape::Rectangle, Point::new(x, y - GAP / 2.0), Point::new(x + GAP, y + GAP / 2.0), own);
-            out.text(title, Point::new(x + GAP * 1.5, y), (0.0, 0.5), plain);
-            x += wide[s];
-        }
+        out.legend(&table, width / 2.0, bottom + GAP * 2.0, LETTERS, plain);
     }
-    Ok((out.0, below_zero))
+    Ok((out.0, clipped))
 }
 
 impl crate::app::App {
@@ -317,10 +330,13 @@ impl crate::app::App {
         let text: Result<String, _> = clipboard_win::get_clipboard(clipboard_win::formats::Unicode);
         let made = text.map_err(|_| "the clipboard holds no text").and_then(|t| shapes(&t, kind, self.style));
         match made {
-            Ok((made, below_zero)) => {
+            Ok((made, note)) => {
                 let made: Vec<Arc<Element>> = made.into_iter().map(Arc::new).collect();
                 self.place_copies(made.iter().map(|e| Element::clone(e)).collect(), Some(at));
-                self.files.note = if below_zero { "Chart pasted; values below zero are shown as zero" } else { "Chart pasted" }.into();
+                self.files.note = match note {
+                    Some(note) => format!("Chart pasted; {note}").into(),
+                    None => "Chart pasted".into(),
+                };
             }
             Err(why) => self.files.note = format!("Not pasted: {why}").into(),
         }

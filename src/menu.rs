@@ -153,6 +153,9 @@ impl App {
         if line(ui, "Paste as line chart", "") {
             self.paste_chart(at, Kind::Line);
         }
+        if line(ui, "Paste as radar chart", "") {
+            self.paste_chart(at, Kind::Radar);
+        }
         if line(ui, "Select all", &self.keymap.label(Act::SelectAll)) {
             self.select_all();
         }
