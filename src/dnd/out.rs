@@ -20,7 +20,7 @@ use windows_core::PCWSTR;
 use crate::picture::origin::{self, Origin};
 use crate::picture::Picture;
 
-/// Exported files older than this are removed; a newer one may still be waiting to be pasted.
+/// While running, files older than this are removed; a newer one may still be waiting to be pasted.
 const KEEP: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
 /// Where the pictures going out are written.
@@ -28,16 +28,19 @@ fn temp() -> PathBuf {
     std::env::temp_dir().join("rsdraw-pictures")
 }
 
-/// Remove what was written there longer than `KEEP` ago.
-pub fn sweep() {
+/// Remove what was written there longer than `keep` ago, or everything with `None`.
+/// Returns whether all of that is gone.
+pub fn sweep(keep: Option<Duration>) -> bool {
+    let mut all = true;
     for old in std::fs::read_dir(temp()).into_iter().flatten().flatten() {
         // a folder's own date is when it was last written to; the file in it has an older one
-        let stale = old.metadata().and_then(|m| m.modified()).is_ok_and(|at| at.elapsed().is_ok_and(|age| age > KEEP));
+        let stale = keep.is_none_or(|k| old.metadata().and_then(|m| m.modified()).is_ok_and(|at| at.elapsed().is_ok_and(|age| age > k)));
         if stale {
             // one that is in use stays until next time; loose files are from earlier versions
-            let _ = std::fs::remove_dir_all(old.path()).or_else(|_| std::fs::remove_file(old.path()));
+            all &= std::fs::remove_dir_all(old.path()).or_else(|_| std::fs::remove_file(old.path())).is_ok();
         }
     }
+    all
 }
 
 /// Write each picture to a temporary file with the name and dates of the one it came from,
@@ -45,7 +48,7 @@ pub fn sweep() {
 fn files(pictures: &[Arc<Picture>]) -> Result<Vec<PathBuf>, String> {
     let folder = temp();
     std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
-    sweep();
+    sweep(Some(KEEP));
     pictures
         .iter()
         .map(|p| {

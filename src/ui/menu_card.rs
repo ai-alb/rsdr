@@ -169,6 +169,7 @@ impl App {
             self.chrome.help = true;
         }
         self.reset_line(ui);
+        self.clear_temp_line(ui);
         widgets::divider(ui);
         // saved or not at the left, how much there is at the right
         ui.horizontal(|ui| {
@@ -203,6 +204,17 @@ impl App {
             }
             if ui.add(egui::Button::new("Keep mine").min_size(vec2(0.0, widgets::BUTTON))).clicked() {
                 self.chrome.reset_sure = false;
+            }
+        });
+    }
+
+    /// `Clear temp pictures`, red: the files written for dragging and copying pictures out.
+    fn clear_temp_line(&mut self, ui: &mut egui::Ui) {
+        let button = egui::Button::new(egui::RichText::new("Clear temp pictures").size(13.0).color(widgets::RED)).min_size(vec2(0.0, widgets::BUTTON));
+        ui.horizontal(|ui| {
+            ui.add_space(8.0);
+            if ui.add(button).on_hover_text("Delete the picture files made for dragging and copying out; a copy not yet pasted elsewhere is lost").clicked() {
+                self.files.note = if crate::dnd::out::sweep(None) { "Temporary pictures deleted" } else { "Some temporary pictures are in use and stay" }.into();
             }
         });
     }
