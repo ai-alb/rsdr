@@ -4,7 +4,7 @@
 use std::f64::consts::{FRAC_PI_2, TAU};
 use std::sync::Arc;
 
-use vello_common::kurbo::{Affine, Point, Vec2};
+use vello_common::kurbo::{Affine, Point, Rect, Vec2};
 
 use crate::doc::{Element, Shape, TEXT_SIZES};
 
@@ -64,6 +64,29 @@ impl Scale {
     }
 }
 
+/// A text given the width its `side` (0 left, 1 right) is dragged to by `by`: the lines wrap
+/// anew. The other side and the top stay where they were on screen.
+pub(super) fn widened(e: &Element, side: usize, by: Vec2) -> Element {
+    let mut new = e.clone();
+    let area = e.rect();
+    // the drag as seen along the text's own sides
+    let along = Affine::rotate(-e.angle) * by.to_point();
+    let sign = if side == 0 { -1.0 } else { 1.0 };
+    // never narrower than one letter's height
+    let width = (area.width() + sign * along.x).max(e.style.size);
+    new.wrap = Some(width);
+    let x = if side == 0 { area.x1 - width } else { area.x0 };
+    (new.from, new.to) = (Point::new(x, area.y0), Point::new(x + width, area.y1));
+    new.fit();
+    if e.angle != 0.0 {
+        // the text turns about its middle, which has moved: hold the far top corner on screen
+        let held = |r: Rect| Point::new(if side == 0 { r.x1 } else { r.x0 }, r.y0);
+        let shift = e.turn() * held(area) - new.turn() * held(new.rect());
+        new = moved_by(&new, shift);
+    }
+    new
+}
+
 /// One element on its own, scaled along its own sides.
 pub(super) fn resized(e: &Element, scale: Scale) -> Element {
     let mut new = if e.shape == Shape::Text {
@@ -92,6 +115,7 @@ fn text_scaled(e: &Element, scale: Scale) -> Element {
     new.style.size = (e.style.size * factor).clamp(TEXT_SIZES.0, TEXT_SIZES.1);
     let factor = new.style.size / e.style.size;
     new.map_points(|p| scale.anchor + (p - scale.anchor) * factor);
+    new.wrap = e.wrap.map(|w| w * factor);
     new.fit();
     new
 }

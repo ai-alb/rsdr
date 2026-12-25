@@ -148,6 +148,7 @@ pub(crate) fn blank(shape: Shape, from: Point, to: Point, style: Style) -> Eleme
         crop: None,
         frame: None,
         outline: None,
+        wrap: None,
     }
 }
 

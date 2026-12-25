@@ -9,6 +9,7 @@ use std::sync::Arc;
 use serde_json::Value;
 use vello_common::kurbo::{Affine, Point, Rect, Size, Vec2};
 
+use crate::format::FAR;
 use crate::doc::{Bind, Dash, Element, Face, Fill, Head, LineShape, Look, Shape, Style, TextAlign, VAlign, MOST_BENDS, MOST_GROUPS, MOST_PINS, TEXT_SIZES};
 use crate::format;
 use crate::links;
@@ -108,6 +109,7 @@ fn blank(shape: Shape, from: Point, to: Point, style: Style) -> Element {
         crop: None,
         frame: None,
         outline: None,
+        wrap: None,
     }
 }
 
@@ -320,6 +322,10 @@ impl<'a> Reading<'a> {
                 e.text = typed(v);
                 if e.text.trim().is_empty() {
                     return None;
+                }
+                // theirs wraps to a set width when it does not size itself
+                if v.get("autoResize").and_then(Value::as_bool) == Some(false) {
+                    e.wrap = number(v, "width").filter(|w| *w > 0.0 && *w <= FAR);
                 }
                 e.fit();
                 // our letters are not quite as wide as theirs: keep the middle

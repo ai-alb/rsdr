@@ -4,7 +4,7 @@
 
 use std::sync::Arc;
 
-use vello_common::kurbo::{Affine, BezPath, CubicBez, Point, Rect, Shape as _};
+use vello_common::kurbo::{Affine, BezPath, CubicBez, Point, Rect, Shape as _, Vec2};
 
 use crate::picture::Picture;
 use crate::shapes::Rgb;
@@ -337,6 +337,8 @@ pub struct Element {
     pub frame: Option<u64>,
     /// Path elements only: the curves, across the unit square.
     pub outline: Option<Arc<crate::vector::Outline>>,
+    /// Text elements only: the width its lines wrap to; `None`: as wide as the longest line.
+    pub wrap: Option<f64>,
 }
 
 /// Most groups one element can be in.
@@ -352,7 +354,11 @@ impl Element {
         if self.shape == Shape::Text {
             let at = self.rect().origin();
             self.from = at;
-            self.to = at + crate::text::measure(&self.text, self.style.face, self.style.size);
+            let (face, size) = (self.style.face, self.style.size);
+            self.to = at + match self.wrap {
+                Some(width) => Vec2::new(width, crate::text::wrapped_height(&self.text, face, size, width)),
+                None => crate::text::measure(&self.text, face, size),
+            };
         }
     }
 

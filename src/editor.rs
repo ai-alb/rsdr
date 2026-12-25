@@ -117,7 +117,7 @@ impl App {
                 self.next_seed += 1;
                 // the pointer is in the middle of the first line
                 let from = at - Vec2::new(0.0, self.style.size * 0.625);
-                let mut element = Element { id, shape: Shape::Text, from, to: from, mid: Vec::new(), angle: 0.0, style: self.style, seed: id, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None, crop: None, frame: None, outline: None };
+                let mut element = Element { id, shape: Shape::Text, from, to: from, mid: Vec::new(), angle: 0.0, style: self.style, seed: id, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None, crop: None, frame: None, outline: None, wrap: None };
                 element.fit();
                 self.drawing.add(element);
                 crate::frames::adopt(std::sync::Arc::make_mut(&mut self.drawing.elements).as_mut_slice(), &[id], Some(at));
@@ -239,8 +239,10 @@ impl App {
         let zoom = self.view.zoom;
         let rect = element.rect();
         // free text grows from its corner; a label is centred in its shape and wraps to it
-        let wrap = (element.shape.is_box() || element.shape.is_line()).then(|| label::room(&element));
-        let origin = match wrap {
+        let room = (element.shape.is_box() || element.shape.is_line()).then(|| label::room(&element));
+        // a text of fixed width wraps too, but from its own corner
+        let wrap = room.or(element.wrap);
+        let origin = match room {
             Some(room) => label::corner(&element, text::wrapped_height(&element.text, element.style.face, label::size(&element), room)),
             None => rect.origin(),
         };

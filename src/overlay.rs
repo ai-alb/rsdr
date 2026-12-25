@@ -63,6 +63,7 @@ pub fn paint(painter: &egui::Painter, origin: Pos2, view: View, selection: &Sele
                 painter.rect_filled(knob, 1.0, Color32::WHITE);
                 painter.rect_stroke(knob, 1.0, line, StrokeKind::Middle);
             }
+            Handle::Side(_) => painter.circle(at, size * 0.8, Color32::WHITE, line),
             Handle::Turn => {
                 if let Some(frame) = frame {
                     // a stalk from the handle towards the middle

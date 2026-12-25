@@ -390,6 +390,7 @@ mod tests {
             crop: None,
             frame: None,
             outline,
+            wrap: None,
         }
     }
 

@@ -153,6 +153,7 @@ pub fn put_in_box(selection: &Selection, drawing: &mut Document, style: Style) -
             ..style
         };
         e.shape = Shape::Rectangle;
+        e.wrap = None;
         (e.from, e.to) = (around.origin(), Point::new(around.x1, around.y1));
     }
     crate::links::update(elements.as_mut_slice());
@@ -168,6 +169,24 @@ impl crate::app::App {
 
     pub(crate) fn bind_text(&mut self) {
         self.edit(bind);
+    }
+
+    /// Texts of a fixed width become as wide as their longest line again.
+    pub(crate) fn auto_width(&mut self) {
+        self.edit(|s, d| {
+            let ids: Vec<u64> = s.elements(d).filter(|e| e.wrap.is_some()).map(|e| e.id).collect();
+            if ids.is_empty() {
+                return false;
+            }
+            let elements = Arc::make_mut(&mut d.elements);
+            for slot in elements.iter_mut().filter(|e| ids.contains(&e.id)) {
+                let e = Arc::make_mut(slot);
+                e.wrap = None;
+                e.fit();
+            }
+            crate::links::update(elements.as_mut_slice());
+            true
+        });
     }
 
     pub(crate) fn box_text(&mut self) {

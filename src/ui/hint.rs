@@ -68,7 +68,7 @@ impl App {
                 }
                 let mut chosen = self.selection.elements(&self.drawing);
                 match (chosen.next(), chosen.next()) {
-                    (Some(e), None) if e.shape == Shape::Text => Some("{Enter} or double-click to edit the text; hold {W} and move to rotate; {Ctrl+K} link"),
+                    (Some(e), None) if e.shape == Shape::Text => Some("{Enter} or double-click to edit the text; drag a side dot to set the width; hold {W} and move to rotate; {Ctrl+K} link"),
                     (Some(e), None) if e.shape.is_box() => Some("{Enter} to add text; {Ctrl}+arrows adds a linked box, {Alt}+arrows follows links; {C} other shape; {W} rotates; {Ctrl+K} link"),
                     (Some(e), None) if e.picture.is_some() => Some("{Ctrl}+drag for the file; {Shift+O} full size, {Shift+P} 30 %; hold {X} to resize, {W} to rotate"),
                     (Some(e), None) if e.shape == Shape::Path && self.selection.editing_points(&self.drawing) => Some("Drag a point, or a small one to bend; {Shift}+click chooses more; {Del} deletes, {Ctrl+D} adds a point after; {Esc} to finish"),

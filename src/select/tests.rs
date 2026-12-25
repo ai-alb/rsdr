@@ -7,7 +7,7 @@ fn drawing(boxes: &[(Shape, [f64; 4], f64)]) -> Document {
     for (i, &(shape, [x0, y0, x1, y1], angle)) in boxes.iter().enumerate() {
         let id = i as u64 + 1;
         let style = Style { fill: Fill::Solid, ..Style::default() };
-        d.add(Element { id, shape, from: Point::new(x0, y0), to: Point::new(x1, y1), mid: Vec::new(), angle, style, seed: id, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None, crop: None, frame: None, outline: None });
+        d.add(Element { id, shape, from: Point::new(x0, y0), to: Point::new(x1, y1), mid: Vec::new(), angle, style, seed: id, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None, crop: None, frame: None, outline: None, wrap: None });
     }
     d
 }
@@ -170,7 +170,7 @@ fn a_drag_snaps_to_other_shapes_only_when_asked() {
 
 #[test]
 fn a_dragged_end_slides_round_a_shape_before_the_release() {
-    let base = Element { id: 1, shape: Shape::Rectangle, from: Point::new(200.0, 0.0), to: Point::new(300.0, 100.0), mid: Vec::new(), angle: 0.0, style: Style::default(), seed: 1, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None, crop: None, frame: None, outline: None };
+    let base = Element { id: 1, shape: Shape::Rectangle, from: Point::new(200.0, 0.0), to: Point::new(300.0, 100.0), mid: Vec::new(), angle: 0.0, style: Style::default(), seed: 1, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None, crop: None, frame: None, outline: None, wrap: None };
     let line = Element { id: 2, shape: Shape::Arrow, from: Point::new(0.0, 50.0), to: Point::new(100.0, 50.0), ..base.clone() };
     let mut d = Document::default();
     d.add(base);
@@ -205,7 +205,7 @@ fn square(points: &[Point]) -> bool {
 #[test]
 fn a_dragged_piece_of_an_elbow_arrow_stays_until_released() {
     let style = Style { line: LineShape::Elbow, ..Style::default() };
-    let mut line = Element { id: 1, shape: Shape::Arrow, from: Point::new(0.0, 0.0), to: Point::new(200.0, 100.0), mid: Vec::new(), angle: 0.0, style, seed: 1, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None, crop: None, frame: None, outline: None };
+    let mut line = Element { id: 1, shape: Shape::Arrow, from: Point::new(0.0, 0.0), to: Point::new(200.0, 100.0), mid: Vec::new(), angle: 0.0, style, seed: 1, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None, crop: None, frame: None, outline: None, wrap: None };
     crate::elbow::lay(&mut line, [None, None]);
     let mut d = Document::default();
     d.add(line);
@@ -231,7 +231,7 @@ fn a_pin_whose_stretch_was_trimmed_off_can_still_be_released() {
     let style = Style { line: LineShape::Elbow, ..Style::default() };
     let mid = vec![Point::new(100.0, 0.0)];
     let pins = vec![[Point::new(130.0, 0.0), Point::new(180.0, 0.0)]];
-    let line = Element { id: 1, shape: Shape::Arrow, from: Point::new(0.0, 0.0), to: Point::new(100.0, 100.0), mid, angle: 0.0, style, seed: 1, text: String::new(), bind: [None; 2], pins, picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None, crop: None, frame: None, outline: None };
+    let line = Element { id: 1, shape: Shape::Arrow, from: Point::new(0.0, 0.0), to: Point::new(100.0, 100.0), mid, angle: 0.0, style, seed: 1, text: String::new(), bind: [None; 2], pins, picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None, crop: None, frame: None, outline: None, wrap: None };
     let mut d = Document::default();
     d.add(line);
     let mut s = Selection::default();
@@ -286,7 +286,7 @@ fn handles_grow_with_a_frame_that_is_big_on_screen() {
 #[test]
 fn a_locked_shape_is_left_alone() {
     let mut drawing = Document::default();
-    let line = Element { id: 1, shape: Shape::Line, from: Point::ZERO, to: Point::new(10.0, 0.0), mid: Vec::new(), angle: 0.0, style: Style::default(), seed: 1, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None, crop: None, frame: None, outline: None };
+    let line = Element { id: 1, shape: Shape::Line, from: Point::ZERO, to: Point::new(10.0, 0.0), mid: Vec::new(), angle: 0.0, style: Style::default(), seed: 1, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None, crop: None, frame: None, outline: None, wrap: None };
     drawing.add(line);
     let mut selection = Selection::default();
     selection.all(&drawing);

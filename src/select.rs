@@ -31,6 +31,8 @@ pub enum Handle {
     Turn,
     /// Top left, top right, bottom right, bottom left.
     Corner(usize),
+    /// The middle of a lone text's left (0) or right (1) side: dragged, it sets the width.
+    Side(usize),
     /// A point of a single line or arrow: an end or a bend.
     Node(usize),
     /// A control point of a path in point mode, numbered along with its other points.
@@ -61,6 +63,7 @@ enum Action {
     /// `click`: select only this one if the pointer is released without having moved.
     Move { click: Option<u64> },
     Resize { corner: usize, frame: Frame },
+    Widen { side: usize },
     /// `knob`: where the handle was picked up. `by`: the angle turned so far.
     /// `from`: the pointer's angle at the start, not known while a key turn is near the middle.
     /// `keyed`: held by a key, not by the mouse button.
@@ -220,6 +223,10 @@ impl Selection {
         };
         let mut handles = vec![(Handle::Turn, knob)];
         handles.extend(frame.corners(pad).into_iter().enumerate().map(|(i, p)| (Handle::Corner(i), p)));
+        if self.ids.len() == 1 && self.elements(drawing).any(|e| e.shape == Shape::Text) {
+            let [a, b, c, d] = frame.corners(pad);
+            handles.extend([(Handle::Side(0), a.midpoint(d)), (Handle::Side(1), b.midpoint(c))]);
+        }
         handles
     }
 
@@ -271,6 +278,7 @@ impl Selection {
                     },
                     _ => Action::Bend(i),
                 },
+                Handle::Side(side) => Action::Widen { side },
                 Handle::Turn => {
                     let Some(f) = self.frame(drawing) else { return };
                     let centre = f.rect.center();
@@ -400,6 +408,10 @@ impl Selection {
                 let scale = Scale { anchor, x: at_least(sx), y: at_least(sy) };
                 let single = g.original.len() == 1;
                 change(drawing, &g.original, |e| if single { resized(e, scale) } else { scaled(e, scale) })
+            }
+            Action::Widen { side } => {
+                let side = *side;
+                change(drawing, &g.original, |e| widened(e, side, at - start))
             }
             Action::Turn { centre, from, by, keyed, .. } => {
                 let centre = *centre;
@@ -555,7 +567,7 @@ mod turn;
 mod typed;
 pub use typed::{Axis, LEAST_SIDE};
 use turn::TURN_DEAD;
-use transform::{moved_by, resized, scaled, shared_angle, top_knob, turned, Scale};
+use transform::{moved_by, resized, scaled, shared_angle, top_knob, turned, widened, Scale};
 
 #[cfg(test)]
 mod tests;

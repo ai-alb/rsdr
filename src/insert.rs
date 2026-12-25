@@ -81,6 +81,7 @@ fn framed(picture: Picture, place: Place, nth: usize) -> Element {
         crop: None,
         frame: None,
         outline: None,
+        wrap: None,
     }
 }
 
@@ -396,6 +397,7 @@ impl App {
             crop: None,
             frame: None,
             outline: None,
+            wrap: None,
         };
         element.fit();
         let half = (element.to - element.from) / 2.0;

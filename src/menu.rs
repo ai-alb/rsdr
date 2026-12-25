@@ -264,6 +264,9 @@ impl App {
         if crate::boxtext::can_box(&self.selection, &self.drawing) && line(ui, "Wrap text in box", "") {
             self.box_text();
         }
+        if self.selection.elements(&self.drawing).any(|e| e.wrap.is_some()) && line(ui, "Auto width", "") {
+            self.auto_width();
+        }
         if let Some((_, members)) = crate::frames::contents(&self.drawing.elements, &ids) {
             if line(ui, "Select frame contents", "") {
                 self.frame_contents(members, false);

@@ -23,7 +23,7 @@ pub const FILE: &str = "rsdraw.db";
 /// Layout of the tables; a database with a higher number is left alone. 1 had no corners, dashes
 /// or opacity; 2 no arrowhead kinds;
 /// 3 no text; 4 no attached ends; 8 no pictures.
-const LAYOUT: i64 = 25;
+const LAYOUT: i64 = 26;
 
 /// What is remembered besides the drawings.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -205,7 +205,8 @@ impl Store {
                 text_valign TEXT NOT NULL DEFAULT 'middle', ink TEXT NOT NULL DEFAULT '', note_day INTEGER NOT NULL DEFAULT 0,
                 note_base REAL NOT NULL DEFAULT 0, crop TEXT NOT NULL DEFAULT '', frame INTEGER NOT NULL DEFAULT 0,
                 date_face TEXT NOT NULL DEFAULT 'sans', date_size REAL NOT NULL DEFAULT 12,
-                date_form INTEGER NOT NULL DEFAULT 0, outline TEXT NOT NULL DEFAULT '', PRIMARY KEY (drawing, place));
+                date_form INTEGER NOT NULL DEFAULT 0, outline TEXT NOT NULL DEFAULT '',
+                wrap REAL NOT NULL DEFAULT 0, PRIMARY KEY (drawing, place));
              CREATE TABLE IF NOT EXISTS picture (id INTEGER PRIMARY KEY, bytes BLOB NOT NULL, name TEXT NOT NULL DEFAULT '',
                 modified INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL DEFAULT 0);
              CREATE TABLE IF NOT EXISTS setting (key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -306,7 +307,10 @@ impl Store {
         if (1..=24).contains(&layout) {
             db.execute_batch("ALTER TABLE element ADD COLUMN outline TEXT NOT NULL DEFAULT '';").map_err(said)?;
         }
-        db.execute_batch("PRAGMA user_version = 25; COMMIT").map_err(said)?;
+        if (1..=25).contains(&layout) {
+            db.execute_batch("ALTER TABLE element ADD COLUMN wrap REAL NOT NULL DEFAULT 0;").map_err(said)?;
+        }
+        db.execute_batch("PRAGMA user_version = 26; COMMIT").map_err(said)?;
         give_back_free_space(&db);
         let mut store = Self { db, written: HashMap::new(), stored: HashSet::new() };
         let pictures = store.pictures()?;
@@ -374,7 +378,7 @@ impl Store {
     fn elements(&self, drawing: u64, pictures: &HashMap<u64, Arc<Picture>>) -> Result<Vec<Element>, String> {
         let mut query = self
             .db
-            .prepare("SELECT id, shape, x0, y0, x1, y1, angle, stroke, fill_color, fill, width, look, seed, round, dash, opacity, tail, head, mid, curved, text, face, size, bind, pins, picture, mirror, pressure, link, grouped, locked, text_align, text_valign, ink, note_day, note_base, crop, frame, date_face, date_size, date_form, outline FROM element WHERE drawing = ?1 ORDER BY place")
+            .prepare("SELECT id, shape, x0, y0, x1, y1, angle, stroke, fill_color, fill, width, look, seed, round, dash, opacity, tail, head, mid, curved, text, face, size, bind, pins, picture, mirror, pressure, link, grouped, locked, text_align, text_valign, ink, note_day, note_base, crop, frame, date_face, date_size, date_form, outline, wrap FROM element WHERE drawing = ?1 ORDER BY place")
             .map_err(said)?;
         let rows = query
             .query_map([drawing as i64], |r| {
@@ -411,13 +415,14 @@ impl Store {
                 let date_form = DateForm::from_code(u64::from(r.get::<_, u8>(40)?));
                 // a damaged outline leaves a path without one, and `sound` then drops the row
                 let outline = serde_json::from_str(&r.get::<_, String>(41)?).ok().and_then(|v| crate::vector::Outline::from_json(&v)).map(std::sync::Arc::new);
+                let wrap = Some(r.get::<_, f64>(42)?).filter(|&w| w != 0.0);
                 // a name that is not one of ours is a damaged row, like the others
                 let aligned = format::align_named(&align).zip(format::valign_named(&valign));
                 let groups: Vec<u64> = grouped.split_terminator(',').map_while(|g| g.parse().ok()).take(MOST_GROUPS).collect();
                 let mirror = [mirror & 1 != 0, mirror & 2 != 0];
                 Ok(names.zip(heads).zip(bends(&mid)).zip(format::face_named(&face)).zip(binds(&bind)).zip(pins(&held)).zip(aligned).zip(format::face_named(&date_face)).zip(date_form).map(|((((((((((shape, fill), (look, dash)), (tail, head)), mid), face), bind), pins), (align, valign)), date_face), date_form)| {
                     let style = Style { stroke, ink: colour(&ink), fill_color, fill, width, look, round, pressure, dash, opacity, tail, head, line: line_numbered(line), face, size, align, valign, date_face, date_size, date_form };
-                    Element { id: id as u64, shape, from, to, mid, angle, style, seed: seed as u64, text, bind, pins, picture, mirror, link, groups, locked, note, crop, frame, outline }
+                    Element { id: id as u64, shape, from, to, mid, angle, style, seed: seed as u64, text, bind, pins, picture, mirror, link, groups, locked, note, crop, frame, outline, wrap }
                 }))
             })
             .map_err(said)?;
@@ -500,7 +505,7 @@ impl Store {
         change.execute("DELETE FROM drawing", [])?;
         {
             let mut add_sheet = change.prepare("INSERT INTO drawing VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)")?;
-            let mut add = change.prepare("INSERT OR REPLACE INTO element VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?41, ?42, ?43, ?44)")?;
+            let mut add = change.prepare("INSERT OR REPLACE INTO element VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35, ?36, ?37, ?38, ?39, ?40, ?41, ?42, ?43, ?44, ?45)")?;
             let mut keep = change.prepare("INSERT OR REPLACE INTO picture VALUES (?1, ?2, ?3, ?4, ?5)")?;
             for (order, sheet) in book.sheets.iter().enumerate() {
                 let drawing = sheet.id as i64;
@@ -565,6 +570,7 @@ impl Store {
                         e.style.date_size,
                         e.style.date_form.code(),
                         e.outline.as_ref().map_or_else(String::new, |o| o.to_json().to_string()),
+                        e.wrap.unwrap_or(0.0),
                     ])?;
                 }
             }

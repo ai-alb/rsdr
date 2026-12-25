@@ -130,7 +130,7 @@ fn words(out: &mut String, e: &Element, place: Affine, ink: Rgb) {
     let (face, size) = (e.style.face, crate::label::size(e));
     // a label wraps inside its shape; a text takes the box of its letters
     let label = e.shape != Shape::Text;
-    let (lines, height) = text::lines(&e.text, face, size, label.then(|| crate::label::room(e)));
+    let (lines, height) = text::lines(&e.text, face, size, if label { Some(crate::label::room(e)) } else { e.wrap });
     let (corner, width) = if label { (crate::label::corner(e, height), crate::label::room(e)) } else { (e.rect().origin(), e.rect().width()) };
     let part = e.style.align.part(e.shape);
     let at = Point::new(corner.x + width * part, corner.y);

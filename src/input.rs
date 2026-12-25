@@ -570,6 +570,7 @@ impl App {
         let zoom = self.view.zoom;
         match self.selection.handle_at(&self.drawing, at, zoom) {
             Some(Handle::Turn) => egui::CursorIcon::Grab,
+            Some(Handle::Side(_)) => egui::CursorIcon::ResizeHorizontal,
             Some(Handle::Node(_) | Handle::Control(_) | Handle::Mid(_)) => egui::CursorIcon::Move,
             Some(Handle::Corner(_)) => {
                 let from_middle = self.selection.frame(&self.drawing).map_or(Vec2::ZERO, |f| at - f.rect.center());
