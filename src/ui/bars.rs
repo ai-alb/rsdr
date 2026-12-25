@@ -56,6 +56,8 @@ pub(crate) struct Chrome {
     cards: Vec<(u8, Area)>,
     /// The menu card is open.
     pub menu: bool,
+    /// `Reset settings` was clicked once.
+    pub reset_sure: bool,
     /// The window with the keys is open.
     pub help: bool,
     /// The command palette, while it is open.
@@ -129,6 +131,7 @@ impl App {
             let at = card(ctx, "menu-button", Align2::LEFT_TOP, vec2(GAP, GAP), dark, 0.0, |ui| {
                 if widgets::bar_button(ui, Icon::Menu, self.chrome.menu, "", "Menu: files and view").clicked() {
                     self.chrome.menu = true;
+                    self.chrome.reset_sure = false;
                 }
             });
             placed.push((TOP | LEFT, at));

@@ -14,7 +14,7 @@ fn saved_things_come_back_and_one_window_holds_the_drawings() {
     let new_shapes = Style { stroke: [9, 8, 7], fill: Fill::Hatch, look: Look::Rough, width: 2.0, ..style };
     let mut keys = crate::bindings::Keymap::default();
     keys.remove(crate::bindings::Act::Grid, 0);
-    let s = Settings { grid: true, dark: false, style: new_shapes, keep_tool: true, autohide: false, minimap: true, snap: false, binding: false, hints: false, keys };
+    let s = Settings { grid: true, dark: false, style: new_shapes, keep_tool: true, autohide: false, minimap: true, snap: false, binding: false, hints: false, stats: true, export: Export { clear: true, dark: true, embed: true, scale: 3, file: 2 }, keys };
     let mut e = e;
     e.bind = [Some(Bind { id: 9, fx: 0.5, fy: -1.0, inside: true, fixed: false }), None];
     book.sheets[0].elements = Arc::new(vec![Arc::new(e.clone()), Arc::new(e.clone())]);

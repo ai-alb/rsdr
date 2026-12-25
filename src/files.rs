@@ -14,7 +14,7 @@ use crate::format;
 use crate::insert::{self, Arriving};
 use crate::links;
 use crate::saver::{Saver, State, Status};
-use crate::store::{Settings, Store};
+use crate::store::{Settings, Store, Export};
 use crate::tools::Tool;
 
 /// Holds the chosen folder, next to the default database.
@@ -55,7 +55,7 @@ pub(crate) fn file_bytes(elements: &[Arc<Element>], area: Option<vello_common::k
     Ok((bytes, more))
 }
 
-/// What an SVG or PNG export takes in and how, as picked in the menu. Kept until the app closes.
+/// What an SVG or PNG export takes in and how. All but the area is saved as a setting.
 #[derive(Clone, Copy)]
 pub(crate) struct Choice {
     /// The part of the drawing taken in.
@@ -203,9 +203,38 @@ impl App {
         self.snap = s.snap;
         self.binding = s.binding;
         self.hints = s.hints;
+        self.stats = s.stats;
+        self.set_export(s.export);
         self.keymap = s.keys;
         self.style = s.style;
         self.keep_tool = s.keep_tool;
+    }
+
+    fn export_settings(&self) -> Export {
+        let c = self.files.choice;
+        Export { clear: c.clear, dark: c.dark, embed: c.embed, scale: c.scale, file: c.file }
+    }
+
+    fn set_export(&mut self, e: Export) {
+        self.files.choice = Choice { area: self.files.choice.area, clear: e.clear, dark: e.dark, embed: e.embed, scale: e.scale, file: e.file };
+    }
+
+    /// Every setting of the menu, the style panel and the export window as at first. The keys,
+    /// the drawings and their folder stay.
+    pub(crate) fn reset_settings(&mut self, ctx: &egui::Context) {
+        let d = Settings::default();
+        self.grid = d.grid;
+        self.set_dark(ctx, d.dark);
+        self.autohide = d.autohide;
+        self.minimap = d.minimap;
+        self.snap = d.snap;
+        self.binding = d.binding;
+        self.hints = d.hints;
+        self.stats = d.stats;
+        self.style = d.style;
+        self.keep_tool = d.keep_tool;
+        self.set_export(d.export);
+        self.files.note = "Settings reset; keys unchanged".into();
     }
 
     fn state(&self) -> State {
@@ -219,6 +248,8 @@ impl App {
             snap: self.snap,
             binding: self.binding,
             hints: self.hints,
+            stats: self.stats,
+            export: self.export_settings(),
             keys: self.keymap,
         };
         State { book: self.book_now(), settings }

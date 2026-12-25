@@ -140,6 +140,7 @@ impl App {
             self.chrome.menu = false;
             self.chrome.help = true;
         }
+        self.reset_line(ui);
         widgets::divider(ui);
         // saved or not at the left, how much there is at the right
         ui.horizontal(|ui| {
@@ -156,5 +157,25 @@ impl App {
         if self.canvas.fallback {
             ui.weak("Big drawing: drawn with vello_gpu");
         }
+    }
+
+    /// `Reset settings`, red, and asked once before it is done.
+    fn reset_line(&mut self, ui: &mut egui::Ui) {
+        let red = |text: &str| egui::Button::new(egui::RichText::new(text).size(13.0).color(widgets::RED)).min_size(vec2(0.0, widgets::BUTTON));
+        ui.horizontal(|ui| {
+            ui.add_space(10.0);
+            ui.spacing_mut().item_spacing.x = 8.0;
+            if !self.chrome.reset_sure {
+                self.chrome.reset_sure = ui.add(red("Reset settings")).on_hover_text("View, drawing, style and export settings as at first. Keys and drawings stay").clicked();
+                return;
+            }
+            if ui.add(red("Yes, reset")).clicked() {
+                self.reset_settings(ui.ctx());
+                self.chrome.reset_sure = false;
+            }
+            if ui.add(egui::Button::new("Keep mine").min_size(vec2(0.0, widgets::BUTTON))).clicked() {
+                self.chrome.reset_sure = false;
+            }
+        });
     }
 }

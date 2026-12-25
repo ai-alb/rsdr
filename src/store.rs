@@ -25,6 +25,39 @@ pub const FILE: &str = "rsdraw.db";
 /// 3 no text; 4 no attached ends; 8 no pictures.
 const LAYOUT: i64 = 27;
 
+/// How the export window was last set.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub struct Export {
+    pub clear: bool,
+    pub dark: bool,
+    pub embed: bool,
+    /// PNG pixels for each drawing unit: 1, 2 or 3.
+    pub scale: u8,
+    /// 0 PNG, 1 SVG, 2 SVG for Word.
+    pub file: u8,
+}
+
+impl Default for Export {
+    fn default() -> Self {
+        Self { clear: false, dark: false, embed: false, scale: 2, file: 0 }
+    }
+}
+
+impl Export {
+    fn stored(self) -> String {
+        format!("{},{},{},{},{}", u8::from(self.clear), u8::from(self.dark), u8::from(self.embed), self.scale, self.file)
+    }
+
+    /// Anything not understood gives the first values.
+    fn from_stored(text: &str) -> Self {
+        let parts: Vec<u8> = text.split(',').filter_map(|p| p.parse().ok()).collect();
+        match parts[..] {
+            [clear, dark, embed, scale @ 1..=3, file @ 0..=2] => Self { clear: clear == 1, dark: dark == 1, embed: embed == 1, scale, file },
+            _ => Self::default(),
+        }
+    }
+}
+
 /// What is remembered besides the drawings.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Settings {
@@ -45,11 +78,14 @@ pub struct Settings {
     pub binding: bool,
     /// The line of hints under the tools shows.
     pub hints: bool,
+    /// The stats card shows.
+    pub stats: bool,
+    pub export: Export,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { grid: false, dark: true, style: Style::default(), keep_tool: false, autohide: true, minimap: false, snap: true, binding: true, hints: true, keys: Keymap::default() }
+        Self { grid: false, dark: true, style: Style::default(), keep_tool: false, autohide: true, minimap: false, snap: true, binding: true, hints: true, stats: false, export: Export::default(), keys: Keymap::default() }
     }
 }
 
@@ -483,6 +519,8 @@ impl Store {
             snap: flag("snap", d.snap),
             binding: flag("binding", d.binding),
             hints: flag("hints", d.hints),
+            stats: flag("stats", d.stats),
+            export: map.get("export").map_or(d.export, |v| Export::from_stored(v)),
             keys: map.get("keys").map_or(d.keys, |v| Keymap::from_stored(v)),
         };
         Ok((settings, current))
@@ -611,6 +649,8 @@ impl Store {
                 ("snap", flag(s.snap)),
                 ("binding", flag(s.binding)),
                 ("hints", flag(s.hints)),
+                ("stats", flag(s.stats)),
+                ("export", s.export.stored()),
                 ("keys", s.keys.stored()),
                 ("jxl", book.sheets.iter().filter(|s| s.jxl != Jxl::Original).map(|s| format!("{}:{},", s.id, s.jxl.code())).collect()),
             ] {
