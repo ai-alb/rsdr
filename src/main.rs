@@ -8,6 +8,7 @@ mod area;
 mod arrange;
 mod bindings;
 mod book;
+mod boxtext;
 mod canvas;
 mod chart;
 mod clip;

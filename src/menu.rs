@@ -243,6 +243,15 @@ impl App {
         if crate::frames::can_wrap(&self.drawing.elements, &ids) && line(ui, "Wrap in frame", &self.keymap.label(Act::WrapFrame)) {
             self.wrap_in_frame();
         }
+        if crate::boxtext::can_unbind(&self.selection, &self.drawing) && line(ui, "Unbind text", "") {
+            self.unbind_text();
+        }
+        if crate::boxtext::can_bind(&self.selection, &self.drawing) && line(ui, "Bind text to shape", "") {
+            self.bind_text();
+        }
+        if crate::boxtext::can_box(&self.selection, &self.drawing) && line(ui, "Wrap text in box", "") {
+            self.box_text();
+        }
         if line(ui, "Lock", &self.keymap.label(Act::Lock)) {
             self.lock();
         }
