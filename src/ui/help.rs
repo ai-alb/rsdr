@@ -41,7 +41,7 @@ pub(super) const LEFT: &[Section] = &[
         ("Cancel, finish", &["Esc"]), ("Move the view", &["Space", "drag"]), ("A screen up, down", &["PgUp", "PgDn"]), ("A screen left, right", &["Shift", "PgUp / PgDn"]), ("Cut", &["Ctrl", "X"]), ("Copy", &["Ctrl", "C"]),
         ("Paste", &["Ctrl", "V"]), ("Nudge", &["Arrows"]), ("Nudge by 10", &["Shift", "Arrows"]), ("Add linked box", &["Ctrl", "Arrows"]),
         ("Follow links", &["Alt", "Arrows"]), ("15\u{b0} steps, equal sides", &["Shift", "drag"]), ("Flip snapping, unattached", &["Ctrl", "drag"]),
-        ("Fix arrow end on spot", &["Alt", "drag"]), ("Drag a copy of shapes", &["Alt", "drag"]),
+        ("Fix arrow end on spot", &["Alt", "drag"]), ("Drag a copy of shapes", &["Alt", "drag"]), ("Resize about the middle", &["Alt", "drag corner"]),
         ("With resize key: link text, picture", &["X", "drag"]),
     ]),
 ];

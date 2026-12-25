@@ -385,7 +385,9 @@ impl Selection {
                 let (corner, frame) = (*corner, *frame);
                 let back = frame.turn().inverse();
                 let corners = geom::corners(frame.rect);
-                let (from, anchor) = (corners[corner], corners[(corner + 2) % 4]);
+                let from = corners[corner];
+                // `Alt`: the middle stays put instead of the opposite corner
+                let anchor = if self.fixed { frame.rect.center() } else { corners[(corner + 2) % 4] };
                 let mut to = from + (back * at - back * start);
                 // a turned shape in a group can only be scaled evenly
                 // pictures keep their proportions unless Shift frees them
