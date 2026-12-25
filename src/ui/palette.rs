@@ -9,7 +9,7 @@ use super::widgets::{colors, Paint};
 use crate::app::App;
 use crate::bindings::{Act, ACTS};
 
-const WIDTH: f32 = 560.0;
+const WIDTH: f32 = 360.0;
 const ROW: f32 = 34.0;
 /// The line with a group's name.
 const HEAD: f32 = 28.0;
@@ -114,7 +114,7 @@ impl App {
         }
         let mut picked = shown.get(window.at).filter(|_| enter).map(|&(_, _, act, _)| act);
         let screen = ctx.content_rect();
-        let frame = sheet::frame(dark, egui::Margin::symmetric(14, 14));
+        let frame = sheet::frame(dark, egui::Margin::symmetric(10, 10));
         let modal = egui::Modal::new(egui::Id::unique("palette")).frame(frame).show(ctx, |ui| {
             let p = colors(dark);
             let width = WIDTH.min(screen.width() - 64.0);
