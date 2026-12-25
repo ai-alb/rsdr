@@ -13,7 +13,8 @@
 //! `ishikawa`: `ishikawa`; `treeView`: `treeview`;
 //! `venn`: `venn`; `wardley`: `wardley`;
 //! `eventmodeling`: `eventmodel`;
-//! `cynefin-beta`: `cynefin`. Other types are not read.
+//! `cynefin-beta`: `cynefin`;
+//! `usecase`: `usecase`. Other types are not read.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -47,6 +48,7 @@ mod state;
 mod timeline;
 mod treemap;
 mod treeview;
+mod usecase;
 mod venn;
 mod wardley;
 mod xychart;
@@ -68,6 +70,8 @@ enum Kind {
     Round,
     Circle,
     Diamond,
+    /// A use case.
+    Oval,
     /// Where a state diagram starts, where it ends, and a fork or join of it.
     Start,
     End,
@@ -150,6 +154,7 @@ pub fn shapes(text: &str, style: Style) -> Result<(Vec<Element>, bool), &'static
         Some("stateDiagram" | "stateDiagram-v2") => state::parse(rest)?,
         Some("classDiagram" | "classDiagram-v2") => class::parse(rest)?,
         Some("erDiagram") => er::parse(rest)?,
+        Some("usecase" | "usecase-beta") => usecase::parse(text)?,
         Some("requirementDiagram") => requirement::parse(rest)?,
         Some(first @ ("C4Context" | "C4Container" | "C4Component" | "C4Dynamic" | "C4Deployment")) => c4::parse(rest, first == "C4Dynamic")?,
         Some("mindmap") => mindmap::parse(text)?,
@@ -189,7 +194,7 @@ fn parse(text: &str) -> Result<Chart, &'static str> {
     let first = lines.next().ok_or("there is no text")?;
     let mut words = first.split_whitespace();
     if !matches!(words.next(), Some("flowchart" | "graph")) {
-        return Err("only Mermaid flowcharts, state, class, entity, sequence, mind map, pie, timeline, journey, quadrant, Gantt, git, kanban, XY chart, requirement, packet, Sankey, block, C4, architecture, radar, treemap, Wardley, event modeling and Cynefin diagrams can be read");
+        return Err("only Mermaid flowcharts, state, class, entity, sequence, mind map, pie, timeline, journey, quadrant, Gantt, git, kanban, XY chart, requirement, packet, Sankey, block, C4, architecture, radar, treemap, Wardley, event modeling, Cynefin and use case diagrams can be read");
     }
     (chart.across, chart.backwards) = words.next().and_then(flow).unwrap_or_default();
     for line in lines {

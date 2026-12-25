@@ -170,6 +170,7 @@ fn size_of(text: &str, kind: Kind, style: Style, across: bool) -> Vec2 {
             let d = (text.x / 0.75 + 30.0).max(h * 1.4);
             Vec2::new(d, d)
         }
+        Kind::Oval => Vec2::new((text.x / 0.7 + 30.0).max(120.0), h * 1.3),
         Kind::Diamond => Vec2::new((text.x / 0.55 + 30.0).max(120.0), h * 1.8),
         Kind::Start | Kind::End | Kind::Bar => Vec2::ZERO,
     }
@@ -274,7 +275,7 @@ pub(super) fn build(chart: &Chart, style: Style) -> (Vec<Element>, bool) {
             let node = &chart.nodes[item];
             let shape = match node.kind {
                 Kind::Box | Kind::Round | Kind::Bar => Shape::Rectangle,
-                Kind::Circle | Kind::Start | Kind::End => Shape::Ellipse,
+                Kind::Circle | Kind::Oval | Kind::Start | Kind::End => Shape::Ellipse,
                 Kind::Diamond => Shape::Diamond,
             };
             let mut own = Style { round: node.kind == Kind::Round, ..style };
