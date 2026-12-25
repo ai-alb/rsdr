@@ -127,7 +127,14 @@ fn is_library(path: &Path) -> bool {
 /// middle of the view, as its own places mean nothing here; `more` gets what it lost.
 fn shapes_of(text: &str, place: Place, more: &mut Vec<String>) -> Result<Vec<Element>, String> {
     if !excalidraw::is_scene(text) {
-        return format::read(text);
+        let (shapes, lost) = format::read_lossy(text)?;
+        if lost > 0 {
+            if shapes.is_empty() {
+                return Err("its pictures are damaged".into());
+            }
+            more.push(format!("{lost} left out (picture damaged)"));
+        }
+        return Ok(shapes);
     }
     let mut scene = excalidraw::read(text)?;
     let all: Option<Rect> = scene.elements.iter().map(Element::extent).reduce(|a, b| a.union(b));
@@ -173,6 +180,7 @@ fn read(sources: Vec<Source>, place: Place) -> Read {
                     (name, None, Some(read_picture(&path)))
                 }
             }
+            Source::Bytes(name, bytes) if bytes.is_empty() => (name, None, Some(Err("not read (unreadable, or past the limit)".to_string()))),
             Source::Bytes(name, bytes) => {
                 if is_drawing(Path::new(&name)) {
                     let text = std::str::from_utf8(&bytes).map_err(|e| e.to_string());

@@ -394,6 +394,14 @@ fn element(v: &Value, pictures: &HashMap<u64, Arc<Picture>>) -> Option<Element> 
 /// The elements of a file, with the ids they had there, which the caller must replace. All or nothing: one bad element refuses the file,
 /// so nothing goes missing without a word.
 pub fn read(text: &str) -> Result<Vec<Element>, String> {
+    match read_lossy(text)? {
+        (elements, 0) => Ok(elements),
+        _ => Err("A picture in the file is damaged".into()),
+    }
+}
+
+/// `read`, but shapes whose picture is damaged are left out and counted.
+pub fn read_lossy(text: &str) -> Result<(Vec<Element>, usize), String> {
     let file: Value = serde_json::from_str(text).map_err(|e| format!("Not a drawing file: {e}"))?;
     if file.get("app").and_then(Value::as_str) != Some(APP) {
         return Err("Not an rsdraw drawing file".into());
@@ -403,10 +411,14 @@ pub fn read(text: &str) -> Result<Vec<Element>, String> {
     }
     let list = file.get("elements").and_then(Value::as_array).ok_or("The file has no list of shapes")?;
     let mut pictures = HashMap::new();
+    let mut damaged = Vec::new();
     for (id, data) in file.get("pictures").and_then(Value::as_object).into_iter().flatten() {
         let picture = data.as_str().and_then(unbase64).ok_or("a picture is not readable".to_string()).and_then(Picture::new);
         let id: u64 = id.parse().map_err(|_| "A picture in the file has no number")?;
-        let mut picture = picture.map_err(|e| format!("A picture in the file is damaged: {e}"))?;
+        let Ok(mut picture) = picture else {
+            damaged.push(id);
+            continue;
+        };
         // a name or date that is missing or wrong costs only itself
         if let Some(o) = file.get("origins").and_then(|all| all.get(id.to_string())) {
             let date = |key: &str| o.get(key).and_then(Value::as_u64).unwrap_or(0);
@@ -415,9 +427,12 @@ pub fn read(text: &str) -> Result<Vec<Element>, String> {
         }
         pictures.insert(id, Arc::new(picture));
     }
-    let mut elements: Vec<Element> = list.iter().enumerate().map(|(i, v)| element(v, &pictures).ok_or_else(|| format!("Shape {} in the file is damaged", i + 1))).collect::<Result<_, _>>()?;
+    let lost = |v: &Value| v.get("picture").and_then(Value::as_u64).is_some_and(|id| damaged.contains(&id));
+    let kept = list.iter().enumerate().filter(|(_, v)| !lost(v));
+    let mut elements: Vec<Element> = kept.map(|(i, v)| element(v, &pictures).ok_or_else(|| format!("Shape {} in the file is damaged", i + 1))).collect::<Result<_, _>>()?;
     if file.get("version").and_then(Value::as_u64).is_some_and(|v| v < 23) {
         crate::frames::assume(&mut elements);
     }
-    Ok(elements)
+    let count = list.len() - elements.len();
+    Ok((elements, count))
 }

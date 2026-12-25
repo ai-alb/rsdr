@@ -13,6 +13,7 @@ pub mod film;
 mod jxl;
 mod moving;
 pub mod origin;
+mod scrub;
 pub mod svg;
 mod webp;
 
@@ -160,6 +161,14 @@ impl Picture {
         self
     }
 
+    /// What to call it in a message.
+    pub fn label(&self) -> String {
+        match &self.origin {
+            Some(origin) => origin.name.clone(),
+            None => format!("{} picture of {} x {}", self.kind(), self.width, self.height),
+        }
+    }
+
     /// The kind of file the bytes are.
     pub fn kind(&self) -> &'static str {
         if self.vector {
@@ -192,20 +201,29 @@ impl Picture {
     }
 
     /// The bytes of a picture of pixels to put in an exported file, and their image type: PNG
-    /// and JPEG that need no turning go as they are. Everything else becomes PNG.
+    /// and JPEG that need no turning go without their metadata, a JXL made from such a JPEG as
+    /// that JPEG again. Everything else becomes PNG.
     pub fn for_export(&self) -> Result<(&'static str, std::borrow::Cow<'_, [u8]>), String> {
         let upright = || matches!(decoder(&self.bytes), Ok((_, Orientation::NoTransforms)));
-        match self.kind() {
-            "PNG" if upright() => Ok(("png", self.bytes.as_slice().into())),
-            "JPG" if upright() => Ok(("jpeg", self.bytes.as_slice().into())),
-            _ => {
-                let (w, h, pixels) = self.pixels(u32::MAX)?;
-                let image = image::RgbaImage::from_raw(w, h, pixels).ok_or("a picture could not be read")?;
-                let mut png = Cursor::new(Vec::new());
-                image.write_to(&mut png, ImageFormat::Png).map_err(|e| e.to_string())?;
-                Ok(("png", png.into_inner().into()))
+        let kind = self.kind();
+        if matches!(kind, "PNG" | "JPG") && upright() {
+            if let Some(bytes) = scrub::bare(&self.bytes) {
+                return Ok((if kind == "PNG" { "png" } else { "jpeg" }, bytes));
             }
         }
+        if kind == "JXL" {
+            if let Some(jpeg) = jxl::rebuilt_jpeg(&self.bytes) {
+                let fits = decoder(&jpeg).is_ok_and(|(d, turn)| turn == Orientation::NoTransforms && d.dimensions() == (self.width, self.height));
+                if let Some(bytes) = fits.then(|| scrub::bare(&jpeg)).flatten() {
+                    return Ok(("jpeg", bytes.into_owned().into()));
+                }
+            }
+        }
+        let (w, h, pixels) = self.pixels(u32::MAX)?;
+        let image = image::RgbaImage::from_raw(w, h, pixels).ok_or("a picture could not be read")?;
+        let mut png = Cursor::new(Vec::new());
+        image.write_to(&mut png, ImageFormat::Png).map_err(|e| e.to_string())?;
+        Ok(("png", png.into_inner().into()))
     }
 
     /// What the canvas draws: every frame of an animation, else the pixels.

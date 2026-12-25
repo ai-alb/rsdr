@@ -49,7 +49,7 @@ pub(crate) fn file_bytes(elements: &[Arc<Element>], area: Option<vello_common::k
     if !choice.embed || !matches!(kind, Ask::Svg | Ask::Word | Ask::Png) {
         return Ok((bytes, more));
     }
-    let scene = format::write(elements);
+    let scene = format::write(&crate::embed::clean(elements)?);
     let bytes = match kind {
         Ask::Png => crate::embed::png(bytes, &scene)?,
         _ => crate::embed::svg(String::from_utf8(bytes).map_err(|e| e.to_string())?, &scene).into_bytes(),

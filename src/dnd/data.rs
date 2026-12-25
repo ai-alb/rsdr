@@ -59,6 +59,11 @@ pub fn wide(bytes: &[u8]) -> String {
     String::from_utf16_lossy(&units)
 }
 
+/// How many files of the list are past the most that are taken.
+pub fn over(bytes: &[u8]) -> usize {
+    (number(bytes, 0).unwrap_or(0) as usize).saturating_sub(MOST_FILES)
+}
+
 /// The files of a `FILEGROUPDESCRIPTORW`, without folders and without the `.url` shortcuts
 /// that a browser makes for a dragged link.
 pub fn listed(bytes: &[u8]) -> Vec<Listed> {

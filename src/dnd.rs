@@ -160,11 +160,13 @@ fn take(data: &IDataObject, formats: Formats) -> Option<Dropped> {
     if !paths.is_empty() {
         return Some(Dropped::Files(paths));
     }
-    let listed = formats.list.and_then(|id| bytes(data, id, -1, picture::MOST_BYTES)).map(|list| data::listed(&list)).unwrap_or_default();
+    let list = formats.list.and_then(|id| bytes(data, id, -1, picture::MOST_BYTES)).unwrap_or_default();
+    let listed = data::listed(&list);
     let mut room = picture::MOST_BYTES;
     let mut held = Vec::new();
     for file in &listed {
-        let Some(mut read) = formats.contents.and_then(|id| bytes(data, id, file.index, room)) else { continue };
+        // one that cannot be read stays in, empty, so that it is said
+        let mut read = formats.contents.and_then(|id| bytes(data, id, file.index, room)).unwrap_or_default();
         // a memory block may be larger than the file in it
         if let Some(size) = file.size.and_then(|s| usize::try_from(s).ok()) {
             read.truncate(size);
@@ -172,7 +174,11 @@ fn take(data: &IDataObject, formats: Formats) -> Option<Dropped> {
         room = room.saturating_sub(read.len());
         held.push((file.name.clone(), read));
     }
-    if !held.is_empty() {
+    if held.iter().any(|(_, read)| !read.is_empty()) {
+        let over = data::over(&list);
+        if over > 0 {
+            held.push((format!("{over} more files"), Vec::new()));
+        }
         return Some(Dropped::Virtual(held));
     }
     if let Some(png) = formats.png.and_then(|id| bytes(data, id, -1, picture::MOST_BYTES)) {

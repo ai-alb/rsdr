@@ -2,7 +2,12 @@
 //! again: a `tEXt` chunk in a PNG, a `<metadata>` element in an SVG. Excalidraw's exports carry
 //! theirs the same way, packed with zlib; those are read, never written. No `egui` here.
 
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use crate::doc::Element;
 use crate::format;
+use crate::picture::Picture;
 
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 /// The chunk's keyword, with the zero that ends it.
@@ -16,8 +21,36 @@ const THEIRS: &str = "application/vnd.excalidraw+json";
 /// The most a packed scene may unpack to: a small file must not fill the memory.
 const MOST: usize = 256 * 1024 * 1024;
 
-fn crc(bytes: &[u8]) -> u32 {
+pub(crate) fn crc(bytes: &[u8]) -> u32 {
     !bytes.iter().fold(!0u32, |crc, &b| (0..8).fold(crc ^ u32::from(b), |c, _| (c >> 1) ^ (0xEDB8_8320 & (c & 1).wrapping_neg())))
+}
+
+/// The elements as they go into an exported picture: a cropped picture as the part that shows,
+/// and no picture with its EXIF, text or file name.
+pub fn clean(elements: &[Arc<Element>]) -> Result<Vec<Arc<Element>>, String> {
+    let mut made: HashMap<(u64, Option<[u64; 4]>), (Arc<Picture>, bool)> = HashMap::new();
+    elements
+        .iter()
+        .map(|e| {
+            let Some(picture) = &e.picture else { return Ok(e.clone()) };
+            let key = (picture.id, e.crop.map(|window| window.map(f64::to_bits)));
+            let (new, cut) = match made.get(&key) {
+                Some(done) => Clone::clone(done),
+                None => {
+                    let (new, cut) = picture.cleaned(e.crop).map_err(|why| format!("{}: {why}", picture.label()))?;
+                    let done = (Arc::new(new), cut);
+                    made.insert(key, done.clone());
+                    done
+                }
+            };
+            let mut element = Element::clone(e);
+            element.picture = Some(new);
+            if cut {
+                element.crop = None;
+            }
+            Ok(Arc::new(element))
+        })
+        .collect()
 }
 
 /// Put `scene` into the PNG file `bytes`, ahead of its closing chunk.

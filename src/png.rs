@@ -217,7 +217,7 @@ fn image(context: &mut RenderContext, picture: &Picture, unit: Affine, alpha: f3
     let [a, b, c, d, _, _] = unit.as_coeffs();
     // no more of the picture's pixels than it covers in the file
     let side = a.hypot(b).max(c.hypot(d)).ceil().clamp(1.0, MOST_SIDE) as u32;
-    let (w, h, rgba) = picture.pixels(side)?;
+    let (w, h, rgba) = picture.pixels(side).map_err(|why| format!("{}: {why}", picture.label()))?;
     let data = ImageData { data: Blob::from(rgba), format: ImageFormat::Rgba8, alpha_type: ImageAlphaType::Alpha, width: w, height: h };
     let brush = ImageBrush { image: ImageSource::from_peniko_image_data(&data), sampler: ImageSampler::default().multiply_alpha(alpha) };
     context.set_transform(unit * Affine::scale_non_uniform(1.0 / f64::from(w), 1.0 / f64::from(h)));

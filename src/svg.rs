@@ -50,7 +50,7 @@ pub fn write(elements: &[std::sync::Arc<Element>], area: Option<Rect>, word: boo
             let _ = writeln!(out, "<g opacity=\"{}\">", number(f64::from(element.alpha)));
         }
         if let Some((picture, frame)) = &element.picture {
-            image(&mut out, picture, place * *frame, number_of, element.window)?;
+            image(&mut out, picture, place * *frame, number_of, element.window).map_err(|why| format!("{}: {why}", picture.label()))?;
         }
         if word && !source.text.is_empty() && (source.shape == Shape::Text || source.shape.is_box() || source.shape.is_line()) {
             // drawn without its text, which follows as text; the same seed gives the same wobble
