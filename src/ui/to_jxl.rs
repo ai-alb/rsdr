@@ -9,6 +9,7 @@ use eframe::egui;
 
 use super::reencode::swapped;
 use crate::app::App;
+use crate::mode::Mode;
 use crate::picture::encode::{self, Jxl};
 use crate::picture::{self, size_text, Picture};
 
@@ -155,7 +156,7 @@ impl App {
                 }
             }
         }
-        if running.done.is_none() || self.busy() || self.typing.is_some() {
+        if running.done.is_none() || self.busy() || self.typing.is_some() || self.mode == Mode::View {
             self.chrome.to_jxl.running = Some(running);
             return;
         }

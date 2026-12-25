@@ -10,7 +10,7 @@ use vello_common::kurbo::{Point, Vec2};
 use super::curve;
 use super::nodes::with_points;
 use super::{change, Selection};
-use crate::doc::{Document, Element, LineShape, Shape};
+use crate::doc::{Document, Element, LineShape, Shape, MOST_BENDS};
 
 /// How far a copied point lands from the one it was copied from.
 const COPY_BY: f64 = 16.0;
@@ -125,7 +125,8 @@ impl Selection {
                 points.push(p + Vec2::new(COPY_BY, COPY_BY));
             }
         }
-        if copies.is_empty() {
+        // more would not load again
+        if copies.is_empty() || points.len() > MOST_BENDS + 2 {
             return false;
         }
         self.choose_points(copies);

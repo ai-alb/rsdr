@@ -435,10 +435,10 @@ impl App {
     }
 
     /// Once a frame: add what has been read, between gestures and only to the drawing it was
-    /// meant for. It waits while another drawing is shown or in View mode, and goes if that one
-    /// was deleted.
+    /// meant for. It waits while text is typed, another drawing is shown or in View mode, and
+    /// goes if that one was deleted.
     pub(crate) fn take_arrivals(&mut self) {
-        if self.files.arriving.is_empty() || self.busy() || self.mode == Mode::View {
+        if self.files.arriving.is_empty() || self.busy() || self.typing.is_some() || self.mode == Mode::View {
             return;
         }
         let mut n = 0;
