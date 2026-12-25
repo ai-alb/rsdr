@@ -48,6 +48,9 @@ pub struct Book {
     /// In the order they were made, which is also the order of the tabs.
     pub sheets: Vec<Sheet>,
     pub current: u64,
+    /// The highest number a deleted drawing had since the book was read. Numbers are not used
+    /// again: the database may still hold rows under them.
+    gone: u64,
 }
 
 impl Default for Book {
@@ -58,7 +61,7 @@ impl Default for Book {
 
 impl Book {
     pub fn new(sheets: Vec<Sheet>, current: u64) -> Self {
-        let mut book = Self { sheets, current };
+        let mut book = Self { sheets, current, gone: 0 };
         book.settle(0);
         book
     }
@@ -101,7 +104,7 @@ impl Book {
     }
 
     fn next_id(&self) -> u64 {
-        self.sheets.iter().map(|s| s.id).max().unwrap_or(0) + 1
+        self.sheets.iter().map(|s| s.id).max().unwrap_or(0).max(self.gone) + 1
     }
 
     /// Show a drawing, giving it a tab if it has none.
@@ -148,6 +151,7 @@ impl Book {
         let Some(i) = self.place(id) else { return };
         // the empty drawing that replaces the last one gets a number of its own
         let fresh = self.next_id();
+        self.gone = self.gone.max(id);
         self.sheets.remove(i);
         if self.sheets.is_empty() {
             self.sheets.push(Sheet::new(fresh, "Drawing 1"));
@@ -193,7 +197,7 @@ mod tests {
         assert_eq!(names(&book), ["Plan *"]);
         book.delete(2);
         assert_eq!(names(&book), ["Drawing 1 *"]);
-        assert_eq!(book.current, 3);
+        assert_eq!(book.current, 4);
     }
 
     #[test]

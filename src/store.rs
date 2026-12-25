@@ -1,5 +1,6 @@
 //! The database the drawings live in. One window holds it at a time.
 //! No `egui` here, so it can be tested on its own.
+//! Over 500 lines: the table, its upgrades, reading and writing name the same columns in order.
 
 use crate::note::{DateForm, Note};
 use std::collections::{HashMap, HashSet};
@@ -97,6 +98,8 @@ pub struct Store {
     written: HashMap<u64, Snapshot>,
     /// The pictures on disk. Their bytes are written once.
     stored: HashSet<u64>,
+    /// Pictures of the shapes set aside: they stay on disk, whatever else showed them goes.
+    aside: HashSet<u64>,
     /// Shapes that could not be read at `open`. Their rows are set aside, not removed: under
     /// the drawing's number made negative.
     pub damaged: usize,
@@ -354,22 +357,20 @@ impl Store {
         if (1..=26).contains(&layout) {
             db.execute_batch("ALTER TABLE element ADD COLUMN force BLOB NOT NULL DEFAULT x'';").map_err(said)?;
         }
-        db.execute_batch("PRAGMA user_version = 27; COMMIT").map_err(said)?;
-        give_back_free_space(&db);
-        let mut store = Self { db, written: HashMap::new(), stored: HashSet::new(), damaged: 0 };
+        // one transaction up to the new layout number: stopped in between, all of it is done again
+        let mut store = Self { db, written: HashMap::new(), stored: HashSet::new(), aside: HashSet::new(), damaged: 0 };
         let pictures = store.pictures()?;
         store.stored = pictures.keys().copied().collect();
-        let change = store.db.unchecked_transaction().map_err(said)?;
         store.bring_back().map_err(said)?;
         let (mut sheets, damaged) = store.sheets(&pictures)?;
-        // a picture that only a shape set aside still shows must stay on disk
-        let aside = store.pictures_aside().map_err(said)?;
-        change.commit().map_err(said)?;
-        store.stored.retain(|id| !aside.contains(id));
+        // a picture that a shape set aside shows must stay on disk
+        store.aside = store.pictures_aside().map_err(said)?;
         store.damaged = damaged;
         if (1..=21).contains(&layout) {
             store.assume_frames(&mut sheets)?;
         }
+        store.db.execute_batch("PRAGMA user_version = 27; COMMIT").map_err(said)?;
+        give_back_free_space(&store.db);
         store.written = sheets.iter().map(|s| (s.id, s.elements.clone())).collect();
         let (settings, current) = store.settings().map_err(said)?;
         store.jxl_modes(&mut sheets);
@@ -414,7 +415,7 @@ impl Store {
         rows.filter_map(|row| row.map(|id| id.map(|id| id as u64)).transpose()).collect()
     }
 
-    /// Drawings from before frames were stored get their members, written at once.
+    /// Drawings from before frames were stored get their members, written with the new layout.
     fn assume_frames(&self, sheets: &mut [Sheet]) -> Result<(), String> {
         for sheet in sheets {
             let mut elements: Vec<Element> = sheet.elements.iter().map(|e| Element::clone(e)).collect();
@@ -617,7 +618,7 @@ impl Store {
         let needed = pictures_of(book);
         let mut added = HashSet::new();
         let change = self.db.transaction()?;
-        for id in self.stored.difference(&needed) {
+        for id in self.stored.difference(&needed).filter(|id| !self.aside.contains(id)) {
             change.execute("DELETE FROM picture WHERE id = ?1", [*id as i64])?;
         }
         for id in self.written.keys().filter(|id| book.sheet(**id).is_none()) {
