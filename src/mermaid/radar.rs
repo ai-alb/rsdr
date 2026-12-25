@@ -55,12 +55,17 @@ pub(super) fn shapes<'a>(lines: impl Iterator<Item = &'a str>, style: Style) -> 
     let mut curves: Vec<String> = Vec::new();
     // a `curve` whose braces are still open
     let mut open = String::new();
+    // braces still open in `open`, counted as it grows: a long unclosed curve is read once
+    let mut depth = 0_isize;
     for line in lines {
         let (word, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
         if !open.is_empty() || word == "curve" {
-            open.push_str(if open.is_empty() { rest } else { line });
+            let added = if open.is_empty() { rest } else { line };
+            depth += added.matches('{').count() as isize - added.matches('}').count() as isize;
+            open.push_str(added);
             open.push(' ');
-            if open.matches('{').count() <= open.matches('}').count() {
+            if depth <= 0 {
+                depth = 0;
                 curves.extend(parts(&std::mem::take(&mut open)));
             }
             if curves.len() > MOST_CURVES {

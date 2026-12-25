@@ -2,7 +2,7 @@
 //! states are round boxes, `[*]` a dot where it starts and a ring where it ends, a state with
 //! states inside it a subgraph.
 
-use super::{close, label, open, Chart, Edge, Kind, Node, MOST_EDGES, MOST_NODES};
+use super::{close, label, open, Chart, Edge, Kind, Node, MOST_EDGES, MOST_LABEL, MOST_NODES};
 use crate::doc::Head;
 
 /// The box called `name`, made if there is none yet.
@@ -143,8 +143,11 @@ fn statement(chart: &mut Chart, line: &str) -> Result<(), &'static str> {
         // the first description takes the place of the name, the next ones go below
         if node.text == label(name) {
             node.text = text;
+        } else if node.text.len() < MOST_LABEL * 4 {
+            node.text.push('\n');
+            node.text.push_str(&text);
         } else {
-            node.text = format!("{}\n{text}", node.text);
+            chart.lost = true;
         }
         return Ok(());
     }
