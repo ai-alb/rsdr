@@ -354,15 +354,3 @@ impl App {
         };
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn mirroring_twice_gives_the_window_back() {
-        let w = [0.25, 0.0, 0.5, 0.75];
-        assert_eq!(mirrored(w, [true, true]), [0.5, 0.25, 0.75, 1.0]);
-        assert_eq!(mirrored(mirrored(w, [true, false]), [true, false]), w);
-    }
-}

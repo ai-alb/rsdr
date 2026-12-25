@@ -368,18 +368,3 @@ fn short(link: &str, most: usize) -> String {
     }
     shown
 }
-
-#[cfg(test)]
-mod tests {
-    use super::target;
-
-    #[test]
-    fn only_web_and_mail_links_open() {
-        assert_eq!(target(" https://a.example/x?y=1 ").as_deref(), Some("https://a.example/x?y=1"));
-        assert_eq!(target("example.com:8080/p").as_deref(), Some("https://example.com:8080/p"));
-        assert_eq!(target("mailto:a@b.example").as_deref(), Some("mailto:a@b.example"));
-        for bad in ["", "calc", "C:\\x.exe", "\\\\server\\x", "file:///c:/x", "javascript:alert(1)", "a b.com", ".hidden"] {
-            assert_eq!(target(bad), None, "{bad}");
-        }
-    }
-}

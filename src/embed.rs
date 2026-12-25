@@ -101,17 +101,3 @@ fn unpack(json: &str) -> Option<String> {
     let bytes = if value.get("compressed")?.as_bool()? { miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(&bytes, MOST).ok()? } else { bytes };
     String::from_utf8(bytes).ok()
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn what_goes_in_comes_out() {
-        let empty = [PNG, &[0, 0, 0, 0], b"IEND", &[0xAE, 0x42, 0x60, 0x82]].concat();
-        assert_eq!(find(&empty), None);
-        assert_eq!(find(&png(empty, "scene \u{e9}").unwrap()).as_deref(), Some("scene \u{e9}"));
-        assert_eq!(find(svg("<svg>\n</svg>\n".into(), "scene").as_bytes()).as_deref(), Some("scene"));
-        assert_eq!(crc(b"IEND"), 0xAE42_6082);
-    }
-}

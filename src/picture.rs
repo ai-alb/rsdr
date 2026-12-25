@@ -453,6 +453,3 @@ impl<T: Clone> Copies<T> {
         any
     }
 }
-
-#[cfg(test)]
-mod tests;

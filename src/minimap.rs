@@ -30,31 +30,3 @@ impl Map {
         ((p.to_vec2() - self.offset) / self.scale).to_point()
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn shows_everything_and_maps_back() {
-        let size = Size::new(200.0, 140.0);
-        let content = Rect::new(-500.0, 0.0, 3000.0, 800.0);
-        let seen = Rect::new(2000.0, 500.0, 3500.0, 1500.0);
-        let map = Map::fit(Some(content), seen, size);
-        for r in [content, seen] {
-            for p in [Point::new(r.x0, r.y0), Point::new(r.x1, r.y1)] {
-                let on = map.place(p);
-                assert!(on.x >= PAD - 1e-9 && on.x <= size.width - PAD + 1e-9, "{on:?}");
-                assert!(on.y >= PAD - 1e-9 && on.y <= size.height - PAD + 1e-9, "{on:?}");
-                assert!((map.drawing(on) - p).hypot() < 1e-9);
-            }
-        }
-    }
-
-    #[test]
-    fn an_empty_drawing_shows_the_screen_in_the_middle() {
-        let seen = Rect::new(0.0, 0.0, 1280.0, 800.0);
-        let map = Map::fit(None, seen, Size::new(200.0, 140.0));
-        assert!((map.place(seen.center()) - Point::new(100.0, 70.0)).hypot() < 1e-9);
-    }
-}

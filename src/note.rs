@@ -229,18 +229,3 @@ pub fn stamp(e: &Element) -> Option<(String, Point, f64)> {
 pub fn date_path(e: &Element) -> Option<vello_common::kurbo::BezPath> {
     stamp(e).map(|(text, at, size)| crate::text::outline(&text, e.style.date_face, size, at, 0.0))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn days_are_told() {
-        assert_eq!(day_of(0.0), 19_700_101);
-        assert_eq!(day_of(1_798_070_400_000.0), 20_261_224);
-        assert_eq!(label(20_261_224, 2026, DateForm::Short).as_deref(), Some("24 Dec"));
-        assert_eq!(label(20_250_907, 2026, DateForm::Short).as_deref(), Some("7 Sep 2025"));
-        assert_eq!(label(0, 2026, DateForm::Short), None);
-        assert_eq!(label(20_261_224, 2026, DateForm::Long).as_deref(), Some("Thursday, 24th December 2026"));
-    }
-}

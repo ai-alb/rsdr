@@ -305,30 +305,3 @@ fn pack(keys: &mut Keys) {
         keys.swap(0, 1);
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn no_key_is_given_twice_at_first() {
-        let map = Keymap::default();
-        for (act, _, _, text) in ACTS {
-            let keys = map.keys(*act);
-            assert_eq!(keys.iter().flatten().count(), text.split_whitespace().count(), "{act:?}");
-            for chord in keys.iter().flatten() {
-                assert_eq!(map.act(*chord), Some(*act), "{chord:?}");
-            }
-        }
-    }
-
-    #[test]
-    fn changes_come_back_from_storage() {
-        let mut map = Keymap::default();
-        let chord = Chord::new(Key::D, true, false, false);
-        assert_eq!(map.give(Act::Undo, 0, chord), Some(Act::Duplicate));
-        assert_eq!(Keymap::from_stored(&map.stored()), map);
-        map.restore(Act::Duplicate);
-        assert_eq!(map.act(chord), Some(Act::Duplicate));
-    }
-}

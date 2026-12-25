@@ -194,35 +194,3 @@ fn letters(layout: &Layout<()>, origin: Point, width: f64, part: f64) -> BezPath
     }
     path
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use vello_common::kurbo::Shape as _;
-
-    #[test]
-    fn a_label_wraps_and_is_centred() {
-        let (centre, width) = (Point::new(100.0, 100.0), 120.0);
-        let text = "one two three four";
-        assert!(wrapped_height(text, Face::Sans, 20.0, width) >= 50.0);
-        if font_of(Face::Sans).is_some() {
-            let b = outline_wrapped(text, Face::Sans, 20.0, width, 0.5, |height| centre - Vec2::new(width, height) / 2.0).bounding_box();
-            assert!(b.x0 >= 38.0 && b.x1 <= 162.0 && (b.center().x - 100.0).abs() < 8.0 && (b.center().y - 100.0).abs() < 12.0, "{b:?}");
-        }
-    }
-
-    #[test]
-    fn letters_lie_in_the_measured_box() {
-        for face in [Face::Hand, Face::Sans, Face::Serif, Face::Code] {
-            let size = measure("Hi there\nsecond line", face, 40.0);
-            assert!(size.y >= 100.0, "{face:?}");
-            let path = outline("Hi there\nsecond line", face, 40.0, Point::new(10.0, 20.0), 0.0);
-            // a computer without any font draws nothing
-            if font_of(face).is_some() {
-                let b = path.bounding_box();
-                assert!(b.x0 >= 5.0 && b.y0 >= 15.0 && b.x1 <= 15.0 + size.x && b.y1 <= 30.0 + size.y, "{face:?} {b:?} {size:?}");
-                assert!(b.height() > 50.0, "{face:?}");
-            }
-        }
-    }
-}

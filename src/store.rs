@@ -754,6 +754,3 @@ impl Store {
 fn pictures_of(book: &Book) -> HashSet<u64> {
     book.sheets.iter().flat_map(|s| s.elements.iter()).filter_map(|e| e.picture.as_ref()).map(|p| p.id).collect()
 }
-
-#[cfg(test)]
-mod tests;

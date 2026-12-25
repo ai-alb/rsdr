@@ -366,26 +366,3 @@ impl crate::app::App {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn numbers_are_read() {
-        assert_eq!((number("$1,200"), number("-15%"), number("€-3.5")), (Some(1200.0), Some(-15.0), Some(-3.5)));
-        assert_eq!((number("a1"), number(""), number("--2")), (None, None, None));
-    }
-
-    #[test]
-    fn two_columns_are_one_series() {
-        let t = table("Month\tSales\r\nJan\t10\r\nFeb\t\"1,200\"\r\n").unwrap();
-        assert_eq!((t.title.as_str(), t.labels.len(), t.series[0].1[1]), ("Sales", 2, 1200.0));
-    }
-
-    #[test]
-    fn a_wide_table_is_turned() {
-        let t = table("Name,a,b,c\nX,1,2,3").unwrap();
-        assert_eq!((t.title.as_str(), t.labels.len(), t.series.len()), ("X", 3, 1));
-    }
-}

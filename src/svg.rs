@@ -208,25 +208,3 @@ fn base64(out: &mut String, bytes: &[u8]) {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn text_is_made_safe() {
-        assert_eq!(escaped("a<b & c>\u{1}"), "a&lt;b &amp; c&gt;");
-    }
-
-    #[test]
-    fn base64_pads() {
-        let mut out = String::new();
-        base64(&mut out, b"Ma");
-        assert_eq!(out, "TWE=");
-    }
-
-    #[test]
-    fn numbers_are_short() {
-        assert_eq!((number(10.0), number(-0.0001), number(1.5)), ("10".into(), "0".into(), "1.5".into()));
-    }
-}

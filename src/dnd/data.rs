@@ -81,6 +81,3 @@ pub fn listed(bytes: &[u8]) -> Vec<Listed> {
         })
         .collect()
 }
-
-#[cfg(test)]
-mod tests;

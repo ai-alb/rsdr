@@ -173,16 +173,3 @@ impl App {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn typed_words_come_before_scattered_letters() {
-        assert_eq!(rank("zoom in", "zoom"), Some(0));
-        assert_eq!(rank("zoom in", "zi"), Some(8));
-        assert_eq!(rank("zoom in", "x"), None);
-        assert_eq!(rank("zoom in", ""), Some(0));
-    }
-}

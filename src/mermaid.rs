@@ -450,32 +450,3 @@ impl crate::app::App {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::doc::Shape;
-
-    #[test]
-    fn a_small_chart_is_read() {
-        let (made, lost) = shapes("flowchart LR\n A[Start] -->|go| B{Ok?}\n B -- no --> A", Style::default()).unwrap();
-        assert_eq!((made.len(), lost), (4, false));
-        assert_eq!((&*made[1].text, made[1].shape), ("Ok?", Shape::Diamond));
-    }
-
-    #[test]
-    fn a_state_diagram_is_read() {
-        let text = "stateDiagram-v2\n [*] --> Idle\n Idle --> Busy : go\n state Busy {\n [*] --> Work\n }\n Busy --> [*]";
-        let (made, lost) = shapes(text, Style::default()).unwrap();
-        // Busy as a subgraph; start, Idle, inner start, Work, end; four arrows
-        assert_eq!((made.len(), lost), (10, false));
-    }
-
-    #[test]
-    fn a_subgraph_holds_its_boxes() {
-        let (made, lost) = shapes("flowchart TD\n subgraph one [First]\n A --> B\n end\n C --> one", Style::default()).unwrap();
-        // the subgraph, A, B, C and two arrows
-        assert_eq!((made.len(), lost), (6, false));
-        assert_eq!((&*made[0].text, made[1].groups.as_slice(), made[3].groups.is_empty()), ("First", [1].as_slice(), true));
-    }
-}

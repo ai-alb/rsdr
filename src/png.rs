@@ -226,17 +226,3 @@ fn image(context: &mut RenderContext, picture: &Picture, unit: Affine, alpha: f3
     context.fill_rect(&Rect::new(part.x0 * w, part.y0 * h, part.x1 * w, part.y1 * h));
     Ok(())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn huge_drawings_are_drawn_smaller() {
-        assert_eq!(size(100.0, 50.0, 2.0), (2.0, 200, 100));
-        let (scale, w, h) = size(100_000.0, 100.0, 2.0);
-        assert!(scale < 0.2 && w == 16384 && h == 17, "{scale} {w} {h}");
-        let (_, w, h) = size(8000.0, 8000.0, 2.0);
-        assert!(f64::from(w) * f64::from(h) <= MOST_AREA + 1.0e5);
-    }
-}

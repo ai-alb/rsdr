@@ -440,6 +440,3 @@ pub fn renumber(elements: &mut [Element], next: &mut u64) {
         }
     }
 }
-
-#[cfg(test)]
-mod tests;

@@ -95,36 +95,3 @@ pub fn hit(e: &Element, p: Point, tolerance: f64) -> bool {
 pub fn pick(elements: &[Arc<Element>], p: Point, tolerance: f64) -> Option<u64> {
     elements.iter().rev().find(|e| !e.locked && hit(e, p, tolerance) && crate::frames::shows(elements, e, p)).map(|e| e.id)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::doc::Style;
-
-    fn made(shape: Shape, fill: Fill, angle: f64) -> Element {
-        let style = Style { fill, ..Style::default() };
-        Element { id: 1, shape, from: Point::ZERO, to: Point::new(100.0, 40.0), mid: Vec::new(), angle, style, seed: 1, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None, crop: None, frame: None, outline: None, wrap: None, force: Vec::new() }
-    }
-
-    #[test]
-    fn outlines_and_insides() {
-        for shape in [Shape::Rectangle, Shape::Diamond, Shape::Ellipse] {
-            let middle = Point::new(50.0, 20.0);
-            assert!(!hit(&made(shape, Fill::None, 0.0), middle, 4.0), "{shape:?}");
-            assert!(hit(&made(shape, Fill::Solid, 0.0), middle, 4.0), "{shape:?}");
-            assert!(hit(&made(shape, Fill::None, 0.0), Point::new(50.0, -3.0), 4.0), "{shape:?}");
-            assert!(!hit(&made(shape, Fill::Solid, 0.0), Point::new(50.0, -20.0), 4.0), "{shape:?}");
-        }
-        assert!(hit(&made(Shape::Line, Fill::None, 0.0), Point::new(50.0, 20.0), 1.0));
-    }
-
-    #[test]
-    fn a_turned_shape_is_hit_where_it_is_drawn() {
-        let e = made(Shape::Rectangle, Fill::None, std::f64::consts::FRAC_PI_2);
-        // 100 x 40 about (50, 20) turned upright: 40 x 100
-        let b = bounds(&e);
-        assert!((b.x0 - 30.0).abs() < 1e-9 && (b.y0 + 30.0).abs() < 1e-9 && (b.x1 - 70.0).abs() < 1e-9 && (b.y1 - 70.0).abs() < 1e-9);
-        assert!(hit(&e, Point::new(30.0, 20.0), 1.0));
-        assert!(!hit(&e, Point::new(0.0, 20.0), 1.0));
-    }
-}

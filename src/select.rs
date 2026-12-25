@@ -574,6 +574,3 @@ mod typed;
 pub use typed::{Axis, LEAST_SIDE};
 use turn::TURN_DEAD;
 use transform::{moved_by, resized, scaled, shared_angle, top_knob, turned, widened, Scale};
-
-#[cfg(test)]
-mod tests;

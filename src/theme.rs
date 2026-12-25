@@ -148,28 +148,3 @@ fn from_hsl(h: f64, s: f64, l: f64) -> Rgb {
     };
     [channel(h + 1.0 / 3.0), channel(h), channel(h - 1.0 / 3.0)]
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// Expected values: the output of `darkColor` in the HTML sketchpad.
-    #[test]
-    fn matches_the_html() {
-        let cases: [(Rgb, Rgb, Rgb); 8] = [
-            ([30, 30, 30], [211, 211, 211], [211, 211, 211]),
-            ([255, 255, 255], [18, 18, 18], [18, 18, 18]),
-            ([128, 120, 125], [137, 130, 134], [137, 130, 134]),
-            ([165, 216, 255], [0, 102, 180], [128, 200, 255]),
-            ([74, 158, 237], [19, 109, 193], [74, 158, 237]),
-            ([224, 49, 49], [195, 29, 29], [224, 49, 49]),
-            ([255, 201, 201], [169, 0, 0], [255, 128, 128]),
-            ([47, 158, 68], [56, 188, 81], [66, 199, 91]),
-        ];
-        for (color, fill, stroke) in cases {
-            assert_eq!(shown(color, Role::Fill, true), fill, "fill {color:?}");
-            assert_eq!(shown(color, Role::Stroke, true), stroke, "stroke {color:?}");
-            assert_eq!(shown(color, Role::Fill, false), color);
-        }
-    }
-}

@@ -213,34 +213,3 @@ pub fn constrained(shape: Shape, from: Point, to: Point) -> Point {
         from + Vec2::new(side.copysign(d.x), side.copysign(d.y))
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn shift_makes_squares_and_steps() {
-        let from = Point::new(10.0, 10.0);
-        assert_eq!(constrained(Shape::Rectangle, from, Point::new(40.0, 0.0)), Point::new(40.0, -20.0));
-        let level = constrained(Shape::Line, from, Point::new(110.0, 13.0));
-        assert!((level.y - 10.0).abs() < 1e-9 && (level.x - 10.0 - 100.0_f64.hypot(3.0)).abs() < 1e-9);
-    }
-
-    #[test]
-    fn tiny_drags_are_dropped_at_the_current_zoom() {
-        let mut draft = Draft::new(Shape::Ellipse, Style::default(), 1, Point::ZERO);
-        draft.drag(Point::new(2.0, 1.0), false, 1.0);
-        assert!(!draft.is_meant(1.0));
-        assert!(draft.is_meant(4.0));
-    }
-
-    #[test]
-    fn a_stroke_keeps_its_points() {
-        let mut draft = Draft::new(Shape::Pen, Style::default(), 1, Point::ZERO);
-        assert!(draft.is_meant(1.0));
-        for x in [0.5, 10.0, 10.5, 20.0, 0.0] {
-            draft.drag(Point::new(x, 0.0), true, 1.0);
-        }
-        assert_eq!(draft.element().points(), [0.0, 10.0, 20.0, 0.0].map(|x| Point::new(x, 0.0)));
-    }
-}

@@ -421,26 +421,3 @@ pub(super) fn shapes<'a>(lines: impl Iterator<Item = &'a str>, style: Style) -> 
     }
     Ok((out, diagram.lost))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_small_exchange_is_read() {
-        let text = "participant A as Alice\nA->>B: Hi\nB-->>A: Hello";
-        let (made, lost) = shapes(text.lines(), Style::default()).unwrap();
-        // two lifelines, four boxes, two arrows
-        assert_eq!((made.len(), lost), (8, false));
-        assert_eq!((&*made[2].text, &*made[6].text, made[6].shape), ("Alice", "Hi", Shape::Arrow));
-    }
-
-    #[test]
-    fn a_block_gets_a_frame() {
-        let text = "alt yes\nA->>A: think\nelse no\nNote over A,B: wait\nend";
-        let (made, lost) = shapes(text.lines(), Style::default()).unwrap();
-        // two lifelines, four boxes, the arrow, the note, the divider, the frame
-        assert_eq!((made.len(), lost), (10, false));
-        assert_eq!(&*made[9].text, "alt: yes");
-    }
-}

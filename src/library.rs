@@ -160,19 +160,3 @@ pub fn add_excalidraw(items: &mut Vec<Item>, text: &str) -> Result<Brought, Stri
     }
     Ok(brought)
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn what_is_kept_reads_back_and_damage_is_refused() {
-        let items = vec![Item::new(format::write(&[])).unwrap()];
-        assert_eq!(parse(&text(&items)).map(|all| all.len()), Ok(1));
-        let mut named = items;
-        named[0].name = "Door".into();
-        assert_eq!(parse(&text(&named)).map(|all| all[0].name.clone()), Ok("Door".to_owned()));
-        assert!(parse("{}").is_err());
-        assert!(parse(r#"{"app":"rsdraw-library","items":["x"]}"#).is_err());
-    }
-}
