@@ -174,16 +174,13 @@ pub fn chip(ui: &mut egui::Ui, text: &str, size: f32, min: Vec2, chosen: bool, r
     resp.on_hover_text(tip)
 }
 
-/// The name above a group of buttons, with a line over every group but the first.
+/// The name above a group of buttons, small and plain as in Excalidraw: space parts the groups.
 pub fn heading(ui: &mut egui::Ui, text: &str) {
     let p = paint_of(ui);
     if ui.min_rect().height() > 0.0 {
-        ui.add_space(6.0);
-        let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 1.0), Sense::hover());
-        ui.painter().hline(rect.x_range(), rect.center().y, Stroke::new(1.0, p.accent.gamma_multiply(0.45)));
-        ui.add_space(3.0);
+        ui.add_space(8.0);
     }
-    ui.label(egui::RichText::new(text).size(13.5).color(p.accent));
+    ui.label(egui::RichText::new(text).size(12.0).color(p.text));
 }
 
 /// Names on the left and their values on the right, in one shaded box.

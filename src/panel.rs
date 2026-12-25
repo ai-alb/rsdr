@@ -1,5 +1,5 @@
 //! Inside the style card: the style of new and selected shapes, and what can be done to the
-//! selected ones. Order of the sections as in the html reference.
+//! selected ones. Order of the sections as in Excalidraw.
 //! Over 500 lines: one card, its sections kept together.
 
 use crate::bindings::Act;
@@ -356,6 +356,11 @@ impl App {
                 self.set_prop(Prop::Round(v), None);
             }
         }
+        if fits(Prop::Line(LineShape::Straight)) {
+            if let Some(v) = widgets::choices(ui, "Line shape", style.line, &[(LineShape::Straight, Icon::Straight, "Straight pieces"), (LineShape::Curved, Icon::Curved, "A smooth curve through the points"), (LineShape::Elbow, Icon::Elbow, "Level and upright pieces, routed round shapes")]) {
+                self.set_prop(Prop::Line(v), None);
+            }
+        }
         // boxes take a font for their label, so these show only once there are letters to set
         let lettered = kinds.contains(&Shape::Text) || self.selection.elements(&self.drawing).any(|e| is_lettered(e));
         if lettered {
@@ -443,11 +448,6 @@ impl App {
                 }
             }
         }
-        if fits(Prop::Line(LineShape::Straight)) {
-            if let Some(v) = widgets::choices(ui, "Line shape", style.line, &[(LineShape::Straight, Icon::Straight, "Straight pieces"), (LineShape::Curved, Icon::Curved, "A smooth curve through the points"), (LineShape::Elbow, Icon::Elbow, "Level and upright pieces, routed round shapes")]) {
-                self.set_prop(Prop::Line(v), None);
-            }
-        }
         if fits(Prop::Heads(Head::None, Head::None)) {
             if let Some((tail, head)) = heads(ui, style.tail, style.head) {
                 self.set_prop(Prop::Heads(tail, head), None);
@@ -474,32 +474,6 @@ impl App {
                 }
             }
         });
-        heading(ui, "Rotate");
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
-            for (degrees, symbol, tip) in [
-                (-15.0_f64, sym::TURN_BACK, "Turn 15 degrees anticlockwise"),
-                (15.0, sym::TURN_ON, "Turn 15 degrees clockwise"),
-                (90.0, sym::QUARTER, "Turn a quarter (90 degrees) clockwise"),
-            ] {
-                if widgets::button(ui, Icon::Drawn(symbol), false, tip).clicked() {
-                    self.edit(|s, d| s.rotate(d, degrees.to_radians()));
-                }
-            }
-        });
-        let (join, part) = (self.selection.can_group(&self.drawing), self.selection.can_ungroup(&self.drawing));
-        if join || part {
-            heading(ui, "Group");
-            ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 8.0;
-                if join && widgets::button(ui, Icon::Drawn(sym::GROUP), false, &self.keymap.tip("Make the selected shapes one", Act::Group)).clicked() {
-                    self.group();
-                }
-                if part && widgets::button(ui, Icon::Drawn(sym::UNGROUP), false, &self.keymap.tip("Take the group apart", Act::Ungroup)).clicked() {
-                    self.ungroup();
-                }
-            });
-        }
         let units = self.selection.unit_count(&self.drawing);
         if units >= 2 {
             heading(ui, "Align");
@@ -520,52 +494,29 @@ impl App {
                 });
             }
         }
-        // these two show only when there is something for them to do
+        let (join, part) = (self.selection.can_group(&self.drawing), self.selection.can_ungroup(&self.drawing));
+        // these show only when there is something for them to do
         let oval = self.selection.has_oval(&self.drawing);
         let bent = self.selection.has_bends(&self.drawing);
         let next = self.selection.switches_to(&self.drawing);
-        if oval || bent || next.is_some() {
-            ui.horizontal_wrapped(|ui| {
-                // the button shows the kind the shapes would become
-                if let Some(kind) = next {
-                    let (icon, tip) = match kind {
-                        Shape::Diamond => (Icon::Diamond, "Change to a diamond"),
-                        Shape::Ellipse => (Icon::Ellipse, "Change to an ellipse"),
-                        Shape::Arrow => (Icon::Arrow, "Change to an arrow"),
-                        Shape::Line => (Icon::Line, "Change to a line"),
-                        _ => (Icon::Rectangle, "Change to a rectangle"),
-                    };
-                    if widgets::button(ui, icon, false, &self.keymap.tip(tip, Act::SwitchShape)).clicked() {
-                        self.edit(|s, d| s.switch_shape(d));
-                    }
-                }
-                if oval && widgets::button(ui, Icon::Drawn(sym::CIRCLE), false, "Make selected ellipses round").clicked() {
-                    self.edit(|s, d| s.make_circle(d));
-                }
-                if bent && widgets::button(ui, Icon::Drawn(sym::STRAIGHTEN), false, &self.keymap.tip("Remove every bend", Act::Straighten)).clicked() {
-                    self.edit(|s, d| s.straighten(d));
-                }
-            });
-        }
-        if self.selection.editable(&self.drawing).is_some() {
-            let editing = self.selection.editing_points(&self.drawing);
-            let ways = [(false, Icon::Drawn(sym::MOVE), "Move: drag it as a whole (Esc)"), (true, Icon::Drawn(sym::POINTS), "Edit points: choose points to move, delete or copy (Enter)")];
-            if let Some(on) = widgets::choices(ui, "Points", editing, &ways) {
-                if !self.busy() {
-                    self.selection.edit_points(&self.drawing, on);
-                }
-            }
-        }
+        let linked = self.sole().map(|e| !e.link.is_empty());
+        let pictured = self.selection.elements(&self.drawing).any(|e| e.picture.is_some());
         heading(ui, "Actions");
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
+        ui.horizontal_wrapped(|ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(8.0, 8.0);
             if widgets::button(ui, Icon::Duplicate, false, &self.keymap.tip("Copy the selected shapes", Act::Duplicate)).clicked() {
                 self.duplicate();
             }
             if widgets::button(ui, Icon::Delete, false, "Delete the selected shapes (Del or Backspace)").clicked() {
                 self.edit(|s, d| s.delete(d));
             }
-            if let Some(linked) = self.sole().map(|e| !e.link.is_empty()) {
+            if join && widgets::button(ui, Icon::Drawn(sym::GROUP), false, &self.keymap.tip("Make the selected shapes one", Act::Group)).clicked() {
+                self.group();
+            }
+            if part && widgets::button(ui, Icon::Drawn(sym::UNGROUP), false, &self.keymap.tip("Take the group apart", Act::Ungroup)).clicked() {
+                self.ungroup();
+            }
+            if let Some(linked) = linked {
                 if widgets::button(ui, Icon::Link, linked, &self.keymap.tip("Link", Act::Link)).clicked() {
                     self.ask_link();
                     ui.ctx().request_repaint();
@@ -576,16 +527,61 @@ impl App {
                     self.flip(across);
                 }
             }
+            for (degrees, symbol, tip) in [
+                (-15.0_f64, sym::TURN_BACK, "Turn 15 degrees anticlockwise"),
+                (15.0, sym::TURN_ON, "Turn 15 degrees clockwise"),
+                (90.0, sym::QUARTER, "Turn a quarter (90 degrees) clockwise"),
+            ] {
+                if widgets::button(ui, Icon::Drawn(symbol), false, tip).clicked() {
+                    self.edit(|s, d| s.rotate(d, degrees.to_radians()));
+                }
+            }
+            // the button shows the kind the shapes would become
+            if let Some(kind) = next {
+                let (icon, tip) = match kind {
+                    Shape::Diamond => (Icon::Diamond, "Change to a diamond"),
+                    Shape::Ellipse => (Icon::Ellipse, "Change to an ellipse"),
+                    Shape::Arrow => (Icon::Arrow, "Change to an arrow"),
+                    Shape::Line => (Icon::Line, "Change to a line"),
+                    _ => (Icon::Rectangle, "Change to a rectangle"),
+                };
+                if widgets::button(ui, icon, false, &self.keymap.tip(tip, Act::SwitchShape)).clicked() {
+                    self.edit(|s, d| s.switch_shape(d));
+                }
+            }
+            if oval && widgets::button(ui, Icon::Drawn(sym::CIRCLE), false, "Make selected ellipses round").clicked() {
+                self.edit(|s, d| s.make_circle(d));
+            }
+            if bent && widgets::button(ui, Icon::Drawn(sym::STRAIGHTEN), false, &self.keymap.tip("Remove every bend", Act::Straighten)).clicked() {
+                self.edit(|s, d| s.straighten(d));
+            }
+            if pictured {
+                let tip = "Press and drag to another window: the picture stays where it is (or Ctrl+drag the picture)";
+                let button = widgets::button(ui, Icon::Drawn(sym::FILE_OUT), false, tip).interact(egui::Sense::click_and_drag());
+                if button.drag_started_by(egui::PointerButton::Primary) {
+                    self.drag_file();
+                    ui.ctx().request_repaint();
+                } else if button.clicked() {
+                    self.files.note = "Press on the file button and drag it to another window".into();
+                }
+            }
+            if widgets::button(ui, Icon::Drawn(sym::LOCK), false, &format!("{}. Right-click it to unlock", self.keymap.tip("Keep it where it is: it cannot be picked or erased", Act::Lock))).clicked() {
+                self.lock();
+            }
+            if widgets::button(ui, Icon::CopyStyle, false, &self.keymap.tip("Copy this shape\u{2019}s style", Act::CopyStyle)).clicked() {
+                self.copy_style();
+            }
+            if self.copied.style.is_some() && widgets::button(ui, Icon::PasteStyle, false, &self.keymap.tip("Paste the style onto the selected shapes", Act::PasteStyle)).clicked() {
+                self.paste_style();
+            }
         });
-        if self.selection.elements(&self.drawing).any(|e| e.picture.is_some()) {
-            heading(ui, "File");
-            let tip = "Press and drag to another window: the picture stays where it is (or Ctrl+drag the picture)";
-            let button = widgets::button(ui, Icon::Drawn(sym::FILE_OUT), false, tip).interact(egui::Sense::click_and_drag());
-            if button.drag_started_by(egui::PointerButton::Primary) {
-                self.drag_file();
-                ui.ctx().request_repaint();
-            } else if button.clicked() {
-                self.files.note = "Press on the file button and drag it to another window".into();
+        if self.selection.editable(&self.drawing).is_some() {
+            let editing = self.selection.editing_points(&self.drawing);
+            let ways = [(false, Icon::Drawn(sym::MOVE), "Move: drag it as a whole (Esc)"), (true, Icon::Drawn(sym::POINTS), "Edit points: choose points to move, delete or copy (Enter)")];
+            if let Some(on) = widgets::choices(ui, "Points", editing, &ways) {
+                if !self.busy() {
+                    self.selection.edit_points(&self.drawing, on);
+                }
             }
         }
         if self.can_convert() {
@@ -594,19 +590,5 @@ impl App {
                 self.convert_to_shapes();
             }
         }
-        heading(ui, "Lock");
-        if widgets::button(ui, Icon::Drawn(sym::LOCK), false, &format!("{}. Right-click it to unlock", self.keymap.tip("Keep it where it is: it cannot be picked or erased", Act::Lock))).clicked() {
-            self.lock();
-        }
-        heading(ui, "Style");
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
-            if widgets::button(ui, Icon::CopyStyle, false, &self.keymap.tip("Copy this shape\u{2019}s style", Act::CopyStyle)).clicked() {
-                self.copy_style();
-            }
-            if self.copied.style.is_some() && widgets::button(ui, Icon::PasteStyle, false, &self.keymap.tip("Paste the style onto the selected shapes", Act::PasteStyle)).clicked() {
-                self.paste_style();
-            }
-        });
     }
 }
