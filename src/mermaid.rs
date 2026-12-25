@@ -3,7 +3,8 @@
 //! `stateDiagram`: `state`;
 //! `classDiagram`: `class`;
 //! `erDiagram`: `er`; `mindmap`: `mindmap`;
-//! `pie`: `pie`; `timeline`: `timeline`. Other types are not read.
+//! `pie`: `pie`; `timeline`: `timeline`; `journey`: `journey`;
+//! `quadrantChart`: `quadrant`. Other types are not read.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -12,10 +13,12 @@ use vello_common::kurbo::Point;
 
 mod class;
 mod er;
+mod journey;
 mod layout;
 mod look;
 mod mindmap;
 mod pie;
+mod quadrant;
 mod sequence;
 mod sheet;
 mod state;
@@ -98,6 +101,8 @@ pub fn shapes(text: &str, style: Style) -> Result<(Vec<Element>, bool), &'static
     let chart = match rest.next() {
         Some("sequenceDiagram") => return sequence::shapes(rest, style),
         Some("timeline") => return timeline::shapes(rest, style).map(|(sheet, lost)| (sheet.made, lost)),
+        Some("journey") => return journey::shapes(rest, style).map(|(sheet, lost)| (sheet.made, lost)),
+        Some("quadrantChart") => return quadrant::shapes(rest, style).map(|(sheet, lost)| (sheet.made, lost)),
         Some(first) if first == "pie" || first.starts_with("pie ") => return pie::shapes(first, rest, style).map(|(sheet, lost)| (sheet.made, lost)),
         Some("stateDiagram" | "stateDiagram-v2") => state::parse(rest)?,
         Some("classDiagram" | "classDiagram-v2") => class::parse(rest)?,
@@ -139,7 +144,7 @@ fn parse(text: &str) -> Result<Chart, &'static str> {
     let first = lines.next().ok_or("there is no text")?;
     let mut words = first.split_whitespace();
     if !matches!(words.next(), Some("flowchart" | "graph")) {
-        return Err("only Mermaid flowcharts, state, class, entity, sequence, mind map, pie and timeline diagrams can be read");
+        return Err("only Mermaid flowcharts, state, class, entity, sequence, mind map, pie, timeline, journey and quadrant diagrams can be read");
     }
     (chart.across, chart.backwards) = words.next().and_then(flow).unwrap_or_default();
     for line in lines {
