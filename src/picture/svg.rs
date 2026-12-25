@@ -66,6 +66,11 @@ pub fn pixels(bytes: &[u8], width: u32, height: u32, long: u32) -> Result<(u32, 
 /// written afresh from what is drawn: text as outlines, styles on the elements, nothing that
 /// names a file. `prefix` goes before every id, so that nested ones cannot clash.
 pub fn nested(bytes: &[u8], width: u32, height: u32, prefix: &str) -> Result<String, String> {
+    element(bytes, &width.to_string(), &height.to_string(), prefix, 0)
+}
+
+/// `nested`, `depth` SVGs down from the picture.
+fn element(bytes: &[u8], width: &str, height: &str, prefix: &str, depth: u8) -> Result<String, String> {
     let write = || {
         let tree = tree(bytes, true)?;
         let options = usvg::WriteOptions {
@@ -78,9 +83,53 @@ pub fn nested(bytes: &[u8], width: u32, height: u32, prefix: &str) -> Result<Str
         Ok::<_, String>((tree.size(), tree.to_string(&options)))
     };
     let (size, written) = std::panic::catch_unwind(write).map_err(|_| "the SVG cannot be written")??;
-    let inner = inside_root(&written).ok_or("the SVG cannot be written")?;
+    let inner = unpack(inside_root(&written).ok_or("the SVG cannot be written")?, prefix, depth);
     let xlink = if inner.contains("xlink:") { " xmlns:xlink=\"http://www.w3.org/1999/xlink\"" } else { "" };
     Ok(format!("<svg{xlink} width=\"{width}\" height=\"{height}\" viewBox=\"0 0 {} {}\" preserveAspectRatio=\"none\">{inner}</svg>", size.width(), size.height()))
+}
+
+/// SVGs inside this many others stay as `usvg` writes them.
+const MOST_DEEP: u8 = 4;
+
+/// `usvg` writes an SVG inside an SVG as an `<image>` holding the whole file, which Word shows
+/// blank. Put each one in as an `<svg>` element instead, its ids under a prefix of its own.
+fn unpack(written: &str, prefix: &str, depth: u8) -> String {
+    let mut out = String::with_capacity(written.len());
+    let mut rest = written;
+    let mut number = 0;
+    while let Some(start) = rest.find("<image ") {
+        // neither base64 nor the other attributes hold a `>`
+        let Some(length) = rest[start..].find('>') else { break };
+        let end = start + length + 1;
+        let tag = &rest[start..end];
+        out.push_str(&rest[..start]);
+        number += 1;
+        match unpacked(tag, &format!("{prefix}n{number}-"), depth) {
+            Some(svg) => out.push_str(&svg),
+            None => out.push_str(tag),
+        }
+        rest = &rest[end..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The `<svg>` for one `<image>` tag, if it holds an SVG that can be written.
+fn unpacked(tag: &str, prefix: &str, depth: u8) -> Option<String> {
+    if depth >= MOST_DEEP || !tag.ends_with("/>") {
+        return None;
+    }
+    let data = value(tag, "data:image/svg+xml;base64,")?;
+    if value(tag, " visibility=\"") == Some("hidden") {
+        return Some(String::new());
+    }
+    let bytes = crate::format::unbase64(data.trim())?;
+    element(&bytes, value(tag, " width=\"")?, value(tag, " height=\"")?, prefix, depth + 1).ok()
+}
+
+/// What follows `name` in a tag, up to the closing quote.
+fn value<'a>(tag: &'a str, name: &str) -> Option<&'a str> {
+    tag.split_once(name)?.1.split_once('"').map(|(value, _)| value)
 }
 
 /// What stands between the root tags of a written file.
