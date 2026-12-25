@@ -1,10 +1,20 @@
 //! JPEG XL pictures, read with `jxl-oxide`.
 
+use std::sync::{Arc, OnceLock};
+
 use image::{DynamicImage, GrayAlphaImage, GrayImage, ImageBuffer, RgbImage, RgbaImage};
-use jxl_oxide::{AllocTracker, EnumColourEncoding, InitializeResult, JxlImage, RenderingIntent};
+use jxl_oxide::{AllocTracker, EnumColourEncoding, InitializeResult, JxlImage, JxlThreadPool, RenderingIntent};
 
 /// The most the decoder may hold: the largest picture that is taken in, with room to work.
 const MOST_MEMORY: usize = 6 * 1024 * 1024 * 1024;
+
+/// Threads that decode parts of one picture at once. Named as the picture threads, so that a
+/// panic caught there stays silent. Without them a picture is decoded on one thread.
+fn pool() -> JxlThreadPool {
+    static POOL: OnceLock<Option<Arc<rayon::ThreadPool>>> = OnceLock::new();
+    let pool = POOL.get_or_init(|| rayon::ThreadPoolBuilder::new().thread_name(|_| super::THREAD.into()).build().ok().map(Arc::new));
+    pool.clone().map_or_else(JxlThreadPool::none, JxlThreadPool::with_rayon_thread_pool)
+}
 
 /// A bare codestream or the boxed file.
 pub fn is_jxl(start: &[u8]) -> bool {
@@ -15,7 +25,7 @@ pub fn is_jxl(start: &[u8]) -> bool {
 /// the Exif and XMP boxes that a JPEG is rebuilt from can come after it.
 fn open(bytes: &[u8]) -> Result<JxlImage, String> {
     let bad = |e: Box<dyn std::error::Error + Send + Sync>| format!("the JXL cannot be read: {e}");
-    let builder = JxlImage::builder().alloc_tracker(AllocTracker::with_limit(MOST_MEMORY));
+    let builder = JxlImage::builder().pool(pool()).alloc_tracker(AllocTracker::with_limit(MOST_MEMORY));
     let mut start = builder.build_uninit();
     let used = start.feed_bytes(bytes).map_err(bad)?;
     let InitializeResult::Initialized(mut image) = start.try_init().map_err(bad)? else {

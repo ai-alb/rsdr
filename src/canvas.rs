@@ -1,7 +1,7 @@
 //! Compute `vello` (buffers grow as needed; `vello_gpu` when they cannot) draws into a texture
 //! that egui shows.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -169,8 +169,8 @@ impl Canvas {
         self.sources.truncate(n);
         self.elements.truncate(n);
         self.pieces.truncate(n);
-        let shown: HashSet<u64> = self.elements.iter().filter_map(|e| e.picture.as_ref()).map(|(p, _)| p.id).collect();
-        self.pictures.keep_only(&shown);
+        // copies of pictures that left the drawing stay until `trim` wants the memory, so that
+        // another tab, or undo, does not decode them again
     }
 
     /// Whether another frame is needed: an overflow answer is still on its way, or the

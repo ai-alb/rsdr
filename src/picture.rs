@@ -1,7 +1,7 @@
 //! Pictures: the bytes as they came in, and the smaller copies that are drawn.
 //! No `egui` here, so it can be tested on its own.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::io::Cursor;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
@@ -24,8 +24,12 @@ use origin::Origin;
 pub const MOST_BYTES: usize = 500 * 1024 * 1024;
 /// Most pixels of a picture that is taken in: more would not fit in memory when decoded.
 const MOST_PIXELS: u64 = 120_000_000;
-/// Decodes running at once.
-const MOST_RUNNING: usize = 2;
+/// Decodes running at once: half the processor's threads, within these. Each can hold a whole
+/// decoded picture, so not all of them.
+fn most_running() -> usize {
+    static MOST: std::sync::LazyLock<usize> = std::sync::LazyLock::new(|| std::thread::available_parallelism().map_or(2, |n| n.get() / 2).clamp(2, 6));
+    *MOST
+}
 /// Name of the threads that read pictures.
 pub const THREAD: &str = "picture";
 
@@ -352,7 +356,7 @@ impl<T: Clone> Copies<T> {
     pub fn get(&mut self, picture: &Arc<Picture>, side: u32) -> Option<T> {
         let held = self.held.entry(picture.id).or_insert(Held { side: 0, copy: None, busy: false, bytes: 0, used: 0 });
         held.used = self.frame;
-        if held.side != side && !held.busy && self.running < MOST_RUNNING {
+        if held.side != side && !held.busy && self.running < most_running() {
             (held.side, held.busy) = (side, true);
             self.running += 1;
             let (picture, sent, wake) = (picture.clone(), self.sent.clone(), self.wake.clone());
@@ -391,11 +395,6 @@ impl<T: Clone> Copies<T> {
             }
         }
         any
-    }
-
-    /// Drop the copies of pictures that are no longer shown.
-    pub fn keep_only(&mut self, shown: &HashSet<u64>) {
-        self.held.retain(|id, _| shown.contains(id));
     }
 }
 
