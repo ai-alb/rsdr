@@ -244,8 +244,8 @@ impl App {
         }
         let book = &self.book;
         self.chrome.to_jxl.ready.retain(|(drawing, ..)| book.sheet(*drawing).is_some());
-        // a cut under way looks for the picture it started from
-        if self.busy() || self.typing.is_some() || self.mode == Mode::View || self.chrome.cropping.is_some() {
+        // a cut or the re-encode window under way looks for the picture it started from
+        if self.busy() || self.typing.is_some() || self.mode == Mode::View || self.chrome.cropping.is_some() || self.chrome.reencode.is_some() {
             return;
         }
         let current = self.book.current;

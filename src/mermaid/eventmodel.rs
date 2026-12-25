@@ -227,7 +227,7 @@ pub(super) fn shapes(text: &str, style: Style) -> Result<(Sheet, bool), &'static
     }
 
     for (n, f) in frames.iter().enumerate() {
-        let sources: Vec<usize> = if !f.from.is_empty() {
+        let mut sources: Vec<usize> = if !f.from.is_empty() {
             f.from
                 .iter()
                 .filter_map(|number| {
@@ -241,6 +241,9 @@ pub(super) fn shapes(text: &str, style: Style) -> Result<(Sheet, bool), &'static
         } else {
             (0..n).rev().find(|&o| f.kind.fed_by(frames[o].kind)).into_iter().collect()
         };
+        // a frame named twice gets one arrow: the text can repeat it thousands of times
+        sources.sort_unstable();
+        sources.dedup();
         for s in sources {
             let (a, b) = (boxes[s], boxes[n]);
             let middle = |b: (Point, Point)| b.0.midpoint(b.1);
