@@ -48,7 +48,7 @@ impl App {
             Tool::AutoShape => Some("Draw a box, diamond, oval, triangle, star, line or arrow in one stroke; anything else stays freehand"),
             Tool::Lasso => Some("Drag a loop round shapes; hold {Shift} to add"),
             Tool::Laser => Some("Drag to point; the trail fades and is not saved"),
-            Tool::Text => Some("Click to type; with Select, double-click does the same"),
+            Tool::Text => Some("Click to type, or drag to set the width; {Esc} to leave the tool"),
             Tool::Erase => Some("Hold {Alt} to unmark"),
             Tool::Note => Some("Click for a note or drag to size it (Shift: any shape), then type; {Esc} to finish"),
             Tool::Crop(_) => Some("Drag an edge or corner to crop, inside to move the crop; {Esc} or a click outside finishes; {Shift+C}: show the whole picture; right-click: delete the hidden parts"),

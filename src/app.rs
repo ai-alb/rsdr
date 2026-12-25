@@ -94,6 +94,8 @@ pub struct App {
     pub(crate) crop_grab: Option<crate::crop::Grab>,
     /// The box being dragged to pick what to export: where it started, and the pointer.
     pub(crate) area_drag: Option<(Point, Point)>,
+    /// The box being dragged with the Text tool: where it started, and the pointer.
+    pub(crate) text_drag: Option<(Point, Point)>,
     pub(crate) laser: Laser,
     /// The draft as it is shown; replaced only when the draft changes.
     pub(crate) shown_draft: Option<Arc<doc::Element>>,
@@ -146,6 +148,7 @@ impl App {
             picking: None,
             crop_grab: None,
             area_drag: None,
+            text_drag: None,
             laser: Laser::default(),
             shown_draft: None,
             next_seed: 1,
@@ -252,7 +255,7 @@ impl eframe::App for App {
                 if let Some(lasso) = &self.lasso {
                     overlay::lasso(&ui.painter_at(rect), rect.min, self.view, lasso);
                 }
-                if let Some((from, to)) = self.area_drag {
+                if let Some((from, to)) = self.area_drag.or(self.text_drag) {
                     overlay::area(&ui.painter_at(rect), rect.min, self.view, from, to);
                 }
                 let now = ui.input(|i| i.time);

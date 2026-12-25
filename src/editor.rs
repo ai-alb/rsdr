@@ -14,6 +14,7 @@ use crate::geom;
 use crate::history::Snapshot;
 use crate::label;
 use crate::links;
+use crate::pointing::Press;
 use crate::text;
 use crate::theme;
 use crate::tools::Tool;
@@ -21,6 +22,9 @@ use crate::tools::Tool;
 /// The box types at the size the text has on screen, between these: tiny letters could not be
 /// read, and huge ones do not fit into the interface's picture of its letters.
 const SIZES: (f32, f32) = (8.0, 200.0);
+
+/// A drag with the Text tool narrower than this many screen points was meant as a click.
+const LEAST_WIDTH: f64 = 16.0;
 
 /// The text being typed.
 pub(crate) struct Typing {
@@ -112,19 +116,60 @@ impl App {
         };
         match boxed {
             Some(id) => self.start_typing(id, before),
-            None => {
-                let id = self.next_seed;
-                self.next_seed += 1;
-                // the pointer is in the middle of the first line
-                let from = at - Vec2::new(0.0, self.style.size * 0.625);
-                let mut element = Element { id, shape: Shape::Text, from, to: from, mid: Vec::new(), angle: 0.0, style: self.style, seed: id, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None, crop: None, frame: None, outline: None, wrap: None, force: Vec::new() };
-                element.fit();
-                self.drawing.add(element);
-                crate::frames::adopt(std::sync::Arc::make_mut(&mut self.drawing.elements).as_mut_slice(), &[id], Some(at));
-                self.start_typing(id, before);
-            }
+            None => self.new_text(at, None, before),
         }
         true
+    }
+
+    /// The mouse with the Text tool: a click types at the spot, a drag sideways first sets the
+    /// width the lines wrap to. Both act on release, so a press that closed the text box does
+    /// not open another at once.
+    pub(crate) fn text_gesture(&mut self, press: &Press, clicked: bool, to_drawing: &impl Fn(egui::Pos2) -> Point) {
+        if self.tool != Tool::Text {
+            return;
+        }
+        if !press.space && press.pressed && self.text_drag.is_none() && !self.busy() && self.typing.is_none() {
+            self.text_drag = press.pressed_at.or(press.at).map(|p| {
+                let p = to_drawing(p);
+                (p, p)
+            });
+        }
+        if let Some((_, to)) = &mut self.text_drag {
+            if let Some(p) = press.at {
+                *to = to_drawing(p);
+            }
+            if press.down {
+                return;
+            }
+        }
+        if let Some((from, to)) = self.text_drag.take() {
+            let width = (to.x - from.x).abs();
+            if width * self.view.zoom >= LEAST_WIDTH {
+                if !self.busy() {
+                    let before = self.drawing.elements.clone();
+                    self.new_text(Point::new(from.x.min(to.x), from.y), Some(width.max(self.style.size)), before);
+                }
+                return;
+            }
+        }
+        if clicked && !press.space {
+            if let Some(p) = press.at {
+                self.type_at(to_drawing(p), true);
+            }
+        }
+    }
+
+    /// Put an empty text at `at` and type into it. `wrap`: the width of its lines, if set.
+    fn new_text(&mut self, at: Point, wrap: Option<f64>, before: Snapshot) {
+        let id = self.next_seed;
+        self.next_seed += 1;
+        // the pointer is in the middle of the first line
+        let from = at - Vec2::new(0.0, self.style.size * 0.625);
+        let mut element = Element { id, shape: Shape::Text, from, to: from, mid: Vec::new(), angle: 0.0, style: self.style, seed: id, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None, crop: None, frame: None, outline: None, wrap, force: Vec::new() };
+        element.fit();
+        self.drawing.add(element);
+        crate::frames::adopt(std::sync::Arc::make_mut(&mut self.drawing.elements).as_mut_slice(), &[id], Some(at));
+        self.start_typing(id, before);
     }
 
     /// `Enter`: type into the one selected text or box shape.

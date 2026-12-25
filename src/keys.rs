@@ -58,6 +58,7 @@ impl App {
         } else if self.finish_line() {
         } else if self.draft.take().is_some() {
         } else if self.lasso.take().is_some() {
+        } else if self.text_drag.take().is_some() {
         } else if let Some(eraser) = self.erasing.take() {
             // dropped without finishing: everything stays, only the fading goes
             if !eraser.is_empty() {

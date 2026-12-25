@@ -54,13 +54,13 @@ const REVEAL_ROOM: f64 = 80.0;
 impl App {
     /// A shape is being drawn, dragged or erased, so no other edit may start.
     pub(crate) fn busy(&self) -> bool {
-        self.draft.is_some() || self.selection.busy() || self.erasing.is_some() || self.lasso.is_some() || self.crop_grab.is_some() || self.area_drag.is_some()
+        self.draft.is_some() || self.selection.busy() || self.erasing.is_some() || self.lasso.is_some() || self.crop_grab.is_some() || self.area_drag.is_some() || self.text_drag.is_some()
     }
 
     /// The mouse is in the middle of a change. Unlike `busy`, not so between the clicks of a
     /// line: the drawing is whole then, so it is saved and the hidden cards can be shown.
     pub(crate) fn dragging(&self) -> bool {
-        self.draft.as_ref().is_some_and(|d| !d.clicking) || self.selection.busy() || self.erasing.is_some() || self.crop_grab.is_some() || self.area_drag.is_some()
+        self.draft.as_ref().is_some_and(|d| !d.clicking) || self.selection.busy() || self.erasing.is_some() || self.crop_grab.is_some() || self.area_drag.is_some() || self.text_drag.is_some()
     }
 
     pub(crate) fn set_tool(&mut self, tool: Tool) {
@@ -73,6 +73,7 @@ impl App {
         }
         self.lasso = None;
         self.area_drag = None;
+        self.text_drag = None;
         self.picking = None;
         self.tool = tool;
     }
@@ -492,12 +493,7 @@ impl App {
         self.area_gesture(&press, &to_drawing);
         self.point_gesture(&press, to_drawing);
 
-        // on release, so a press that closed the text box does not open another at once
-        if self.tool == Tool::Text && !space && resp.clicked() {
-            if let Some(p) = at {
-                self.type_at(to_drawing(p), true);
-            }
-        }
+        self.text_gesture(&press, resp.clicked(), &to_drawing);
 
         if self.tool == Tool::Bucket && !space && resp.clicked() {
             if let Some(p) = at {
