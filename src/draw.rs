@@ -72,6 +72,7 @@ impl App {
         }
         if let Some(draft) = &mut self.draft {
             draft.snapping = snapping;
+            draft.centred = fixed;
             // every movement since the last frame, so a quick stroke keeps its bends. A stroke with
             // pressure takes one point a frame: the gap between points is its measure of speed
             let style = draft.element().style;

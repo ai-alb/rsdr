@@ -58,13 +58,17 @@ pub struct Draft {
     pub clicking: bool,
     /// What a pen last reported it is pressed with.
     force: Option<u8>,
+    /// Where the drag started.
+    origin: Point,
+    /// A shape grows about its start instead of from it (`Alt`).
+    pub centred: bool,
 }
 
 impl Draft {
     /// `number` is new for every shape: it is its id and fixes its wobble.
     pub fn new(shape: Shape, style: Style, number: u64, at: Point) -> Self {
         let style = if shape == Shape::Frame { frame_style(style) } else { style };
-        Self { element: Element { id: number, shape, from: at, to: at, mid: Vec::new(), angle: 0.0, style, seed: number, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None, crop: None, frame: None, outline: None, wrap: None, force: Vec::new() }, targets: None, snapping: false, guides: Vec::new(), clicking: false, force: None }
+        Self { element: Element { id: number, shape, from: at, to: at, mid: Vec::new(), angle: 0.0, style, seed: number, text: String::new(), bind: [None; 2], pins: Vec::new(), picture: None, mirror: [false; 2], link: String::new(), groups: Vec::new(), locked: false, note: None, crop: None, frame: None, outline: None, wrap: None, force: Vec::new() }, targets: None, snapping: false, guides: Vec::new(), clicking: false, force: None, origin: at, centred: false }
     }
 
     /// A sticky note being dragged to its size.
@@ -82,6 +86,7 @@ impl Draft {
         if self.snapping {
             let from = targets.snap_point(self.element.from, zoom).0;
             (self.element.from, self.element.to) = (from, from);
+            self.origin = from;
         }
         self.targets = Some(targets);
     }
@@ -110,12 +115,16 @@ impl Draft {
             }
             _ => to,
         };
+        if !self.element.shape.is_line() {
+            let (start, end) = (self.origin, self.element.to);
+            self.element.from = if self.centred { Point::new(2.0 * start.x - end.x, 2.0 * start.y - end.y) } else { start };
+        }
     }
 
     /// The last point of a line that is set; the start of any other shape.
     fn anchor(&self) -> Point {
         let e = &self.element;
-        if e.shape.is_line() { e.mid.last().copied().unwrap_or(e.from) } else { e.from }
+        if e.shape.is_line() { e.mid.last().copied().unwrap_or(e.from) } else { self.origin }
     }
 
     /// A click while a line is put down: sets the point under the pointer. True if that ends
