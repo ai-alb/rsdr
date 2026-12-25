@@ -138,9 +138,8 @@ pub fn add_excalidraw(items: &mut Vec<Item>, text: &str) -> Result<Brought, Stri
             brought.left_out += 1;
             continue;
         };
-        // picture bytes are copied only for an item that shows one
-        let pictured = shapes.iter().any(|s| s.get("type").and_then(Value::as_str) == Some("image"));
-        let files = file.get("files").filter(|_| pictured);
+        // only the picture bytes this item names are copied: a library may hold many large ones
+        let files: serde_json::Map<String, Value> = shapes.iter().filter_map(|s| s.get("fileId")?.as_str()).filter_map(|id| Some((id.to_owned(), file.get("files")?.get(id)?.clone()))).collect();
         let mut scene = excalidraw::read(&json!({ "type": "excalidraw", "elements": shapes, "files": files }).to_string())?;
         brought.left_out += scene.left_out;
         if scene.elements.is_empty() {
