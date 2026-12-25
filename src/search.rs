@@ -8,7 +8,7 @@ use crate::app::App;
 use crate::doc::Element;
 use crate::geom;
 use crate::tools::Tool;
-use crate::ui::icons::Icon;
+use crate::ui::icons::{self, Icon};
 use crate::ui::symbols;
 use crate::ui::widgets;
 
@@ -16,6 +16,8 @@ use crate::ui::widgets;
 const DOWN: f32 = 104.0;
 /// Width of the box the words are typed in.
 const WIDTH: f32 = 200.0;
+/// Room for `12 of 34`.
+const COUNT: f32 = 64.0;
 /// Most characters searched for.
 const MOST: usize = 200;
 
@@ -79,8 +81,20 @@ impl App {
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
             widgets::frame(dark, 8.0).show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 8.0;
-                    let edit = ui.add(egui::TextEdit::singleline(&mut search.text).id(field()).hint_text("Find text").desired_width(WIDTH).char_limit(MOST));
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    let p = widgets::colors(dark);
+                    let field_frame = egui::Frame::NONE.fill(p.button).corner_radius(8.0).inner_margin(egui::Margin::symmetric(10, 7));
+                    let (edit, count) = field_frame
+                        .show(ui, |ui| {
+                            ui.spacing_mut().item_spacing.x = 8.0;
+                            let (glass, _) = ui.allocate_exact_size(vec2(16.0, 16.0), egui::Sense::hover());
+                            icons::paint(ui.painter(), glass, Icon::Drawn(symbols::SEARCH), p.faint);
+                            let edit = ui.add(egui::TextEdit::singleline(&mut search.text).id(field()).frame(egui::Frame::NONE).hint_text("Find text").desired_width(WIDTH).char_limit(MOST));
+                            // room for the count, filled once the matches are known
+                            let (count, _) = ui.allocate_exact_size(vec2(COUNT, 16.0), egui::Sense::hover());
+                            (edit, count)
+                        })
+                        .inner;
                     if search.grab {
                         edit.request_focus();
                         search.grab = !edit.has_focus();
@@ -97,25 +111,22 @@ impl App {
                         search.grab = true;
                     }
                     search.at = search.at.min(ids.len().saturating_sub(1));
-                    if ids.len() > 1 {
+                    ui.add_enabled_ui(ids.len() > 1, |ui| {
                         if widgets::button(ui, Icon::Drawn(symbols::PREVIOUS), false, "The match before (Shift+Enter)").clicked() {
                             step = -1;
                         }
                         if widgets::button(ui, Icon::Drawn(symbols::NEXT), false, "The next match (Enter)").clicked() {
                             step = 1;
                         }
-                    }
+                    });
                     if step != 0 && !ids.is_empty() {
                         let back = step < 0;
                         search.at = (search.at + if back { ids.len() - 1 } else { 1 }) % ids.len();
                         go = true;
                     }
                     if !search.text.trim().is_empty() {
-                        if ids.is_empty() {
-                            ui.weak("Nothing found");
-                        } else {
-                            ui.weak(format!("{} of {}", search.at + 1, ids.len()));
-                        }
+                        let said = if ids.is_empty() { "None".to_owned() } else { format!("{} of {}", search.at + 1, ids.len()) };
+                        ui.painter().text(count.right_center(), Align2::RIGHT_CENTER, said, egui::FontId::proportional(12.0), p.faint);
                     }
                     close = widgets::button(ui, Icon::Close, false, "Close (Esc)").clicked();
                 });

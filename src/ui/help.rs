@@ -150,9 +150,9 @@ fn section(ui: &mut egui::Ui, p: &Paint, map: &Keymap, waiting: Option<(Act, usi
     };
     let (card, _) = ui.allocate_exact_size(vec2(width, HEAD + ROW * rows as f32), Sense::hover());
     let head = Rect::from_min_size(card.min, vec2(width, HEAD));
-    ui.painter().rect_filled(head, CornerRadius { nw: 8, ne: 8, sw: 0, se: 0 }, p.accent);
-    ui.painter().text(head.left_center() + vec2(12.0, 0.0), Align2::LEFT_CENTER, name, FontId::proportional(16.0), p.accent_ink);
-    ui.painter().rect_stroke(card, 8.0, Stroke::new(1.0, p.accent), StrokeKind::Outside);
+    ui.painter().rect_filled(head, CornerRadius { nw: 8, ne: 8, sw: 0, se: 0 }, p.chosen);
+    ui.painter().text(head.left_center() + vec2(12.0, 0.0), Align2::LEFT_CENTER, name, FontId::proportional(16.0), p.chosen_ink);
+    ui.painter().rect_stroke(card, 8.0, Stroke::new(1.0, p.line), StrokeKind::Outside);
     for i in 0..rows {
         let row = Rect::from_min_size(card.min + vec2(0.0, HEAD + ROW * i as f32), vec2(width, ROW));
         if !ui.is_rect_visible(row) {

@@ -77,6 +77,9 @@ pub const SPREAD_DOWN: Symbol = on(20, &[
     "M10.208 5.625h-.416c-.92 0-1.667.746-1.667 1.667v5.416c0 .92.746 1.667 1.667 1.667h.416c.92 0 1.667-.746 1.667-1.667V7.292c0-.92-.746-1.667-1.667-1.667Z",
 ]);
 
+/// A magnifying glass.
+pub const SEARCH: Symbol = on(24, &["M3 10a7 7 0 1 0 14 0a7 7 0 1 0 -14 0", "M21 21l-6 -6"]);
+
 pub const CIRCLE: Symbol = on(24, &["M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0"]);
 /// A line with a dot at each end.
 pub const STRAIGHTEN: Symbol = on(24, &["M3 19a2 2 0 1 0 4 0a2 2 0 1 0 -4 0", "M17 5a2 2 0 1 0 4 0a2 2 0 1 0 -4 0", "M6.5 17.5l11 -11"]);
