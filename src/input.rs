@@ -410,7 +410,8 @@ impl App {
         }
         // Ctrl: an end drawn or dragged does not attach to a shape. Alt: it is fixed on its spot
         let (free, fixed) = ui.input(|i| (i.modifiers.command, i.modifiers.alt));
-        self.selection.free = free;
+        // none attaches while the menu has that off
+        self.selection.free = free || !self.binding;
         self.selection.fixed = fixed;
         // the resize key (X), free while an end is drawn or dragged: the end takes a text or
         // picture itself, not the shape it lies on

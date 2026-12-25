@@ -201,6 +201,7 @@ impl App {
         self.autohide = s.autohide;
         self.minimap = s.minimap;
         self.snap = s.snap;
+        self.binding = s.binding;
         self.keymap = s.keys;
         self.style = s.style;
         self.keep_tool = s.keep_tool;
@@ -215,6 +216,7 @@ impl App {
             autohide: self.autohide,
             minimap: self.minimap,
             snap: self.snap,
+            binding: self.binding,
             keys: self.keymap,
         };
         State { book: self.book_now(), settings }

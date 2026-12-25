@@ -54,6 +54,8 @@ pub struct App {
     pub(crate) minimap: bool,
     /// Drags snap to other shapes.
     pub(crate) snap: bool,
+    /// Arrow and line ends attach to shapes.
+    pub(crate) binding: bool,
     /// Which key does what.
     pub(crate) keymap: Keymap,
     pub(crate) chrome: Chrome,
@@ -117,6 +119,7 @@ impl App {
             autohide: true,
             minimap: false,
             snap: true,
+            binding: true,
             keymap: Keymap::default(),
             chrome: Chrome::default(),
             files: Files::default(),

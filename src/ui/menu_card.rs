@@ -108,6 +108,10 @@ impl App {
             if let Some(i) = sheet::switch(ui, Some(Glyph::Magnet), "Snapping", usize::from(!self.snap), snap) {
                 self.snap = i == 0;
             }
+            let attach = [part("On", "Arrow and line ends attach to shapes (Ctrl skips)"), part("Off", "Ends stay where they are put")];
+            if let Some(i) = sheet::switch(ui, Some(Glyph::Magnet), "Arrows attach", usize::from(!self.binding), attach) {
+                self.binding = i == 0;
+            }
             sheet::section(ui, "NEW PICTURES IN THIS DRAWING");
             let kept = [
                 part("Original", "Keep each picture's own file"),

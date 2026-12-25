@@ -41,11 +41,13 @@ pub struct Settings {
     pub keys: Keymap,
     /// Drags snap to other shapes.
     pub snap: bool,
+    /// Arrow and line ends attach to shapes.
+    pub binding: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { grid: false, dark: true, style: Style::default(), keep_tool: false, autohide: true, minimap: false, snap: true, keys: Keymap::default() }
+        Self { grid: false, dark: true, style: Style::default(), keep_tool: false, autohide: true, minimap: false, snap: true, binding: true, keys: Keymap::default() }
     }
 }
 
@@ -468,6 +470,7 @@ impl Store {
             autohide: flag("autohide", d.autohide),
             minimap: flag("minimap", d.minimap),
             snap: flag("snap", d.snap),
+            binding: flag("binding", d.binding),
             keys: map.get("keys").map_or(d.keys, |v| Keymap::from_stored(v)),
         };
         Ok((settings, current))
@@ -592,6 +595,7 @@ impl Store {
                 ("autohide", flag(s.autohide)),
                 ("minimap", flag(s.minimap)),
                 ("snap", flag(s.snap)),
+                ("binding", flag(s.binding)),
                 ("keys", s.keys.stored()),
                 ("jxl", book.sheets.iter().filter(|s| s.jxl != Jxl::Original).map(|s| format!("{}:{},", s.id, s.jxl.code())).collect()),
             ] {
