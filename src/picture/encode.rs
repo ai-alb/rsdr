@@ -181,7 +181,7 @@ fn from_pixels(bytes: &[u8], mode: Jxl, would: &mut usize) -> Result<Vec<u8>, &'
 
 /// The picture in sRGB, at the same depth. Grey with a profile comes out as colour. `None` if
 /// the profile does not fit the pixels.
-fn to_srgb(image: &DynamicImage, icc: &[u8]) -> Option<DynamicImage> {
+pub(super) fn to_srgb(image: &DynamicImage, icc: &[u8]) -> Option<DynamicImage> {
     let from = ColorProfile::new_from_slice(icc).ok()?;
     let to = ColorProfile::new_srgb();
     let (w, h) = (image.width(), image.height());

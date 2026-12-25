@@ -251,18 +251,25 @@ impl Picture {
         if self.vector {
             return svg::pixels(&self.bytes, self.width, self.height, side);
         }
-        let (mut image, turn) = if avif::is_avif(&self.bytes) {
+        let (mut image, turn, profile) = if avif::is_avif(&self.bytes) {
             let (_, _, turn) = avif::header(&self.bytes)?;
-            (avif::decode(&self.bytes)?, turn)
+            (avif::decode(&self.bytes)?, turn, avif::profile(&self.bytes))
         } else if jxl::is_jxl(&self.bytes) {
-            (jxl::decode(&self.bytes)?, Orientation::NoTransforms)
+            // the decoder gives sRGB already
+            (jxl::decode(&self.bytes)?, Orientation::NoTransforms, None)
         } else {
-            let (decoder, turn) = decoder(&self.bytes)?;
-            (DynamicImage::from_decoder(decoder).map_err(|e| e.to_string())?, turn)
+            let (mut decoder, turn) = decoder(&self.bytes)?;
+            // a profile that cannot be read is no profile
+            let profile = decoder.icc_profile().ok().flatten();
+            (DynamicImage::from_decoder(decoder).map_err(|e| e.to_string())?, turn, profile)
         };
         image.apply_orientation(turn);
         if image.width() > side || image.height() > side {
             image = image.thumbnail(side, side);
+        }
+        // the screen and the exports are sRGB; a profile that does not fit is left aside
+        if let Some(srgb) = profile.and_then(|icc| encode::to_srgb(&image, &icc)) {
+            image = srgb;
         }
         let image = image.into_rgba8();
         Ok((image.width(), image.height(), image.into_raw()))
