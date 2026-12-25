@@ -152,7 +152,14 @@ pub(super) fn blank(shape: Shape, from: Point, to: Point, style: Style) -> Eleme
 }
 
 /// How large a box has to be for its text.
-fn size_of(text: &str, kind: Kind, style: Style) -> Vec2 {
+fn size_of(text: &str, kind: Kind, style: Style, across: bool) -> Vec2 {
+    // the marks of a state diagram hold no words
+    match kind {
+        Kind::Start | Kind::End => return Vec2::new(30.0, 30.0),
+        // square to the way the ranks run
+        Kind::Bar => return if across { Vec2::new(14.0, 90.0) } else { Vec2::new(90.0, 14.0) },
+        _ => {}
+    }
     let text = crate::text::measure(text, style.face, style.size);
     let (w, h) = (text.x + 40.0, text.y + 30.0);
     match kind {
@@ -162,6 +169,7 @@ fn size_of(text: &str, kind: Kind, style: Style) -> Vec2 {
             Vec2::new(d, d)
         }
         Kind::Diamond => Vec2::new((text.x / 0.55 + 30.0).max(120.0), h * 1.8),
+        Kind::Start | Kind::End | Kind::Bar => Vec2::ZERO,
     }
 }
 
@@ -230,7 +238,7 @@ pub(super) fn build(chart: &Chart, style: Style) -> (Vec<Element>, bool) {
     }
 
     // a subgraph is written before those inside it: sizes from the last, places from the first
-    let mut sizes: Vec<Vec2> = (0..count).map(|i| if i < boxes { size_of(&chart.nodes[i].text, chart.nodes[i].kind, style) } else { Vec2::ZERO }).collect();
+    let mut sizes: Vec<Vec2> = (0..count).map(|i| if i < boxes { size_of(&chart.nodes[i].text, chart.nodes[i].kind, style, chart.across) } else { Vec2::ZERO }).collect();
     let titles: Vec<Vec2> = chart.groups.iter().map(|g| if g.title.is_empty() { Vec2::ZERO } else { crate::text::measure(&g.title, style.face, style.size) }).collect();
     let mut flows = vec![(chart.across, chart.backwards); top + 1];
     for (g, group) in chart.groups.iter().enumerate() {
@@ -263,11 +271,17 @@ pub(super) fn build(chart: &Chart, style: Style) -> (Vec<Element>, bool) {
         let (shape, text, look) = if item < boxes {
             let node = &chart.nodes[item];
             let shape = match node.kind {
-                Kind::Box | Kind::Round => Shape::Rectangle,
-                Kind::Circle => Shape::Ellipse,
+                Kind::Box | Kind::Round | Kind::Bar => Shape::Rectangle,
+                Kind::Circle | Kind::Start | Kind::End => Shape::Ellipse,
                 Kind::Diamond => Shape::Diamond,
             };
-            let own = Style { round: node.kind == Kind::Round, ..style };
+            let mut own = Style { round: node.kind == Kind::Round, ..style };
+            match node.kind {
+                Kind::Start | Kind::Bar => (own.fill, own.fill_color) = (Fill::Solid, own.stroke),
+                // a ring, heavier than the outlines
+                Kind::End => (own.fill, own.width) = (Fill::None, (own.width * 2.0).min(1000.0)),
+                _ => {}
+            }
             (shape, node.text.clone(), chart.looks.node(names[item]).on(own))
         } else {
             let group = &chart.groups[item - boxes];
