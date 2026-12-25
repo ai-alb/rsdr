@@ -1,12 +1,14 @@
-//! The frames of an animation (GIF, or the JXL made from one), in the size they are drawn.
+//! The frames of an animation (GIF, or the JXL or WebP made from one; any animated WebP), in
+//! the size they are drawn.
 
 use std::io::Cursor;
 
 use image::codecs::gif::GifDecoder;
+use image::codecs::webp::WebPDecoder;
 use image::metadata::LoopCount;
 use image::{AnimationDecoder, DynamicImage, ImageDecoder, ImageFormat, RgbaImage};
 
-use super::{jxl, moving};
+use super::{encode, jxl, moving};
 
 /// Most bytes of the frames of one animation. A longer one gets smaller frames.
 const MOST_BYTES: usize = 256 * 1024 * 1024;
@@ -106,14 +108,40 @@ fn gif(bytes: &[u8], reel: &mut Reel) -> Option<u32> {
     Some(plays)
 }
 
+/// Give every frame of an animated WebP to the reel. Returns the plays.
+fn webp(bytes: &[u8], reel: &mut Reel) -> Option<u32> {
+    let decoder = WebPDecoder::new(Cursor::new(bytes)).ok()?;
+    let plays = match decoder.loop_count() {
+        LoopCount::Infinite => 0,
+        LoopCount::Finite(n) => n.get(),
+    };
+    for frame in decoder.into_frames() {
+        let Ok(frame) = frame else { break };
+        let (numerator, denominator) = frame.delay().numer_denom_ms();
+        let ms = u64::from(numerator / denominator.max(1));
+        // as for a GIF, a time of next to nothing is a tenth of a second
+        if !reel.take(DynamicImage::ImageRgba8(frame.into_buffer()), if ms <= 10 { 100 } else { ms }) {
+            break;
+        }
+    }
+    Some(plays)
+}
+
 /// The animation in `bytes` with no side of a frame over `side`. `None` for a still picture.
 pub fn read(bytes: &[u8], side: u32) -> Option<Film> {
     let is_gif = matches!(image::guess_format(bytes), Ok(ImageFormat::Gif));
-    if !is_gif && !jxl::is_jxl(bytes) {
+    let is_webp = matches!(image::guess_format(bytes), Ok(ImageFormat::WebP)) && encode::animated_webp(bytes);
+    if !is_gif && !is_webp && !jxl::is_jxl(bytes) {
         return None;
     }
     let mut reel = Reel { side, film: Film { width: 0, height: 0, frames: Vec::new(), ends: Vec::new(), plays: 0 }, full: false };
-    let plays = if is_gif { gif(bytes, &mut reel) } else { jxl::frames(bytes, &mut |image, ms| reel.take(image, ms)) }?;
+    let plays = if is_gif {
+        gif(bytes, &mut reel)
+    } else if is_webp {
+        webp(bytes, &mut reel)
+    } else {
+        jxl::frames(bytes, &mut |image, ms| reel.take(image, ms))
+    }?;
     if reel.full {
         return None;
     }

@@ -273,7 +273,7 @@ fn encode(image: &egui::ColorImage) -> Result<Vec<u8>, String> {
 fn with_saved(note: String, saved: usize) -> String {
     match saved {
         0 => note,
-        saved => format!("{note}; JXL saved {}", picture::size_text(saved)),
+        saved => format!("{note}; re-encoding saved {}", picture::size_text(saved)),
     }
 }
 

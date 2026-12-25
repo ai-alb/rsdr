@@ -187,7 +187,7 @@ impl App {
             if let Some(o) = outcome {
                 for (why, count) in &o.kept {
                     let sizes = if *why == encode::NOT_SMALLER {
-                        format!(" ({} now, {} as JXL)", picture::size_text(o.bigger.0), picture::size_text(o.bigger.1))
+                        format!(" ({} now, {} re-encoded)", picture::size_text(o.bigger.0), picture::size_text(o.bigger.1))
                     } else {
                         String::new()
                     };

@@ -14,6 +14,7 @@ mod jxl;
 mod moving;
 pub mod origin;
 pub mod svg;
+mod webp;
 
 use image::metadata::Orientation;
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader};

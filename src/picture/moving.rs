@@ -1,4 +1,5 @@
-//! An animated GIF as an animated JPEG XL: every frame and its time kept, no pixel changed.
+//! An animated GIF as an animated JPEG XL or WebP, whichever is smaller: every frame and its
+//! time kept, nothing that shows changed.
 
 use std::io::Cursor;
 
@@ -7,7 +8,7 @@ use image::metadata::LoopCount;
 use image::{AnimationDecoder, ImageDecoder};
 use jxl_encoder::{AnimationFrame, AnimationParams, Limits, LosslessConfig, PixelLayout};
 
-use super::jxl;
+use super::{encode, jxl, webp};
 
 /// Most bytes of all frames held at once, four for each pixel.
 const MOST_FRAMES: u64 = 2 * 1024 * 1024 * 1024;
@@ -25,8 +26,8 @@ pub fn moves(bytes: &[u8]) -> bool {
     GifDecoder::new(Cursor::new(bytes)).is_ok_and(|d| d.into_frames().take(2).filter(Result::is_ok).count() == 2)
 }
 
-/// The animated JXL of an animated GIF, only if it is smaller and every frame reads back the
-/// same. `None` for a GIF of one frame, which is converted as a still picture.
+/// The animated JXL or WebP of an animated GIF, only if it is smaller and every frame reads
+/// back the same. `None` for a GIF of one frame, which is converted as a still picture.
 pub fn from_gif(bytes: &[u8], limits: &Limits, would: &mut usize) -> Result<Option<Vec<u8>>, &'static str> {
     const UNREADABLE: &str = "the picture could not be read";
     let decoder = GifDecoder::new(Cursor::new(bytes)).map_err(|_| UNREADABLE)?;
@@ -65,6 +66,45 @@ pub fn from_gif(bytes: &[u8], limits: &Limits, would: &mut usize) -> Result<Opti
     } else {
         (PixelLayout::Rgba8, 4)
     };
+    // the two are made at once, so that trying both takes no longer than the slower one
+    let most = bytes.len();
+    let mut as_jxl = 0;
+    let (from_jxl, from_webp) = std::thread::scope(|scope| {
+        let frames = &frames;
+        let other = std::thread::Builder::new().name(super::THREAD.into()).spawn_scoped(scope, move || {
+            super::caught(std::panic::AssertUnwindSafe(|| webp::animation(width, height, frames, channels, plays, most))).ok().flatten()
+        });
+        let run = || animated_jxl((width, height), layout, frames, channels, plays, limits, most, &mut as_jxl);
+        let from_jxl = super::caught(std::panic::AssertUnwindSafe(run)).unwrap_or(Err(encode::CRASHED));
+        (from_jxl, other.ok().and_then(|thread| thread.join().ok()).flatten())
+    });
+    match (from_jxl, from_webp) {
+        (Ok(a), Some(Ok(b))) => Ok(Some(if b.len() < a.len() { b } else { a })),
+        (Ok(out), _) | (Err(_), Some(Ok(out))) => Ok(Some(out)),
+        (Err(why), other) => {
+            if why == encode::NOT_SMALLER {
+                *would = match other {
+                    Some(Err(size)) => as_jxl.min(size),
+                    _ => as_jxl,
+                };
+            }
+            Err(why)
+        }
+    }
+}
+
+/// The animated JXL, only if it is under `most` bytes and reads back the same.
+#[allow(clippy::too_many_arguments)]
+fn animated_jxl(
+    (width, height): (u32, u32),
+    layout: PixelLayout,
+    frames: &[(Vec<u8>, u32)],
+    channels: u32,
+    plays: u32,
+    limits: &Limits,
+    most: usize,
+    would: &mut usize,
+) -> Result<Vec<u8>, &'static str> {
     let given: Vec<AnimationFrame> = frames.iter().map(|(pixels, time)| AnimationFrame::new(pixels, *time)).collect();
     let params = AnimationParams { num_loops: plays, ..AnimationParams::default() };
     // delta frames make optimised GIFs smaller; they are new in the encoder, so plain frames
@@ -74,12 +114,12 @@ pub fn from_gif(bytes: &[u8], limits: &Limits, would: &mut usize) -> Result<Opti
             .with_auto_delta_frames(delta)
             .encode_animation_with_limits(width, height, layout, &params, &given, limits)
             .map_err(|_| "the encoder failed on it")?;
-        if out.len() >= bytes.len() {
+        if out.len() >= most {
             *would = out.len();
-            return Err(super::encode::NOT_SMALLER);
+            return Err(encode::NOT_SMALLER);
         }
-        if jxl::same_frames(&out, &frames, channels) {
-            return Ok(Some(out));
+        if jxl::same_frames(&out, frames, channels) {
+            return Ok(out);
         }
     }
     Err("the JXL did not read back the same")

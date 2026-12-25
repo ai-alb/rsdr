@@ -43,7 +43,7 @@ struct Running {
 struct Outcome {
     old: u64,
     now: usize,
-    /// The new picture, or why the old one is kept and, if that is the size, the JXL's size.
+    /// The new picture, or why the old one is kept and, if that is the size, the smallest size tried.
     result: Result<Arc<Picture>, (&'static str, usize)>,
 }
 
@@ -70,7 +70,7 @@ fn kept_line(mode: Jxl, now: usize, why: &str, would: usize) -> String {
 fn summary(mode: Jxl, outcomes: &[Outcome]) -> String {
     if let [one] = outcomes {
         return match &one.result {
-            Ok(new) => format!("Converted to JXL: {} \u{2192} {}", size_text(one.now), size_text(new.bytes.len())),
+            Ok(new) => format!("Converted to {}: {} \u{2192} {}", new.kind(), size_text(one.now), size_text(new.bytes.len())),
             Err((why, would)) => format!("Not converted. {}", kept_line(mode, one.now, why, *would)),
         };
     }
@@ -96,7 +96,7 @@ fn summary(mode: Jxl, outcomes: &[Outcome]) -> String {
             }
         }
     }
-    let mut text = format!("{done} of {} converted to JXL", outcomes.len());
+    let mut text = format!("{done} of {} converted", outcomes.len());
     if done > 0 {
         text += &format!(": {} \u{2192} {}", size_text(before), size_text(after));
     }

@@ -80,7 +80,8 @@ fn pool() -> Option<&'static rayon::ThreadPool> {
 }
 
 /// The JPEG XL bytes, only if they are good and smaller. SVG, AVIF, JXL and animated PNG or
-/// WebP are never touched. A GIF is always converted without loss: it has few colours.
+/// WebP are never touched. A GIF is always converted without loss (it has few colours); an
+/// animated one becomes WebP if that is smaller than JXL.
 fn encoded(bytes: &[u8], mode: Jxl, would: &mut usize) -> Result<Vec<u8>, &'static str> {
     const MOVES: &str = "animation, only one frame would be left";
     if mode == Jxl::Original {
@@ -108,7 +109,7 @@ fn encoded(bytes: &[u8], mode: Jxl, would: &mut usize) -> Result<Vec<u8>, &'stat
     }
 }
 
-pub const NOT_SMALLER: &str = "JXL would not be smaller";
+pub const NOT_SMALLER: &str = "re-encoded, it would not be smaller";
 
 /// A JPEG packed smaller, from which the same file can be rebuilt. Its turn and colour
 /// profile are written into the JXL too.

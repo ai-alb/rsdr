@@ -147,8 +147,8 @@ impl App {
             sheet::section(ui, "New pictures in this drawing");
             let kept = [
                 part("Original", "Keep each picture's own file"),
-                part("JXL", "Store as JPEG XL, visually lossless; a JPEG is repacked without any loss"),
-                part("Lossless", "Store as JPEG XL with every pixel kept"),
+                part("JXL", "Store as JPEG XL, visually lossless; a JPEG is repacked without any loss; a moving GIF may become WebP"),
+                part("Lossless", "Store as JPEG XL with every pixel kept; a moving GIF may become WebP"),
             ];
             let now = self.book.sheet(self.book.current).map_or(Jxl::Original, |s| s.jxl);
             if let Some(i) = sheet::setting(ui, "", usize::from(now.code()), kept) {
