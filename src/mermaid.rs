@@ -1,5 +1,5 @@
 //! A Mermaid flowchart (`flowchart` / `graph`) read and laid out as ordinary shapes: boxes with
-//! labels, and arrows attached to them. Other diagram types are not read yet.
+//! labels, and arrows attached to them. `sequenceDiagram`: `sequence`. Other types are not read.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -8,6 +8,7 @@ use vello_common::kurbo::Point;
 
 mod layout;
 mod look;
+mod sequence;
 
 use crate::doc::{Element, Head, Style};
 
@@ -72,9 +73,14 @@ struct Chart {
     lost: bool,
 }
 
-/// The shapes of a flowchart, with ids 1, 2, ... that their arrows use, around the origin.
+/// The shapes of a flowchart or sequence diagram, with ids 1, 2, ... that their arrows use, around the origin.
 /// Also whether something in the text was left out. `style`: that of new shapes.
 pub fn shapes(text: &str, style: Style) -> Result<(Vec<Element>, bool), &'static str> {
+    let all = statements(text);
+    let mut rest = all.iter().map(String::as_str).filter(|s| !s.starts_with("```"));
+    if rest.next() == Some("sequenceDiagram") {
+        return sequence::shapes(rest, style);
+    }
     let chart = parse(text)?;
     let (made, left_out) = layout::build(&chart, style);
     Ok((made, chart.lost || left_out))
@@ -110,7 +116,7 @@ fn parse(text: &str) -> Result<Chart, &'static str> {
     let first = lines.next().ok_or("there is no text")?;
     let mut words = first.split_whitespace();
     if !matches!(words.next(), Some("flowchart" | "graph")) {
-        return Err("only Mermaid flowcharts can be read");
+        return Err("only Mermaid flowcharts and sequence diagrams can be read");
     }
     (chart.across, chart.backwards) = words.next().and_then(flow).unwrap_or_default();
     for line in lines {
@@ -338,7 +344,7 @@ fn link(rest: &mut &str) -> Option<Link> {
 }
 
 impl crate::app::App {
-    /// The flowchart written on the clipboard becomes shapes around `at`.
+    /// The diagram written on the clipboard becomes shapes around `at`.
     pub(crate) fn paste_mermaid(&mut self, at: Point) {
         if self.busy() {
             return;
@@ -351,7 +357,7 @@ impl crate::app::App {
                 // the ends of the arrows go from the middles to the outlines
                 crate::links::update(&mut made);
                 self.place_copies(made.iter().map(|e| Element::clone(e)).collect(), Some(at));
-                self.files.note = if lost { "Flowchart pasted; some of it was left out" } else { "Flowchart pasted" }.into();
+                self.files.note = if lost { "Diagram pasted; some of it was left out" } else { "Diagram pasted" }.into();
             }
             Err(why) => self.files.note = format!("Not pasted: {why}").into(),
         }
