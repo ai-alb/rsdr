@@ -77,6 +77,8 @@ jobs:
           assets=(target/x86_64-pc-windows-msvc/release/rsdraw.exe)
           gh release create "$ver" "${assets[@]}" --draft --target "$GITHUB_SHA" --title "rsdraw $ver" --notes ""
           new="$(gh api "$api?per_page=100" --jq "[.[] | select(.draft and .tag_name == \"$ver\")][0].id")"
+          # not listed (yet): stop here, while the old release is still there
+          case "$new" in ''|*[!0-9]*) echo "the new draft was not found" >&2; exit 1 ;; esac
           # the same version built again: its old release and tag go now (a tag holds one release)
           if old="$(gh api "$api/tags/$ver" --jq .id)"; then
             gh api -X DELETE "$api/$old"
