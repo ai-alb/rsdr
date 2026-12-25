@@ -209,6 +209,7 @@ impl App {
         self.book = book;
         // drawing numbers of the folder before mean other drawings here
         self.files.arriving.clear();
+        self.chrome.drop_jobs();
         self.tabs.forget();
         self.show_current();
         self.grid = s.grid;

@@ -176,6 +176,7 @@ impl Chord {
             Key::Escape => Some("Esc always cancels"),
             Key::Space => Some("Space always moves the view"),
             Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown if !(self.ctrl && self.shift) => Some("Arrows move shapes and follow links"),
+            Key::PageUp | Key::PageDown if !(self.ctrl || self.alt) => Some("Page Up and Page Down move the view"),
             Key::C | Key::X | Key::V if self.ctrl && !self.alt => Some("Ctrl+C, X and V are the clipboard\u{2019}s"),
             _ => None,
         }

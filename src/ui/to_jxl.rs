@@ -21,6 +21,11 @@ pub(crate) struct ToJxl {
 }
 
 impl ToJxl {
+    /// A conversion under way is not taken in.
+    pub(super) fn stop(&mut self) {
+        self.running = None;
+    }
+
     /// The lines the picture card shows under its buttons.
     pub(crate) fn kept(&self, picture: u64) -> impl Iterator<Item = &str> {
         self.kept.get(&picture).into_iter().flatten().filter_map(|line| line.as_deref())

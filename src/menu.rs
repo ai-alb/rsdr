@@ -211,7 +211,7 @@ impl App {
         }
         // it throws pixels away, so it is red
         if self.can_apply_crop() && line_red(ui, "Apply crop (delete hidden parts)", "") {
-            self.apply_crop();
+            self.apply_crop(ui.ctx());
         }
         group(ui, "Arrange");
         let layers = [

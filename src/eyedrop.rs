@@ -93,10 +93,10 @@ impl App {
         picking.under = None;
         if let Some(p) = at.filter(|_| resp.contains_pointer()) {
             let (view, revision) = (self.view, self.revision);
-            let stale = picking.shot.as_ref().is_none_or(|s| s.zoom != view.zoom || s.offset != view.offset || s.revision != revision);
+            let side = |v: f64| v.ceil().clamp(1.0, 8192.0) as u16;
+            let (width, height) = (side(self.canvas_size.width), side(self.canvas_size.height));
+            let stale = picking.shot.as_ref().is_none_or(|s| s.zoom != view.zoom || s.offset != view.offset || s.revision != revision || (s.width, s.height) != (width, height));
             if stale {
-                let side = |v: f64| v.ceil().clamp(1.0, 8192.0) as u16;
-                let (width, height) = (side(self.canvas_size.width), side(self.canvas_size.height));
                 let area = view.affine().inverse().transform_rect_bbox(Rect::new(0.0, 0.0, f64::from(width), f64::from(height)));
                 match png::snapshot(&self.drawing.elements, area, view.zoom, width, height) {
                     Ok(rgba) => picking.shot = Some(Shot { zoom: view.zoom, offset: view.offset, revision, width, height, rgba }),

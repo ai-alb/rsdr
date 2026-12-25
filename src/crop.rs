@@ -1,6 +1,7 @@
 //! Cropping a picture, after Excalidraw's: double-click it, then drag the edges or corners. The
 //! picture's pixels are never touched: an element only says which part of them it shows.
 
+use std::sync::mpsc::{self, Receiver};
 use std::sync::Arc;
 
 use eframe::egui;
@@ -10,6 +11,7 @@ use crate::app::App;
 use crate::doc::Element;
 use crate::history::Snapshot;
 use crate::links;
+use crate::mode::Mode;
 use crate::picture::{size_text, Picture};
 use crate::pointing::Press;
 use crate::tools::Tool;
@@ -31,6 +33,26 @@ pub(crate) struct Grab {
     from: Point,
     original: Element,
     before: Snapshot,
+}
+
+/// Pictures being cut on a thread of their own.
+pub(crate) struct Cutting {
+    drawing: u64,
+    from: Receiver<Vec<Cut>>,
+    /// Waits here while the mouse or the keyboard is in the middle of a change.
+    done: Option<Vec<Cut>>,
+}
+
+/// One shape to cut, as it was when asked for.
+struct Part {
+    id: u64,
+    old: Arc<Picture>,
+    window: Window,
+}
+
+struct Cut {
+    part: Part,
+    new: Result<Arc<Picture>, String>,
 }
 
 pub fn window(e: &Element) -> Window {
@@ -221,42 +243,105 @@ impl App {
         }
     }
 
-    /// Cut the hidden parts of the selected pictures away for good: each gets a picture of its
-    /// own holding only what showed. One undo step.
-    pub(crate) fn apply_crop(&mut self) {
+    /// Cut the hidden parts of the selected pictures away for good. Decoding and packing take
+    /// long for a large picture, so it runs beside the window; `cut_done` takes it in.
+    pub(crate) fn apply_crop(&mut self, ctx: &egui::Context) {
         self.finish_gesture();
         if self.busy() {
             return;
         }
-        let chosen: Vec<u64> = self.selection.elements(&self.drawing).filter(|e| !e.locked && e.crop.is_some()).map(|e| e.id).collect();
-        let moving = self.selection.elements(&self.drawing).filter(|e| !e.locked && e.crop.is_some()).filter_map(|e| e.picture.as_deref()).any(Picture::moves);
+        if self.chrome.cropping.is_some() {
+            self.files.note = "Still cutting the pictures before".into();
+            return;
+        }
+        let parts: Vec<Part> = self
+            .selection
+            .elements(&self.drawing)
+            .filter(|e| !e.locked)
+            .filter_map(|e| Some(Part { id: e.id, old: e.picture.clone()?, window: e.crop? }))
+            .filter(|part| part.old.kind() != "SVG")
+            .collect();
+        if parts.is_empty() {
+            return;
+        }
+        let moving = parts.iter().any(|part| part.old.moves());
         if moving && !crate::files::yes("An animated picture keeps only its first frame when the hidden parts are deleted. Delete them?".into()) {
             return;
         }
         self.tool = Tool::Select;
         self.revision += 1;
-        let before = self.drawing.elements.clone();
-        let (mut was, mut now, mut failed) = (0, 0, None);
-        for slot in Arc::make_mut(&mut self.drawing.elements).iter_mut().filter(|e| chosen.contains(&e.id)) {
-            let (Some(picture), Some(part)) = (&slot.picture, slot.crop) else { continue };
-            if picture.kind() == "SVG" {
-                continue;
+        let (sent, from) = mpsc::channel();
+        let ctx = ctx.clone();
+        let work = move || {
+            let cuts: Vec<Cut> = parts
+                .into_iter()
+                .map(|part| {
+                    // a panic in a decoder leaves that picture as it was
+                    let run = std::panic::AssertUnwindSafe(|| part.old.cut(part.window).and_then(Picture::new));
+                    let new = crate::picture::caught(run).unwrap_or_else(|_| Err("the picture could not be read".into()));
+                    Cut { part, new: new.map(Arc::new) }
+                })
+                .collect();
+            // the app may be closing
+            let _ = sent.send(cuts);
+            ctx.request_repaint();
+        };
+        match std::thread::Builder::new().name(crate::picture::THREAD.into()).spawn(work) {
+            Ok(_) => {
+                self.files.note = "Deleting the hidden parts\u{2026}".into();
+                self.chrome.cropping = Some(Cutting { drawing: self.book.current, from, done: None });
             }
-            match picture.cut(part).and_then(Picture::new) {
-                Ok(new) => {
-                    was += picture.bytes.len();
-                    now += new.bytes.len();
-                    let mut element = Element::clone(slot);
-                    (element.picture, element.crop) = (Some(Arc::new(new)), None);
-                    *slot = Arc::new(element);
+            Err(e) => self.files.note = format!("Crop not applied: {e}"),
+        }
+    }
+
+    /// Once a frame: put finished cuts into the drawing, as one undo step.
+    pub(crate) fn cut_done(&mut self) {
+        let Some(mut running) = self.chrome.cropping.take() else { return };
+        if running.done.is_none() {
+            match running.from.try_recv() {
+                Ok(cuts) => running.done = Some(cuts),
+                Err(mpsc::TryRecvError::Empty) => {}
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    self.files.note = "Crop not applied: the work stopped".into();
+                    return;
                 }
-                Err(e) => failed = Some(e),
             }
         }
-        if *before != *self.drawing.elements {
-            self.history.record(before, &self.drawing.elements);
-            self.revision += 1;
+        if running.done.is_none() || self.busy() || self.typing.is_some() || self.mode == Mode::View {
+            self.chrome.cropping = Some(running);
+            return;
         }
+        let Some(cuts) = running.done else { return };
+        if running.drawing != self.book.current {
+            self.files.note = "Crop not applied: another drawing was opened meanwhile".into();
+            return;
+        }
+        let (mut was, mut now, mut failed) = (0, 0, None);
+        self.edit(|_, drawing| {
+            let mut changed = false;
+            let elements = Arc::make_mut(&mut drawing.elements);
+            for Cut { part, new } in cuts {
+                // the shape may have been removed, locked or cropped again since
+                let same = |e: &&mut Arc<Element>| e.id == part.id && !e.locked && e.crop == Some(part.window) && e.picture.as_ref().is_some_and(|p| p.id == part.old.id);
+                let Some(slot) = elements.iter_mut().find(same) else {
+                    failed = Some("the picture changed meanwhile".to_owned());
+                    continue;
+                };
+                match new {
+                    Ok(new) => {
+                        was += part.old.bytes.len();
+                        now += new.bytes.len();
+                        let mut element = Element::clone(slot);
+                        (element.picture, element.crop) = (Some(new), None);
+                        *slot = Arc::new(element);
+                        changed = true;
+                    }
+                    Err(e) => failed = Some(e),
+                }
+            }
+            changed
+        });
         self.files.note = match failed {
             Some(e) => format!("Crop not applied: {e}"),
             None => format!("Hidden parts cut away: {} is now {}", size_text(was), size_text(now)),

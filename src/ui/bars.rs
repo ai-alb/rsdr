@@ -73,6 +73,8 @@ pub(crate) struct Chrome {
     pub reencode: Option<Reencode>,
     /// Pictures being converted to JPEG XL, and what was said of those kept.
     pub(crate) to_jxl: ToJxl,
+    /// Pictures whose hidden parts are being deleted.
+    pub(crate) cropping: Option<crate::crop::Cutting>,
     /// The export window, while it is open.
     pub export: Option<Window>,
     /// `Tab` was pressed: switch auto-hide.
@@ -86,6 +88,12 @@ impl Chrome {
     /// A window lies over the drawing: keys and clicks are its own.
     pub(crate) fn covered(&self) -> bool {
         self.export.is_some() || self.help || self.palette.is_some() || self.fonts.is_some() || self.reencode.is_some() || self.library.is_some()
+    }
+
+    /// Forget work on pictures that was asked for in drawings no longer here.
+    pub(crate) fn drop_jobs(&mut self) {
+        self.cropping = None;
+        self.to_jxl.stop();
     }
 }
 

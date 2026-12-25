@@ -299,7 +299,7 @@ impl App {
         // it throws pixels away, so it is red
         let red = egui::RichText::new("Delete hidden parts").color(egui::Color32::from_rgb(224, 49, 49));
         if self.can_apply_crop() && ui.button(red).on_hover_text("Cut away for good what the crop hides").clicked() {
-            self.apply_crop();
+            self.apply_crop(ui.ctx());
         }
     }
 
