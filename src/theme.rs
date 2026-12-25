@@ -2,7 +2,29 @@
 //! Images are not to go through this; they keep their own colours.
 //! No `egui` here, so it can be tested on its own.
 
+use std::sync::atomic::{AtomicU8, Ordering};
+
 use crate::shapes::Rgb;
+
+/// The colours a light canvas can have: Excalidraw's five.
+pub const PAPERS: [(Rgb, &str); 5] = [
+    ([255, 255, 255], "White"),
+    ([248, 249, 250], "Grey"),
+    ([245, 250, 255], "Blue"),
+    ([255, 252, 232], "Yellow"),
+    ([253, 248, 246], "Red"),
+];
+
+/// Which of `PAPERS`. One for the whole app, read by the drawing threads too.
+static PAPER: AtomicU8 = AtomicU8::new(0);
+
+pub fn paper() -> u8 {
+    PAPER.load(Ordering::Relaxed)
+}
+
+pub fn set_paper(n: u8) {
+    PAPER.store(if usize::from(n) < PAPERS.len() { n } else { 0 }, Ordering::Relaxed);
+}
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Role {
@@ -20,7 +42,7 @@ pub fn background(dark: bool) -> Rgb {
     if dark {
         [27, 30, 36]
     } else {
-        [255, 255, 255]
+        PAPERS[usize::from(paper())].0
     }
 }
 

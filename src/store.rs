@@ -81,11 +81,13 @@ pub struct Settings {
     /// The stats card shows.
     pub stats: bool,
     pub export: Export,
+    /// The colour of the light canvas, a place in `theme::PAPERS`.
+    pub paper: u8,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { grid: false, dark: true, style: Style::default(), keep_tool: false, autohide: true, minimap: false, snap: true, binding: true, hints: true, stats: false, export: Export::default(), keys: Keymap::default() }
+        Self { grid: false, dark: true, style: Style::default(), keep_tool: false, autohide: true, minimap: false, snap: true, binding: true, hints: true, stats: false, export: Export::default(), paper: 0, keys: Keymap::default() }
     }
 }
 
@@ -520,6 +522,7 @@ impl Store {
             binding: flag("binding", d.binding),
             hints: flag("hints", d.hints),
             stats: flag("stats", d.stats),
+            paper: map.get("paper").and_then(|v| v.parse().ok()).unwrap_or(d.paper),
             export: map.get("export").map_or(d.export, |v| Export::from_stored(v)),
             keys: map.get("keys").map_or(d.keys, |v| Keymap::from_stored(v)),
         };
@@ -651,6 +654,7 @@ impl Store {
                 ("hints", flag(s.hints)),
                 ("stats", flag(s.stats)),
                 ("export", s.export.stored()),
+                ("paper", s.paper.to_string()),
                 ("keys", s.keys.stored()),
                 ("jxl", book.sheets.iter().filter(|s| s.jxl != Jxl::Original).map(|s| format!("{}:{},", s.id, s.jxl.code())).collect()),
             ] {

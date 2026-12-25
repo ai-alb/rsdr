@@ -56,6 +56,8 @@ pub struct Canvas {
     target: Option<Target>,
     /// Colours are mapped for a dark canvas.
     dark: bool,
+    /// The canvas colour of the last drawn frame.
+    paper: [u8; 3],
     /// View, drawing revision and grid of the last drawn frame.
     last: Option<(Affine, usize, bool)>,
     /// Compute `vello`: built on first use (compiles shaders).
@@ -90,8 +92,9 @@ impl Canvas {
     /// `dark`: draw for a dark canvas.
     #[allow(clippy::too_many_arguments)]
     pub fn draw(&mut self, rs: &RenderState, size: (u16, u16), view: Affine, revision: usize, drawing: &Document, draft: Option<&Arc<doc::Element>>, grid: Option<f64>, dark: bool) -> Option<egui::TextureId> {
-        if self.dark != dark {
+        if self.dark != dark || self.paper != theme::background(dark) {
             self.dark = dark;
+            self.paper = theme::background(dark);
             // encoded pieces hold the old colours
             self.pieces.iter_mut().for_each(|p| *p = None);
             self.last = None;

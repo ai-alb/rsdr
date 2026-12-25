@@ -11,9 +11,34 @@ use crate::files::Ask;
 use crate::mode::Mode;
 use crate::picture::encode::Jxl;
 use crate::select::any_locked;
+use crate::theme;
 
 /// Width inside the menu card.
 pub(super) const WIDTH: f32 = 288.0;
+
+/// `Canvas`: one square for each colour the light canvas can have.
+fn paper_row(ui: &mut egui::Ui) {
+    let p = widgets::colors(false);
+    ui.horizontal(|ui| {
+        ui.set_height(36.0);
+        ui.add_space(40.0);
+        ui.label(egui::RichText::new("Canvas").size(14.0).color(p.text));
+        ui.add_space(12.0);
+        ui.spacing_mut().item_spacing.x = 8.0;
+        for (i, ([r, g, b], name)) in theme::PAPERS.into_iter().enumerate() {
+            let chosen = usize::from(theme::paper()) == i;
+            let resp = widgets::swatch(ui, Some(egui::Color32::from_rgb(r, g, b)), chosen, name);
+            // white on a white card needs an edge
+            if !chosen {
+                ui.painter().rect_stroke(resp.rect, 6.0, egui::Stroke::new(1.0, p.line), egui::StrokeKind::Inside);
+            }
+            if resp.clicked() {
+                theme::set_paper(i as u8);
+                ui.ctx().request_repaint();
+            }
+        }
+    });
+}
 
 impl App {
     pub(super) fn menu(&mut self, ui: &mut egui::Ui, command: &mut Option<Command>) {
@@ -63,6 +88,10 @@ impl App {
         ];
         if let Some(i) = sheet::switch(ui, Some(Glyph::Sun), "Theme", usize::from(self.dark), theme) {
             self.set_dark(ui.ctx(), i == 1);
+        }
+        // the dark canvas has one colour
+        if !self.dark {
+            paper_row(ui);
         }
         let tips = [self.keymap.tip("Show the grid", Act::Grid), self.keymap.tip("Hide the grid", Act::Grid)];
         let grid = [part("Show", &tips[0]), part("Hide", &tips[1])];

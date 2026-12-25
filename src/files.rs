@@ -205,6 +205,7 @@ impl App {
         self.hints = s.hints;
         self.stats = s.stats;
         self.set_export(s.export);
+        crate::theme::set_paper(s.paper);
         self.keymap = s.keys;
         self.style = s.style;
         self.keep_tool = s.keep_tool;
@@ -234,6 +235,7 @@ impl App {
         self.style = d.style;
         self.keep_tool = d.keep_tool;
         self.set_export(d.export);
+        crate::theme::set_paper(d.paper);
         self.files.note = "Settings reset; keys unchanged".into();
     }
 
@@ -250,6 +252,7 @@ impl App {
             hints: self.hints,
             stats: self.stats,
             export: self.export_settings(),
+            paper: crate::theme::paper(),
             keys: self.keymap,
         };
         State { book: self.book_now(), settings }
