@@ -263,18 +263,25 @@ fn clipboard_png() -> Option<Vec<u8>> {
     picture::known(&bytes).then_some(bytes)
 }
 
+/// The clipboard's pixels with their colours not multiplied by the alpha, which `egui` does and
+/// which loses precision where the picture is see-through. `None` if they are not those of `image`.
+fn clipboard_pixels(image: &egui::ColorImage) -> Option<Vec<u8>> {
+    let read = arboard::Clipboard::new().ok()?.get_image().ok()?;
+    ([read.width, read.height] == image.size).then(|| read.bytes.into_owned())
+}
+
 /// Pixels from the clipboard as a PNG file.
-fn encode(image: &egui::ColorImage) -> Result<Vec<u8>, String> {
-    let [width, height] = image.resolution().map(|side| u32::try_from(side).unwrap_or(0));
-    let rgba: Vec<u8> = image.pixels().iter().flat_map(|p| p.to_srgba_unmultiplied()).collect();
+fn encode(image: &egui::ColorImage, straight: Option<Vec<u8>>) -> Result<Vec<u8>, String> {
+    let [width, height] = image.size.map(|side| u32::try_from(side).unwrap_or(0));
+    let rgba = straight.unwrap_or_else(|| image.pixels.iter().flat_map(|p| p.to_srgba_unmultiplied()).collect());
     let rgba = image::RgbaImage::from_raw(width, height, rgba).ok_or("the pasted picture is damaged")?;
     let mut bytes = Cursor::new(Vec::new());
     rgba.write_to(&mut bytes, image::ImageFormat::Png).map_err(|e| e.to_string())?;
     Ok(bytes.into_inner())
 }
 
-fn pasted(copied: Option<Vec<u8>>, image: &egui::ColorImage, place: Place) -> Read {
-    let bytes = copied.map_or_else(|| encode(image), Ok);
+fn pasted(copied: Option<Vec<u8>>, straight: Option<Vec<u8>>, image: &egui::ColorImage, place: Place) -> Read {
+    let bytes = copied.map_or_else(|| encode(image, straight), Ok);
     match bytes.and_then(Picture::new) {
         Ok(picture) => {
             let mut element = framed(picture, place, 0);
@@ -359,7 +366,8 @@ impl App {
     pub(crate) fn paste_picture(&mut self, ctx: &egui::Context, image: Arc<egui::ColorImage>) {
         // read now: the clipboard may change while the thread starts
         let copied = clipboard_png();
-        self.arrive(ctx, self.place(), move |place| pasted(copied, &image, place));
+        let straight = copied.is_none().then(|| clipboard_pixels(&image)).flatten();
+        self.arrive(ctx, self.place(), move |place| pasted(copied, straight, &image, place));
     }
 
     /// Add pasted plain text as a text element in the middle of the view, wrapped to fit it.

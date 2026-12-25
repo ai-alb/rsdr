@@ -3218,6 +3218,7 @@ dependencies = [
 name = "rsdraw"
 version = "1.29.0"
 dependencies = [
+ "arboard",
  "avif-decode",
  "avif-parse",
  "clipboard-win",
