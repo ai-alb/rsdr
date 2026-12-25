@@ -320,7 +320,7 @@ impl Selection {
     fn begin(&mut self, drawing: &Document, action: Action, at: Point) {
         let mut original: Vec<Arc<Element>> = self.elements(drawing).cloned().collect();
         // a frame carries what is in it
-        if matches!(action, Action::Move { .. }) {
+        if matches!(action, Action::Move { .. } | Action::Turn { .. }) {
             original.extend(contents::contents(drawing, &self.ids));
         }
         self.gesture = Some(Gesture { action, start: at, at, moved: false, original, before: drawing.elements.clone(), targets: None });
@@ -424,7 +424,9 @@ impl Selection {
                 let mut angle = now - *from.get_or_insert(now);
                 if shift {
                     // steps of the angle it ends up at, so that upright can always be reached
-                    let base = shared_angle(&g.original);
+                    // the angle of what is chosen, not of what a frame brought along
+                    let mine: Vec<_> = g.original.iter().filter(|e| self.ids.contains(&e.id)).cloned().collect();
+                    let base = shared_angle(&mine);
                     angle = ((base + angle) / ANGLE_STEP).round() * ANGLE_STEP - base;
                 }
                 *by = angle;

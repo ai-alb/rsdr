@@ -71,7 +71,8 @@ impl Selection {
     /// Turn the selection by `angle` radians about its middle.
     pub fn rotate(&self, drawing: &mut Document, angle: f64) -> bool {
         let Some(centre) = geom::group(self.elements(drawing)).map(|r| r.center()) else { return false };
-        let chosen: Vec<_> = self.elements(drawing).cloned().collect();
+        // a frame takes what is in it along
+        let chosen = self.with_contents(drawing);
         change(drawing, &chosen, |e| turned(e, centre, angle))
     }
 }

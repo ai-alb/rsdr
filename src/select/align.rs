@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, HashMap};
 use vello_common::kurbo::{Rect, Vec2};
 
 use super::{change, moved_by, Selection};
-use crate::doc::Document;
+use crate::doc::{Document, Element, Shape};
 use crate::geom;
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -69,12 +69,16 @@ fn shifts(boxes: &[Rect], how: Align) -> Vec<Vec2> {
 }
 
 impl Selection {
-    /// The selected shapes taken group by group: each one's elements and the box around them.
+    /// The selected shapes and what their frames hold, taken unit by unit: a group is one, and
+    /// so is a frame with its contents. Gives each element's unit and each unit's box.
     fn units(&self, drawing: &Document) -> (HashMap<u64, usize>, Vec<Rect>) {
         let mut unit_of = HashMap::new();
         let mut groups = BTreeMap::new();
+        let mut frames = HashMap::new();
         let mut boxes: Vec<Rect> = Vec::new();
-        for e in self.elements(drawing) {
+        let all = self.with_contents(drawing);
+        let held = |e: &Element| e.frame.filter(|f| self.ids.contains(f));
+        for e in all.iter().filter(|e| held(e).is_none()) {
             let bounds = geom::bounds(e);
             let unit = match e.groups.last() {
                 Some(&g) => *groups.entry(g).or_insert(boxes.len()),
@@ -85,6 +89,15 @@ impl Selection {
                 None => boxes.push(bounds),
             }
             unit_of.insert(e.id, unit);
+            if e.shape == Shape::Frame {
+                frames.insert(e.id, unit);
+            }
+        }
+        // what a frame holds goes where the frame goes, and adds nothing to its box
+        for e in &all {
+            if let Some(&unit) = held(e).and_then(|f| frames.get(&f)) {
+                unit_of.insert(e.id, unit);
+            }
         }
         (unit_of, boxes)
     }
@@ -100,7 +113,7 @@ impl Selection {
             return false;
         }
         let moves = shifts(&boxes, how);
-        let chosen: Vec<_> = self.elements(drawing).cloned().collect();
+        let chosen = self.with_contents(drawing);
         change(drawing, &chosen, |e| match unit_of.get(&e.id).and_then(|&u| moves.get(u)) {
             Some(&by) => moved_by(e, by),
             None => e.clone(),
