@@ -198,7 +198,7 @@ pub fn paint(painter: &egui::Painter, rect: Rect, icon: Icon, color: Color32) {
     match icon {
         Icon::Note => return tool_icons::paint(painter, rect, tool_icons::NOTE, color),
         Icon::Bucket => return tool_icons::paint(painter, rect, tool_icons::BUCKET, color),
-        Icon::Lasso => return tool_icons::paint(painter, rect, tool_icons::LASSO, color),
+        Icon::Lasso => return tool_icons::paint_lasso(painter, rect, color),
         Icon::Laser => return tool_icons::paint_laser(painter, rect, color),
         Icon::AutoShape => return tool_icons::paint(painter, rect, tool_icons::AUTO_SHAPE, color),
         Icon::Drawn(symbol) => return tool_icons::paint_on(painter, rect, symbol.paths, color, f32::from(symbol.grid), Affine::IDENTITY),

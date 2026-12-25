@@ -46,6 +46,22 @@ pub fn paint_laser(painter: &egui::Painter, rect: Rect, color: Color32) {
     paint_on(painter, rect, LASER, color, 20.0, quarter);
 }
 
+/// The lasso: its loop dashed, the knot and the tail whole.
+pub fn paint_lasso(painter: &egui::Painter, rect: Rect, color: Color32) {
+    let unit = rect.width() / 24.0;
+    let stroke = Stroke::new(1.4, color);
+    let [first, rest @ ..] = LASSO else { return };
+    let Ok(path) = BezPath::from_svg(first) else { return };
+    let mut line: Vec<Pos2> = Vec::new();
+    kurbo::flatten(path, 0.05, |el| {
+        if let PathEl::MoveTo(p) | PathEl::LineTo(p) = el {
+            line.push(rect.min + egui::vec2(p.x as f32, p.y as f32) * unit);
+        }
+    });
+    painter.extend(Shape::dashed_line(&line, stroke, 3.6 * unit, 2.8 * unit));
+    paint(painter, rect, rest, color);
+}
+
 /// Paths on a square grid of side `grid`, moved by `turn` first.
 pub(super) fn paint_on(painter: &egui::Painter, rect: Rect, paths: &[&str], color: Color32, grid: f32, turn: Affine) {
     let unit = rect.width() / grid;
