@@ -1,0 +1,8 @@
+rustc 1.101.0 (4fe83d837 2026-12-22)
+    Updating crates.io index
+   Compiling vello_shaders v0.12.1 (D:\a\rsdr\rsdr\vendor\vello_shaders)
+   Compiling rsdraw v1.29.0 (D:\a\rsdr\rsdr)
+   Compiling jxl-jbr v0.2.1 (D:\a\rsdr\rsdr\vendor\jxl-jbr)
+   Compiling jxl-oxide v0.12.6
+   Compiling vello v0.12.1 (D:\a\rsdr\rsdr\vendor\vello)
+    Finished `release` profile [optimized] target(s) in 6m 59s
