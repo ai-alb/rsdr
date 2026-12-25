@@ -150,6 +150,22 @@ pub fn bar_button(ui: &mut egui::Ui, icon: Icon, chosen: bool, key: &str, tip: &
     icon_button(ui, BAR, false, icon, chosen, key, tip)
 }
 
+/// A button with an icon and words, centred with room round them: one that stands alone.
+pub fn labelled(ui: &mut egui::Ui, icon: Icon, text: &str, tip: &str) -> egui::Response {
+    let p = paint_of(ui);
+    let galley = ui.painter().layout_no_wrap(text.to_owned(), FontId::proportional(13.0), p.text);
+    // 14 before the icon, 18 for it, 8 to the words, 18 after them
+    let (rect, resp) = ui.allocate_exact_size(vec2(galley.size().x + 58.0, BAR), Sense::click());
+    if resp.hovered() {
+        ui.painter().rect_filled(rect, 6.0, p.hover);
+    }
+    let place = Rect::from_min_size(rect.min + vec2(14.0, 0.0), vec2(18.0, BAR));
+    icons::paint(ui.painter(), icons::square(place, 18.0), icon, p.text);
+    ui.painter().galley(pos2(rect.left() + 40.0, rect.center().y - galley.size().y / 2.0), galley, p.text);
+    resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, text));
+    resp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tip)
+}
+
 /// A button with words. `rest`: it has a background when not chosen.
 pub fn chip(ui: &mut egui::Ui, text: &str, size: f32, min: Vec2, chosen: bool, rest: bool, tip: &str) -> egui::Response {
     let p = paint_of(ui);

@@ -251,9 +251,8 @@ impl App {
         self.hint(ctx);
         // moved so far off that nothing shows
         if self.canvas.total() > 0 && self.canvas.times.shown == 0 && self.typing.is_none() && self.draft.is_none() {
-            card(ctx, "back", Align2::CENTER_BOTTOM, vec2(0.0, -BACK_UP), dark, 0.0, |ui| {
-                let button = egui::Button::new("Back to drawing").frame(false).min_size(vec2(140.0, BAR));
-                if ui.add(button).on_hover_text(self.keymap.tip("Zoom to fit the drawing", Act::Fit)).clicked() {
+            card(ctx, "back", Align2::CENTER_BOTTOM, vec2(0.0, -BACK_UP), dark, 4.0, |ui| {
+                if widgets::labelled(ui, Icon::Fit, "Back to drawing", &self.keymap.tip("Zoom to fit the drawing", Act::Fit)).clicked() {
                     command = Some(Command::Fit);
                 }
             });
