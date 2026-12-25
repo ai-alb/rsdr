@@ -322,7 +322,7 @@ impl App {
             return;
         }
         let stills = cuts.iter().filter(|c| c.stilled).count();
-        if stills > 0 && !crate::files::yes(format!("Animations too large to stay animated: {stills}. Only the first frame of each would be kept. Delete the hidden parts?").into()) {
+        if stills > 0 && !crate::files::yes(format!("Animations too large to stay animated: {stills}. Only the first frame of each would be kept. Delete the hidden parts?")) {
             self.files.note = "Crop not applied".into();
             return;
         }
