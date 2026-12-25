@@ -7,6 +7,8 @@ use image::metadata::Orientation;
 
 use super::{decoder, jxl, Picture};
 
+mod boxes;
+
 const PNG: &[u8] = b"\x89PNG\r\n\x1a\n";
 
 impl Picture {
@@ -33,12 +35,13 @@ impl Picture {
             "GIF" => gif(source),
             // without its EXIF a still one would lose its turn: pixels then
             "WebP" if self.moves() || matches!(decoder(source), Ok((_, Orientation::NoTransforms))) => webp(source),
+            "AVIF" => boxes::avif(&self.bytes),
+            "JXL" => boxes::jxl(&self.bytes),
             _ => None,
         });
         let (bytes, stilled) = match walked {
             Some(bytes) => (bytes, false),
-            // AVIF, JXL, or a file that cannot be walked through would take its metadata
-            // along: pixels only
+            // a file that cannot be walked through would take its metadata along: pixels only
             None => self.cut_moving([0.0, 0.0, 1.0, 1.0])?,
         };
         Ok((Self::new(bytes)?, false, stilled))
