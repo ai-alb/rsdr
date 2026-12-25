@@ -2,7 +2,8 @@
 //! labels, and arrows attached to them. `sequenceDiagram`: `sequence`;
 //! `stateDiagram`: `state`;
 //! `classDiagram`: `class`;
-//! `erDiagram`: `er`; `mindmap`: `mindmap`. Other types are not read.
+//! `erDiagram`: `er`; `mindmap`: `mindmap`;
+//! `pie`: `pie`; `timeline`: `timeline`. Other types are not read.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -14,8 +15,11 @@ mod er;
 mod layout;
 mod look;
 mod mindmap;
+mod pie;
 mod sequence;
+mod sheet;
 mod state;
+mod timeline;
 
 pub(crate) use layout::blank;
 
@@ -93,6 +97,8 @@ pub fn shapes(text: &str, style: Style) -> Result<(Vec<Element>, bool), &'static
     let mut rest = all.iter().map(String::as_str).filter(|s| !s.starts_with("```"));
     let chart = match rest.next() {
         Some("sequenceDiagram") => return sequence::shapes(rest, style),
+        Some("timeline") => return timeline::shapes(rest, style).map(|(sheet, lost)| (sheet.made, lost)),
+        Some(first) if first == "pie" || first.starts_with("pie ") => return pie::shapes(first, rest, style).map(|(sheet, lost)| (sheet.made, lost)),
         Some("stateDiagram" | "stateDiagram-v2") => state::parse(rest)?,
         Some("classDiagram" | "classDiagram-v2") => class::parse(rest)?,
         Some("erDiagram") => er::parse(rest)?,
@@ -133,7 +139,7 @@ fn parse(text: &str) -> Result<Chart, &'static str> {
     let first = lines.next().ok_or("there is no text")?;
     let mut words = first.split_whitespace();
     if !matches!(words.next(), Some("flowchart" | "graph")) {
-        return Err("only Mermaid flowcharts, state, class, entity, sequence and mind map diagrams can be read");
+        return Err("only Mermaid flowcharts, state, class, entity, sequence, mind map, pie and timeline diagrams can be read");
     }
     (chart.across, chart.backwards) = words.next().and_then(flow).unwrap_or_default();
     for line in lines {
