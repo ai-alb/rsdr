@@ -168,8 +168,12 @@ impl App {
             self.chrome.menu = false;
             self.chrome.help = true;
         }
+        // lines have no spacing of their own, buttons need it
+        ui.add_space(6.0);
         self.reset_line(ui);
+        ui.add_space(8.0);
         self.clear_temp_line(ui);
+        ui.add_space(6.0);
         widgets::divider(ui);
         // saved or not at the left, how much there is at the right
         ui.horizontal(|ui| {
