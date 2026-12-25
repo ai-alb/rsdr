@@ -156,7 +156,8 @@ pub(super) fn avif(bytes: &[u8]) -> Option<Vec<u8>> {
             if length == 0 || end > space.end {
                 return None;
             }
-            if hidden.contains(&id) { &mut blank } else { &mut drawn }.push(from..end);
+            let list = if hidden.contains(&id) { &mut blank } else { &mut drawn };
+            list.push(from..end);
         }
     }
     // never at the cost of the picture
