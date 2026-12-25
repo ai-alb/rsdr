@@ -4,7 +4,7 @@
 use vello_common::kurbo::Point;
 
 use super::{label, sheet::Sheet};
-use crate::doc::{Fill, Shape, Style};
+use crate::doc::{Fill, Style};
 
 const ROW_BITS: usize = 32;
 /// Bits in the whole packet.
