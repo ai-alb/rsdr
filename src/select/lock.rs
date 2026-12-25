@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use super::{members, Selection};
+use super::{groups::mates, Selection};
 use crate::doc::Document;
 use crate::geom;
 use vello_common::kurbo::Point;
@@ -21,7 +21,7 @@ pub fn locked_at(drawing: &Document, p: Point, tolerance: f64) -> Option<u64> {
 impl Selection {
     /// Unlock the shape `id`, with its group, and select it.
     pub fn unlock(&mut self, drawing: &mut Document, id: u64) -> bool {
-        let group = members(&drawing.elements, id);
+        let group = mates(&drawing.elements, id, true);
         if !drawing.elements.iter().any(|e| e.locked && group.contains(&e.id)) {
             return false;
         }

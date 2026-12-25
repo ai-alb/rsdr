@@ -191,10 +191,28 @@ fn read(sources: Vec<Source>, place: Place) -> Read {
             Some(Ok(picture)) => crate::embed::find(&picture.bytes),
             _ => None,
         };
-        let (drawing, picture) = match scene {
+        let shapes = scene.and_then(|scene| {
+            let mut lost = Vec::new();
             // an Excalidraw scene is placed by `shapes_of`; ours is moved here
-            Some(scene) if excalidraw::is_scene(&scene) => (Some(shapes_of(&scene, place, &mut more)), None),
-            Some(scene) => (Some(format::read(&scene).map(|shapes| centred(shapes, place))), None),
+            let read = if excalidraw::is_scene(&scene) { shapes_of(&scene, place, &mut lost) } else { format::read(&scene).map(|shapes| centred(shapes, place)) };
+            match read {
+                Ok(shapes) if !shapes.is_empty() => {
+                    more.append(&mut lost);
+                    Some(shapes)
+                }
+                // the picture itself is fine: it comes in as one, and why is said
+                Ok(_) => {
+                    more.push(format!("{name}: added as a picture, its drawing is empty"));
+                    None
+                }
+                Err(e) => {
+                    more.push(format!("{name}: added as a picture, its drawing was not read: {e}"));
+                    None
+                }
+            }
+        });
+        let (drawing, picture) = match shapes {
+            Some(shapes) => (Some(Ok(shapes)), None),
             None => (drawing, picture),
         };
         let read = match (drawing, picture) {

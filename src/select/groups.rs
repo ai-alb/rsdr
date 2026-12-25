@@ -8,18 +8,23 @@ use std::sync::Arc;
 use super::Selection;
 use crate::doc::{Document, Element, MOST_GROUPS};
 
-/// The element `id` and all that share its outermost group.
+/// The element `id` and all that share its outermost group and are not locked.
 pub fn members(elements: &[Arc<Element>], id: u64) -> BTreeSet<u64> {
+    mates(elements, id, false)
+}
+
+/// The element `id` and all that share its outermost group, those `locked` only if asked for.
+pub(super) fn mates(elements: &[Arc<Element>], id: u64, locked: bool) -> BTreeSet<u64> {
     let group = elements.iter().find(|e| e.id == id).and_then(|e| e.groups.last());
-    let mates = elements.iter().filter(|e| group.is_some() && e.groups.last() == group).map(|e| e.id);
-    mates.chain([id]).collect()
+    let shared = elements.iter().filter(|e| group.is_some() && e.groups.last() == group && (locked || !e.locked)).map(|e| e.id);
+    shared.chain([id]).collect()
 }
 
 impl Selection {
     /// Take in the rest of every group that is partly selected.
     pub fn grow(&mut self, drawing: &Document) {
         let groups: BTreeSet<u64> = self.elements(drawing).filter_map(|e| e.groups.last().copied()).collect();
-        let more = drawing.elements.iter().filter(|e| e.groups.last().is_some_and(|g| groups.contains(g)));
+        let more = drawing.elements.iter().filter(|e| !e.locked && e.groups.last().is_some_and(|g| groups.contains(g)));
         self.ids.extend(more.map(|e| e.id));
     }
 

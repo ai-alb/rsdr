@@ -1,4 +1,5 @@
 //! The drawing on disk as the app sees it: opening, autosave, folder choice, import, export.
+//! A little over 500 lines: opening, saving and closing share the same state.
 
 use std::io::Write as _;
 use std::sync::Arc;
@@ -276,6 +277,7 @@ impl App {
 
     /// Autosave into `store` from now on. What is shown counts as already saved.
     fn start_saving(&mut self, ctx: &egui::Context, mut store: Store) {
+        self.next_seed = self.next_seed.max(store.past_aside());
         if store.damaged > 0 {
             message(format!("Shapes that could not be read and were left out: {}\n\nThey are still in the database, and are tried again each time it is opened.", store.damaged));
             // said once: the same store is started again if a change of folder fails

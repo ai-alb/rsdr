@@ -408,6 +408,13 @@ impl Store {
         Ok(())
     }
 
+    /// The first number past the ids of the shapes set aside, which are not in the book: a new
+    /// shape must not take one of them. Ids too large to count on from are no concern.
+    pub fn past_aside(&self) -> u64 {
+        let largest = self.db.query_row("SELECT MAX(id) FROM element WHERE drawing < 0 AND id >= 0 AND id < 4503599627370496", [], |r| r.get::<_, Option<i64>>(0));
+        largest.ok().flatten().map_or(0, |id| id as u64 + 1)
+    }
+
     /// The pictures of the shapes set aside.
     fn pictures_aside(&self) -> rusqlite::Result<HashSet<u64>> {
         let mut query = self.db.prepare("SELECT picture FROM element WHERE drawing < 0")?;
