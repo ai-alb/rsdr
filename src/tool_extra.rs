@@ -51,12 +51,17 @@ impl App {
         self.start_typing(id, before);
     }
 
-    /// Give the topmost box under `at` the chosen background.
+    /// Give the topmost box, or closed line or stroke, under `at` the chosen background.
     pub(crate) fn pour(&mut self, at: Point) {
         if self.busy() {
             return;
         }
-        let under = self.drawing.elements.iter().rposition(|e| !e.locked && e.shape.is_box() && e.shape != Shape::Frame && links::inside(e, at));
+        let under = self.drawing.elements.iter().rposition(|e| {
+            let boxed = e.shape.is_box() && e.shape != Shape::Frame && links::inside(e, at);
+            // a stroke keeps its turn apart from its points
+            let looped = e.loops() && crate::closed::holds(e, if e.angle == 0.0 { at } else { e.turn().inverse() * at });
+            !e.locked && (boxed || looped)
+        });
         let Some(i) = under else {
             self.files.note = "Bucket fill: click inside a shape".into();
             return;

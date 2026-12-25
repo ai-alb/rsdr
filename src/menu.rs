@@ -243,6 +243,12 @@ impl App {
         if crate::frames::can_wrap(&self.drawing.elements, &ids) && line(ui, "Wrap in frame", &self.keymap.label(Act::WrapFrame)) {
             self.wrap_in_frame();
         }
+        // the words of texts and labels, a blank line between (as Excalidraw); a frame's name is not one
+        let words: Vec<&str> = self.selection.elements(&self.drawing).filter(|e| e.shape != crate::doc::Shape::Frame && !e.text.is_empty()).map(|e| e.text.as_str()).collect();
+        let words = words.join("\n\n");
+        if !words.is_empty() && line(ui, "Copy text", "") {
+            ui.ctx().copy_text(words);
+        }
         if crate::boxtext::can_unbind(&self.selection, &self.drawing) && line(ui, "Unbind text", "") {
             self.unbind_text();
         }
