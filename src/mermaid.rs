@@ -12,7 +12,8 @@
 //! `radar`: `radar`; `treemap`: `treemap`;
 //! `ishikawa`: `ishikawa`; `treeView`: `treeview`;
 //! `venn`: `venn`; `wardley`: `wardley`;
-//! `eventmodeling`: `eventmodel`. Other types are not read.
+//! `eventmodeling`: `eventmodel`;
+//! `cynefin-beta`: `cynefin`. Other types are not read.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -23,6 +24,7 @@ mod arch;
 mod block;
 mod c4;
 mod class;
+mod cynefin;
 mod er;
 mod eventmodel;
 mod gantt;
@@ -139,6 +141,7 @@ pub fn shapes(text: &str, style: Style) -> Result<(Vec<Element>, bool), &'static
         Some("venn" | "venn-beta") => return venn::shapes(rest, style).map(|(sheet, lost)| (sheet.made, lost)),
         Some("wardley" | "wardley-beta") => return wardley::shapes(text, style).map(|(sheet, lost)| (sheet.made, lost)),
         Some("eventmodeling") => return eventmodel::shapes(text, style).map(|(sheet, lost)| (sheet.made, lost)),
+        Some("cynefin" | "cynefin-beta") => return cynefin::shapes(text, style).map(|(sheet, lost)| (sheet.made, lost)),
         Some("block" | "block-beta") => return block::shapes(rest, style).map(|(sheet, lost)| (sheet.made, lost)),
         Some("gantt") => return gantt::shapes(rest, style).map(|(sheet, lost)| (sheet.made, lost)),
         Some("journey") => return journey::shapes(rest, style).map(|(sheet, lost)| (sheet.made, lost)),
@@ -186,7 +189,7 @@ fn parse(text: &str) -> Result<Chart, &'static str> {
     let first = lines.next().ok_or("there is no text")?;
     let mut words = first.split_whitespace();
     if !matches!(words.next(), Some("flowchart" | "graph")) {
-        return Err("only Mermaid flowcharts, state, class, entity, sequence, mind map, pie, timeline, journey, quadrant, Gantt, git, kanban, XY chart, requirement, packet, Sankey, block, C4, architecture, radar, treemap, Wardley and event modeling diagrams can be read");
+        return Err("only Mermaid flowcharts, state, class, entity, sequence, mind map, pie, timeline, journey, quadrant, Gantt, git, kanban, XY chart, requirement, packet, Sankey, block, C4, architecture, radar, treemap, Wardley, event modeling and Cynefin diagrams can be read");
     }
     (chart.across, chart.backwards) = words.next().and_then(flow).unwrap_or_default();
     for line in lines {
