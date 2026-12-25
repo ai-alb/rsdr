@@ -80,7 +80,7 @@ fn read(e: &Element) -> Option<Vec<Sub>> {
         if !open {
             let from = subs.last()?.at[0];
             subs.push(Sub { at: vec![from], segs: Vec::new(), closed: false });
-            (last, open) = (first, true);
+            open = true;
         }
         let sub = subs.last_mut()?;
         sub.segs.push(seg);
