@@ -91,7 +91,8 @@ impl App {
 
     pub(crate) fn hint(&self, ctx: &egui::Context) {
         // the box tool works in view mode too, and needs its line there
-        if (self.mode != Mode::Edit && self.tool != Tool::ExportArea) || ctx.content_rect().width() < NARROW {
+        let wanted = self.tool == Tool::ExportArea || (self.hints && self.mode == Mode::Edit);
+        if !wanted || ctx.content_rect().width() < NARROW {
             return;
         }
         let Some(text) = self.hint_text() else { return };

@@ -56,6 +56,8 @@ pub struct App {
     pub(crate) snap: bool,
     /// Arrow and line ends attach to shapes.
     pub(crate) binding: bool,
+    /// The line of hints under the tools shows.
+    pub(crate) hints: bool,
     /// Which key does what.
     pub(crate) keymap: Keymap,
     pub(crate) chrome: Chrome,
@@ -120,6 +122,7 @@ impl App {
             minimap: false,
             snap: true,
             binding: true,
+            hints: true,
             keymap: Keymap::default(),
             chrome: Chrome::default(),
             files: Files::default(),

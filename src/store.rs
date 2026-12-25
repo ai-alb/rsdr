@@ -43,11 +43,13 @@ pub struct Settings {
     pub snap: bool,
     /// Arrow and line ends attach to shapes.
     pub binding: bool,
+    /// The line of hints under the tools shows.
+    pub hints: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { grid: false, dark: true, style: Style::default(), keep_tool: false, autohide: true, minimap: false, snap: true, binding: true, keys: Keymap::default() }
+        Self { grid: false, dark: true, style: Style::default(), keep_tool: false, autohide: true, minimap: false, snap: true, binding: true, hints: true, keys: Keymap::default() }
     }
 }
 
@@ -471,6 +473,7 @@ impl Store {
             minimap: flag("minimap", d.minimap),
             snap: flag("snap", d.snap),
             binding: flag("binding", d.binding),
+            hints: flag("hints", d.hints),
             keys: map.get("keys").map_or(d.keys, |v| Keymap::from_stored(v)),
         };
         Ok((settings, current))
@@ -596,6 +599,7 @@ impl Store {
                 ("minimap", flag(s.minimap)),
                 ("snap", flag(s.snap)),
                 ("binding", flag(s.binding)),
+                ("hints", flag(s.hints)),
                 ("keys", s.keys.stored()),
                 ("jxl", book.sheets.iter().filter(|s| s.jxl != Jxl::Original).map(|s| format!("{}:{},", s.id, s.jxl.code())).collect()),
             ] {

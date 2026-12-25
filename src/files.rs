@@ -202,6 +202,7 @@ impl App {
         self.minimap = s.minimap;
         self.snap = s.snap;
         self.binding = s.binding;
+        self.hints = s.hints;
         self.keymap = s.keys;
         self.style = s.style;
         self.keep_tool = s.keep_tool;
@@ -217,6 +218,7 @@ impl App {
             minimap: self.minimap,
             snap: self.snap,
             binding: self.binding,
+            hints: self.hints,
             keys: self.keymap,
         };
         State { book: self.book_now(), settings }

@@ -112,6 +112,10 @@ impl App {
             if let Some(i) = sheet::switch(ui, Some(Glyph::Magnet), "Arrows attach", usize::from(!self.binding), attach) {
                 self.binding = i == 0;
             }
+            let hints = [part("Show", "Show the line of hints under the tools"), part("Hide", "Hide the line of hints")];
+            if let Some(i) = sheet::switch(ui, Some(Glyph::Cards), "Hints", usize::from(!self.hints), hints) {
+                self.hints = i == 0;
+            }
             sheet::section(ui, "NEW PICTURES IN THIS DRAWING");
             let kept = [
                 part("Original", "Keep each picture's own file"),
