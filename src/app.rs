@@ -38,6 +38,8 @@ pub(crate) enum Command {
     Fit,
     /// Show the selected shapes. `true`: as large as they go, `false`: no larger than 100 %.
     Chosen(bool),
+    /// Move the view by this many canvas widths and heights.
+    Page(f64, f64),
 }
 
 /// The fields `input.rs` works on are shared with it.
@@ -314,6 +316,7 @@ impl App {
             Command::ZoomOut => self.view.zoom_to(centre, self.view.zoom / ZOOM_STEP),
             Command::Actual => self.view.zoom_to(centre, 1.0),
             Command::Fit => self.view = View::fit(self.canvas.bounds(), size),
+            Command::Page(x, y) => self.view.pan(Vec2::new(x * size.width, y * size.height)),
             Command::Chosen(fill) => {
                 let area = self.selection.elements(&self.drawing).map(|e| geom::bounds(e)).reduce(|a, b| a.union(b));
                 match area {

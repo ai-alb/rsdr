@@ -254,6 +254,10 @@ impl App {
                 if self.chrome.covered() {
                     break;
                 }
+            } else if matches!(chord.key, egui::Key::PageUp | egui::Key::PageDown) && !chord.ctrl && !chord.alt {
+                // a screen up or down, with Shift left or right
+                let by = if chord.key == egui::Key::PageUp { 1.0 } else { -1.0 };
+                command = Some(if chord.shift { Command::Page(by, 0.0) } else { Command::Page(0.0, by) });
             } else if self.mode != Mode::View {
                 self.arrow_key(chord, time);
             }
