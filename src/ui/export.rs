@@ -187,7 +187,7 @@ impl App {
                 ui.spacing_mut().item_spacing = vec2(0.0, 8.0);
                 let out = &mut self.files.choice;
                 let files = [part("PNG", "A picture of pixels"), part("SVG", "A vector picture that looks the same everywhere"), part("Word", "A small SVG with real text, to insert into Word")];
-                if let Some(i) = sheet::switch(ui, None, "File type", usize::from(out.file.min(2)), files) {
+                if let Some(i) = sheet::switch(ui, "File type", usize::from(out.file.min(2)), files) {
                     out.file = i as u8;
                 }
                 let all = part("Drawing", "The whole drawing");
@@ -199,7 +199,7 @@ impl App {
                         Area::Selected => 1,
                         Area::Picked(_) => 2,
                     };
-                    match sheet::switch(ui, None, "Area", at, [all, chosen, boxed]) {
+                    match sheet::switch(ui, "Area", at, [all, chosen, boxed]) {
                         Some(0) => out.area = Area::Drawing,
                         Some(1) => out.area = Area::Selected,
                         Some(_) => pick = true,
@@ -207,27 +207,27 @@ impl App {
                     }
                 } else {
                     let at = usize::from(matches!(out.area, Area::Picked(_)));
-                    match sheet::switch(ui, None, "Area", at, [all, boxed]) {
+                    match sheet::switch(ui, "Area", at, [all, boxed]) {
                         Some(0) => out.area = Area::Drawing,
                         Some(_) => pick = true,
                         None => {}
                     }
                 }
                 let behind = [part("Off", "See-through background"), part("On", "On a background")];
-                if let Some(i) = sheet::switch(ui, None, "Background", usize::from(!out.clear), behind) {
+                if let Some(i) = sheet::switch(ui, "Background", usize::from(!out.clear), behind) {
                     out.clear = i == 0;
                 }
                 let colours = [part("Off", "Colours on white"), part("On", "Colours as on the dark canvas")];
-                if let Some(i) = sheet::switch(ui, None, "Dark mode", usize::from(out.dark), colours) {
+                if let Some(i) = sheet::switch(ui, "Dark mode", usize::from(out.dark), colours) {
                     out.dark = i == 1;
                 }
                 let inside = [part("Off", "A picture only"), part("On", "The shapes go inside the file: drop or open it here to edit them again")];
-                if let Some(i) = sheet::switch(ui, None, "Embed drawing", usize::from(out.embed), inside) {
+                if let Some(i) = sheet::switch(ui, "Embed drawing", usize::from(out.embed), inside) {
                     out.embed = i == 1;
                 }
                 if out.file == 0 {
                     let sizes = [part("1x", "At the drawing's size"), part("2x", "At twice the drawing's size"), part("3x", "At three times the drawing's size")];
-                    if let Some(i) = sheet::switch(ui, None, "Scale", usize::from(out.scale.clamp(1, 3)) - 1, sizes) {
+                    if let Some(i) = sheet::switch(ui, "Scale", usize::from(out.scale.clamp(1, 3)) - 1, sizes) {
                         out.scale = i as u8 + 1;
                     }
                 }

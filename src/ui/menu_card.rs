@@ -14,17 +14,17 @@ use crate::select::any_locked;
 use crate::theme;
 
 /// Width inside the menu card.
-pub(super) const WIDTH: f32 = 288.0;
+pub(super) const WIDTH: f32 = 232.0;
 
 /// `Canvas`: one square for each colour the light canvas can have.
 fn paper_row(ui: &mut egui::Ui) {
     let p = widgets::colors(false);
     ui.horizontal(|ui| {
-        ui.set_height(36.0);
-        ui.add_space(40.0);
-        ui.label(egui::RichText::new("Canvas").size(14.0).color(p.text));
-        ui.add_space(12.0);
-        ui.spacing_mut().item_spacing.x = 8.0;
+        ui.set_height(32.0);
+        ui.spacing_mut().item_spacing.x = 4.0;
+        ui.add_space(4.0);
+        ui.label(egui::RichText::new("Canvas").size(13.0).color(p.text));
+        ui.add_space(4.0);
         for (i, ([r, g, b], name)) in theme::PAPERS.into_iter().enumerate() {
             let chosen = usize::from(theme::paper()) == i;
             let resp = widgets::swatch(ui, Some(egui::Color32::from_rgb(r, g, b)), chosen, name);
@@ -43,11 +43,10 @@ fn paper_row(ui: &mut egui::Ui) {
 impl App {
     pub(super) fn menu(&mut self, ui: &mut egui::Ui, command: &mut Option<Command>) {
         ui.spacing_mut().item_spacing.y = 0.0;
-        // the name, and the cross on a line of its own so it belongs to no entry
-        if sheet::header(ui, "rsdraw", "Close the menu") {
+        // no title and no cross: `Esc` or a press on the canvas closes it
+        if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
             self.chrome.menu = false;
         }
-        widgets::divider(ui);
         for (ask, glyph, name, act, tip) in [
             (Some(Ask::Picture), Glyph::Picture, "Insert picture\u{2026}", Some(Act::Picture), "Add PNG, JPG, WebP, GIF, AVIF, JXL or SVG pictures; dragging files onto the window works too"),
             (Some(Ask::Import), Glyph::Open, "Open / import\u{2026}", Some(Act::Open), "Add the shapes of a .rsdraw file"),
@@ -77,7 +76,7 @@ impl App {
         }
 
         widgets::divider(ui);
-        sheet::section(ui, "VIEW");
+        sheet::section(ui, "View");
         if sheet::line(ui, Some(Glyph::Fit), "Fit the drawing", &self.keymap.label(Act::Fit), "Zoom so that the whole drawing shows").clicked() {
             *command = Some(Command::Fit);
         }
@@ -86,7 +85,7 @@ impl App {
             Part { name: "Light", glyph: Some(Glyph::Sun), tip: &tips[0] },
             Part { name: "Dark", glyph: Some(Glyph::Moon), tip: &tips[1] },
         ];
-        if let Some(i) = sheet::switch(ui, Some(Glyph::Sun), "Theme", usize::from(self.dark), theme) {
+        if let Some(i) = sheet::setting(ui, "Theme", usize::from(self.dark), theme) {
             self.set_dark(ui.ctx(), i == 1);
         }
         // the dark canvas has one colour
@@ -95,16 +94,16 @@ impl App {
         }
         let tips = [self.keymap.tip("Show the grid", Act::Grid), self.keymap.tip("Hide the grid", Act::Grid)];
         let grid = [part("Show", &tips[0]), part("Hide", &tips[1])];
-        if let Some(i) = sheet::switch(ui, Some(Glyph::Grid), "Grid", usize::from(!self.grid), grid) {
+        if let Some(i) = sheet::setting(ui, "Grid", usize::from(!self.grid), grid) {
             self.grid = i == 0;
         }
         let map = [part("Show", "Show the minimap"), part("Hide", "Hide the minimap")];
-        if let Some(i) = sheet::switch(ui, Some(Glyph::Map), "Minimap", usize::from(!self.minimap), map) {
+        if let Some(i) = sheet::setting(ui, "Minimap", usize::from(!self.minimap), map) {
             self.minimap = i == 0;
         }
         let tips = [self.keymap.tip("Show toolbars only near the pointer", Act::Cards), self.keymap.tip("Keep all toolbars on screen", Act::Cards)];
         let cards = [part("Auto-hide", &tips[0]), part("Always", &tips[1])];
-        if let Some(i) = sheet::switch(ui, Some(Glyph::Cards), "Toolbars", usize::from(!self.autohide), cards) {
+        if let Some(i) = sheet::setting(ui, "Toolbars", usize::from(!self.autohide), cards) {
             self.autohide = i == 0;
         }
 
@@ -114,45 +113,45 @@ impl App {
             self.keymap.tip("Only the menu and the tools", Act::ZenMode),
         ];
         let modes = [part("Edit", &tips[0]), part("View", &tips[1]), part("Zen", &tips[2])];
-        if let Some(i) = sheet::switch(ui, None, "Mode", self.mode as usize, modes) {
+        if let Some(i) = sheet::setting(ui, "Mode", self.mode as usize, modes) {
             self.set_mode([Mode::Edit, Mode::View, Mode::Zen][i]);
         }
         let tips = [self.keymap.tip("Show counts and sizes", Act::Stats), self.keymap.tip("Hide counts and sizes", Act::Stats)];
         let stats = [part("Show", &tips[0]), part("Hide", &tips[1])];
-        if let Some(i) = sheet::switch(ui, None, "Stats", usize::from(!self.stats), stats) {
+        if let Some(i) = sheet::setting(ui, "Stats", usize::from(!self.stats), stats) {
             self.stats = i == 0;
         }
 
         // the settings below change the drawing
         if self.mode != Mode::View {
             widgets::divider(ui);
-            sheet::section(ui, "DRAWING");
+            sheet::section(ui, "Drawing");
             let tips = [self.keymap.tip("Go back to Select with the new shape selected", Act::KeepTool), self.keymap.tip("Stay with the drawing tool", Act::KeepTool)];
             let then = [part("Select", &tips[0]), part("Keep tool", &tips[1])];
-            if let Some(i) = sheet::switch(ui, Some(Glyph::Pointer), "After drawing", usize::from(self.keep_tool), then) {
+            if let Some(i) = sheet::setting(ui, "After drawing", usize::from(self.keep_tool), then) {
                 self.keep_tool = i == 1;
             }
             let tips = [self.keymap.tip("Snap to other shapes while dragging (Ctrl flips)", Act::Snap), self.keymap.tip("No snapping (Ctrl flips)", Act::Snap)];
             let snap = [part("On", &tips[0]), part("Off", &tips[1])];
-            if let Some(i) = sheet::switch(ui, Some(Glyph::Magnet), "Snapping", usize::from(!self.snap), snap) {
+            if let Some(i) = sheet::setting(ui, "Snapping", usize::from(!self.snap), snap) {
                 self.snap = i == 0;
             }
             let attach = [part("On", "Arrow and line ends attach to shapes (Ctrl skips)"), part("Off", "Ends stay where they are put")];
-            if let Some(i) = sheet::switch(ui, Some(Glyph::Magnet), "Arrows attach", usize::from(!self.binding), attach) {
+            if let Some(i) = sheet::setting(ui, "Arrows attach", usize::from(!self.binding), attach) {
                 self.binding = i == 0;
             }
             let hints = [part("Show", "Show the line of hints under the tools"), part("Hide", "Hide the line of hints")];
-            if let Some(i) = sheet::switch(ui, Some(Glyph::Cards), "Hints", usize::from(!self.hints), hints) {
+            if let Some(i) = sheet::setting(ui, "Hints", usize::from(!self.hints), hints) {
                 self.hints = i == 0;
             }
-            sheet::section(ui, "NEW PICTURES IN THIS DRAWING");
+            sheet::section(ui, "New pictures in this drawing");
             let kept = [
                 part("Original", "Keep each picture's own file"),
                 part("JXL", "Store as JPEG XL, visually lossless; a JPEG is repacked without any loss"),
                 part("Lossless", "Store as JPEG XL with every pixel kept"),
             ];
             let now = self.book.sheet(self.book.current).map_or(Jxl::Original, |s| s.jxl);
-            if let Some(i) = sheet::switch(ui, None, "", usize::from(now.code()), kept) {
+            if let Some(i) = sheet::setting(ui, "", usize::from(now.code()), kept) {
                 if let Some(sheet) = self.book.current_mut() {
                     sheet.jxl = Jxl::from_code(i as u8);
                 }
@@ -174,10 +173,10 @@ impl App {
         // saved or not at the left, how much there is at the right
         ui.horizontal(|ui| {
             ui.set_height(24.0);
-            ui.add_space(10.0);
+            ui.add_space(8.0);
             self.save_line(ui);
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.add_space(10.0);
+                ui.add_space(8.0);
                 let total = self.canvas.total();
                 let count = format!("{total} {}", if total == 1 { "shape" } else { "shapes" });
                 ui.weak(count).on_hover_text(format!("{} on screen. Canvas CPU time {:.2} ms, frame interval {:.1} ms", self.canvas.times.shown, self.canvas.times.cpu, self.chrome.interval));
@@ -192,7 +191,7 @@ impl App {
     fn reset_line(&mut self, ui: &mut egui::Ui) {
         let red = |text: &str| egui::Button::new(egui::RichText::new(text).size(13.0).color(widgets::RED)).min_size(vec2(0.0, widgets::BUTTON));
         ui.horizontal(|ui| {
-            ui.add_space(10.0);
+            ui.add_space(8.0);
             ui.spacing_mut().item_spacing.x = 8.0;
             if !self.chrome.reset_sure {
                 self.chrome.reset_sure = ui.add(red("Reset settings")).on_hover_text("View, drawing, style and export settings as at first. Keys and drawings stay").clicked();

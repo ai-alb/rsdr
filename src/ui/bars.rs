@@ -259,7 +259,7 @@ impl App {
         let dark = self.dark;
         let shown = egui::Area::new(egui::Id::unique("menu")).order(egui::Order::Middle).anchor(Align2::LEFT_TOP, vec2(GAP, UNDER)).show(ctx, |ui| {
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
-            sheet::frame(dark, egui::Margin::same(8)).show(ui, |ui| {
+            sheet::frame(dark, egui::Margin::same(6)).show(ui, |ui| {
                 ui.set_width(menu_card::WIDTH);
                 // without this the list stays at the height `egui` gives a new area, 400 points
                 ui.set_max_height(height);
