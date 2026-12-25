@@ -1,5 +1,6 @@
 //! The line under the toolbar: what keys and drags do right now. Only things that work.
 //! A key is written `{Key}` and drawn in a box.
+//! Once the keys in use are put in, `OPEN` and `SHUT` mark them: a key may itself be `{` or `}`.
 
 use crate::mode::Mode;
 use eframe::egui::{self, vec2, Align2};
@@ -14,6 +15,10 @@ use crate::tools::Tool;
 const DOWN: f32 = 72.0;
 /// A narrower window has the drawing tabs there.
 const NARROW: f32 = 900.0;
+
+/// Round a key to be boxed. No key is labelled with either.
+const OPEN: char = '\u{1}';
+const SHUT: char = '\u{2}';
 
 /// The keys the texts below are written with, as far as they can be changed.
 const WRITTEN: [(&str, Act); 16] = [
@@ -38,7 +43,9 @@ impl App {
                 Some(now) => now,
                 None => part,
             };
-            out.extend(["{", key, "}"]);
+            out.push(OPEN);
+            out.push_str(key);
+            out.push(SHUT);
         }
         out
     }
@@ -115,8 +122,8 @@ impl App {
             ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Extend);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 0.0;
-                // {Key} is drawn in a box
-                for (i, part) in text.split(['{', '}']).enumerate() {
+                // a marked key is drawn in a box
+                for (i, part) in text.split([OPEN, SHUT]).enumerate() {
                     if i % 2 == 0 {
                         ui.weak(part);
                     } else {

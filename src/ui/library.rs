@@ -114,8 +114,19 @@ impl App {
         self.files.note = self.add_library_file(|| library::read_file(&path));
     }
 
+    /// Write a name typed in the library window that is not in the file yet.
+    pub(crate) fn keep_item_name(&mut self) {
+        let Some(window) = &mut self.chrome.library else { return };
+        let Some(at) = window.unsaved.take() else { return };
+        if let Err(e) = library::rename(&window.folder, at, &window.items[at]) {
+            self.files.note = format!("Name not kept: {e}");
+        }
+    }
+
     /// Add the items of the Excalidraw library that `read` gives, and say what came of it.
     pub(crate) fn add_library_file(&mut self, read: impl FnOnce() -> Result<String, String> + std::panic::UnwindSafe) -> String {
+        // before the file is read again, and the window with it
+        self.keep_item_name();
         let folder = self.files.folder().to_path_buf();
         // an untrusted file: a panic while it is read must not take the app down
         let done = crate::picture::caught(|| -> Result<library::Brought, String> {

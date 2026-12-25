@@ -476,7 +476,9 @@ impl Store {
         let mut damaged = 0;
         for sheet in &mut sheets {
             let (elements, good, bad) = self.elements(sheet.id, pictures)?;
-            if !bad.is_empty() {
+            // rows brought back may have left gaps, and a save goes by place
+            let gaps = good.iter().enumerate().any(|(at, &place)| place != at as i64);
+            if gaps || !bad.is_empty() {
                 self.set_aside(sheet.id, &good, &bad).map_err(said)?;
                 damaged += bad.len();
             }

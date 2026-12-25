@@ -173,6 +173,7 @@ impl App {
 
 impl eframe::App for App {
     fn on_exit(&mut self) {
+        self.keep_item_name();
         self.close();
     }
 
