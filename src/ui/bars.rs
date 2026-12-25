@@ -21,6 +21,8 @@ use crate::tools::Tool;
 
 /// Space between a card and the side of the window.
 const GAP: f32 = 16.0;
+/// How far above the bottom `Back to drawing` stands, clear of the notices.
+const BACK_UP: f32 = 112.0;
 /// Top of the cards under the top row.
 const UNDER: f32 = 68.0;
 /// Between the groups of the bottom row.
@@ -239,6 +241,15 @@ impl App {
         }
         self.status_card(ctx);
         self.hint(ctx);
+        // moved so far off that nothing shows
+        if self.canvas.total() > 0 && self.canvas.times.shown == 0 && self.typing.is_none() && self.draft.is_none() {
+            card(ctx, "back", Align2::CENTER_BOTTOM, vec2(0.0, -BACK_UP), dark, 0.0, |ui| {
+                let button = egui::Button::new("Back to drawing").frame(false).min_size(vec2(140.0, BAR));
+                if ui.add(button).on_hover_text(self.keymap.tip("Zoom to fit the drawing", Act::Fit)).clicked() {
+                    command = Some(Command::Fit);
+                }
+            });
+        }
         self.chrome.cards = placed;
         command
     }
