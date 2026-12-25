@@ -6,14 +6,14 @@ use crate::doc::Head;
 
 /// What goes in one class box.
 #[derive(Default)]
-struct Body {
-    name: String,
-    marks: Vec<String>,
-    members: Vec<String>,
+pub(super) struct Body {
+    pub(super) name: String,
+    pub(super) marks: Vec<String>,
+    pub(super) members: Vec<String>,
 }
 
 impl Body {
-    fn text(&self) -> String {
+    pub(super) fn text(&self) -> String {
         let mut lines: Vec<&str> = self.marks.iter().map(String::as_str).collect();
         lines.push(&self.name);
         if !self.members.is_empty() {

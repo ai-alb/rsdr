@@ -1,7 +1,8 @@
 //! A Mermaid flowchart (`flowchart` / `graph`) read and laid out as ordinary shapes: boxes with
 //! labels, and arrows attached to them. `sequenceDiagram`: `sequence`;
 //! `stateDiagram`: `state`;
-//! `classDiagram`: `class`. Other types are not read.
+//! `classDiagram`: `class`;
+//! `erDiagram`: `er`. Other types are not read.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -9,6 +10,7 @@ use std::sync::Arc;
 use vello_common::kurbo::Point;
 
 mod class;
+mod er;
 mod layout;
 mod look;
 mod sequence;
@@ -90,6 +92,7 @@ pub fn shapes(text: &str, style: Style) -> Result<(Vec<Element>, bool), &'static
         Some("sequenceDiagram") => return sequence::shapes(rest, style),
         Some("stateDiagram" | "stateDiagram-v2") => state::parse(rest)?,
         Some("classDiagram" | "classDiagram-v2") => class::parse(rest)?,
+        Some("erDiagram") => er::parse(rest)?,
         _ => parse(text)?,
     };
     let (made, left_out) = layout::build(&chart, style);
@@ -126,7 +129,7 @@ fn parse(text: &str) -> Result<Chart, &'static str> {
     let first = lines.next().ok_or("there is no text")?;
     let mut words = first.split_whitespace();
     if !matches!(words.next(), Some("flowchart" | "graph")) {
-        return Err("only Mermaid flowcharts, state, class and sequence diagrams can be read");
+        return Err("only Mermaid flowcharts, state, class, entity and sequence diagrams can be read");
     }
     (chart.across, chart.backwards) = words.next().and_then(flow).unwrap_or_default();
     for line in lines {
