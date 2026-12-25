@@ -550,6 +550,7 @@ fn change_then(drawing: &mut Document, original: &[Arc<Element>], make: impl Fn(
 mod align;
 pub use align::Align;
 mod contents;
+mod copies;
 mod curve;
 mod edits;
 mod groups;

@@ -450,6 +450,10 @@ impl App {
         }
         if self.selection.busy() {
             if let Some(p) = at {
+                // `Alt` as the move starts: a copy is dragged
+                if fixed && self.selection.drag_copies(&mut self.drawing, to_drawing(p), view.zoom, &mut self.next_seed) {
+                    self.revision += 1;
+                }
                 if self.selection.drag(&mut self.drawing, to_drawing(p), shift, view.zoom) {
                     self.revision += 1;
                 }
