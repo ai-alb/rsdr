@@ -163,6 +163,8 @@ pub fn grow(drawing: &Document, id: u64, way: Vec2, point: Head, before: Option<
         added.text = String::new();
         added.link = String::new();
         added.groups = Vec::new();
+        // in no frame until put in: the source's would cut the preview away
+        added.frame = None;
         // upright, whatever the source is
         added.angle = 0.0;
         added.map_points(|p| p + by);
