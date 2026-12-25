@@ -169,6 +169,11 @@ impl App {
             Act::TextSmaller => self.step_text(false),
             Act::TextLarger => self.step_text(true),
             Act::WrapFrame => self.wrap_in_frame(),
+            Act::Theme => self.set_dark(ctx, !self.dark),
+            Act::Snap => {
+                self.snap = !self.snap;
+                self.files.note = if self.snap { "Snapping on" } else { "Snapping off" }.into();
+            }
             Act::Ungroup => self.ungroup(),
             Act::AlignLeft => self.align(Align::Left),
             Act::AlignRight => self.align(Align::Right),

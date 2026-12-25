@@ -87,6 +87,8 @@ acts! {
     TextSmaller, "text_smaller", "Smaller letters", "Ctrl+Shift+Comma";
     TextLarger, "text_larger", "Larger letters", "Ctrl+Shift+Period";
     WrapFrame, "wrap_frame", "Wrap in frame", "";
+    Theme, "theme", "Light / dark theme", "Shift+Alt+D";
+    Snap, "snap", "Snapping on / off", "Alt+S";
 }
 
 /// A key with the modifiers held for it.

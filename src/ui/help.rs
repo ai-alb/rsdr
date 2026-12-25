@@ -36,7 +36,7 @@ use Act::*;
 
 const LEFT: &[Section] = &[
     Section::Acts("Tools", &[Hand, Select, Rectangle, Diamond, Ellipse, Arrow, Line, Pen, Text, Note, Frame, Eraser, Bucket, Lasso, Laser, EyeStroke, EyeFill, AutoShape, KeepTool]),
-    Section::Acts("View", &[ZoomIn, ZoomOut, Actual, Fit, ShowChosen, FillChosen, Grid, Cards, Find, ViewMode, ZenMode, Stats]),
+    Section::Acts("View", &[ZoomIn, ZoomOut, Actual, Fit, ShowChosen, FillChosen, Grid, Theme, Snap, Cards, Find, ViewMode, ZenMode, Stats]),
     Section::Fixed("Always the same", &[
         ("Cancel, finish", &["Esc"]), ("Move the view", &["Space", "drag"]), ("Cut", &["Ctrl", "X"]), ("Copy", &["Ctrl", "C"]),
         ("Paste", &["Ctrl", "V"]), ("Nudge", &["Arrows"]), ("Nudge by 10", &["Shift", "Arrows"]), ("Add linked box", &["Ctrl", "Arrows"]),

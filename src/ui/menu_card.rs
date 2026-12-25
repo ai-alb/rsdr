@@ -56,9 +56,10 @@ impl App {
         if sheet::line(ui, Some(Glyph::Fit), "Fit the drawing", &self.keymap.label(Act::Fit), "Zoom so that the whole drawing shows").clicked() {
             *command = Some(Command::Fit);
         }
+        let tips = [self.keymap.tip("Light interface and canvas", Act::Theme), self.keymap.tip("Dark interface and canvas", Act::Theme)];
         let theme = [
-            Part { name: "Light", glyph: Some(Glyph::Sun), tip: "Light interface and canvas" },
-            Part { name: "Dark", glyph: Some(Glyph::Moon), tip: "Dark interface and canvas" },
+            Part { name: "Light", glyph: Some(Glyph::Sun), tip: &tips[0] },
+            Part { name: "Dark", glyph: Some(Glyph::Moon), tip: &tips[1] },
         ];
         if let Some(i) = sheet::switch(ui, Some(Glyph::Sun), "Theme", usize::from(self.dark), theme) {
             self.set_dark(ui.ctx(), i == 1);
@@ -102,7 +103,8 @@ impl App {
             if let Some(i) = sheet::switch(ui, Some(Glyph::Pointer), "After drawing", usize::from(self.keep_tool), then) {
                 self.keep_tool = i == 1;
             }
-            let snap = [part("On", "Snap to other shapes while dragging (Ctrl flips)"), part("Off", "No snapping (Ctrl flips)")];
+            let tips = [self.keymap.tip("Snap to other shapes while dragging (Ctrl flips)", Act::Snap), self.keymap.tip("No snapping (Ctrl flips)", Act::Snap)];
+            let snap = [part("On", &tips[0]), part("Off", &tips[1])];
             if let Some(i) = sheet::switch(ui, Some(Glyph::Magnet), "Snapping", usize::from(!self.snap), snap) {
                 self.snap = i == 0;
             }
