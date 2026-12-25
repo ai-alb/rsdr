@@ -47,23 +47,38 @@ impl Film {
 struct Reel {
     side: u32,
     film: Film,
-    /// The size to try next, set when the frames did not fit.
-    smaller: Option<u32>,
+    /// The frames do not fit even at the smallest size.
+    full: bool,
 }
 
 impl Reel {
-    /// Add a frame of `ms` milliseconds. False when the frames no longer fit.
+    /// Add a frame of `ms` milliseconds. When the frames no longer fit, all of them are made
+    /// half as large, without reading the file again. False when they cannot be made smaller.
     fn take(&mut self, image: DynamicImage, ms: u64) -> bool {
-        let image = if image.width() > self.side || image.height() > self.side { image.thumbnail(self.side, self.side) } else { image };
+        let mut image = if image.width() > self.side || image.height() > self.side { image.thumbnail(self.side, self.side) } else { image };
+        loop {
+            let size = image.width() as usize * image.height() as usize * 4;
+            if self.film.bytes().saturating_add(size) <= MOST_BYTES {
+                break;
+            }
+            let side = image.width().max(image.height()) / 2;
+            if side < SMALLEST {
+                self.full = true;
+                return false;
+            }
+            self.side = side;
+            image = image.thumbnail(side, side);
+            for frame in &mut self.film.frames {
+                // all frames have the size of the one before this
+                let Some(old) = RgbaImage::from_raw(self.film.width, self.film.height, std::mem::take(frame)) else { return false };
+                *frame = DynamicImage::ImageRgba8(old).thumbnail(side, side).into_rgba8().into_raw();
+            }
+            (self.film.width, self.film.height) = (image.width(), image.height());
+        }
         let image = image.into_rgba8();
         (self.film.width, self.film.height) = image.dimensions();
-        let pixels = image.into_raw();
-        if self.film.bytes().saturating_add(pixels.len()) > MOST_BYTES {
-            self.smaller = Some(self.film.width.max(self.film.height) / 2);
-            return false;
-        }
         self.film.ends.push(self.film.ends.last().copied().unwrap_or(0) + ms);
-        self.film.frames.push(pixels);
+        self.film.frames.push(image.into_raw());
         true
     }
 }
@@ -97,17 +112,11 @@ pub fn read(bytes: &[u8], side: u32) -> Option<Film> {
     if !is_gif && !jxl::is_jxl(bytes) {
         return None;
     }
-    let mut side = side;
-    loop {
-        let mut reel = Reel { side, film: Film { width: 0, height: 0, frames: Vec::new(), ends: Vec::new(), plays: 0 }, smaller: None };
-        let plays = if is_gif { gif(bytes, &mut reel) } else { jxl::frames(bytes, &mut |image, ms| reel.take(image, ms)) }?;
-        match reel.smaller {
-            Some(smaller) if smaller >= SMALLEST => side = smaller,
-            Some(_) => return None,
-            None => {
-                reel.film.plays = plays;
-                return (reel.film.frames.len() > 1).then_some(reel.film);
-            }
-        }
+    let mut reel = Reel { side, film: Film { width: 0, height: 0, frames: Vec::new(), ends: Vec::new(), plays: 0 }, full: false };
+    let plays = if is_gif { gif(bytes, &mut reel) } else { jxl::frames(bytes, &mut |image, ms| reel.take(image, ms)) }?;
+    if reel.full {
+        return None;
     }
+    reel.film.plays = plays;
+    (reel.film.frames.len() > 1).then_some(reel.film)
 }

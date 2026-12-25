@@ -216,6 +216,16 @@ impl Picture {
         Ok(Pixels { width, height, rgba, film: None })
     }
 
+    /// The first frame of an animation, to draw until all frames are read. `None` for a still
+    /// picture, which is as quick to read whole.
+    fn preview(&self, side: u32) -> Option<Pixels> {
+        if !matches!(self.kind(), "GIF" | "JXL" | "WebP") || !self.moves() {
+            return None;
+        }
+        let (width, height, rgba) = self.pixels(side).ok()?;
+        Some(Pixels { width, height, rgba, film: None })
+    }
+
     /// The pixels as drawn: turned as the file says, neither side over `side`, four bytes
     /// each. A GIF gives its first frame. An SVG is drawn with its longest side at `side`.
     pub fn pixels(&self, side: u32) -> Result<(u32, u32, Vec<u8>), String> {
@@ -300,7 +310,9 @@ struct Held<T> {
     used: u64,
 }
 
-type Done = (u64, u32, Option<Pixels>);
+/// Picture id, side, pixels, and whether the decode is over: an animation sends its first frame
+/// ahead of the rest.
+type Done = (u64, u32, Option<Pixels>, bool);
 
 /// Decoded copies, made on other threads. `T` is what the renderer keeps for one.
 pub struct Copies<T> {
@@ -382,10 +394,15 @@ impl<T: Clone> Copies<T> {
             self.running += 1;
             let (picture, sent, wake) = (picture.clone(), self.sent.clone(), self.wake.clone());
             let work = move || {
+                // something to see while the other frames are read
+                if let Ok(Some(first)) = caught(|| picture.preview(side)) {
+                    let _ = sent.send((picture.id, side, Some(first), false));
+                    wake();
+                }
                 // a decoder that panics on a bad file must still answer
                 let pixels = caught(|| picture.copy(side)).ok().and_then(Result::ok);
                 // nobody is listening if the app has closed
-                let _ = sent.send((picture.id, side, pixels));
+                let _ = sent.send((picture.id, side, pixels, true));
                 wake();
             };
             // no thread to be had: try again at the next frame
@@ -413,14 +430,18 @@ impl<T: Clone> Copies<T> {
     /// Pick up finished decodes. True if there were any, so the canvas is drawn again.
     pub fn poll(&mut self, keep: impl Fn(Pixels) -> T) -> bool {
         let mut any = false;
-        while let Ok((id, side, pixels)) = self.done.try_recv() {
+        while let Ok((id, side, pixels, over)) = self.done.try_recv() {
             any = true;
-            self.running -= 1;
+            if over {
+                self.running -= 1;
+            }
             if let Some(held) = self.held.get_mut(&id) {
-                held.busy = false;
+                if over {
+                    held.busy = false;
+                }
                 // after a failure the copy before, or the grey box, stays: `side` is kept, so it
-                // is not tried again
-                if held.side == side {
+                // is not tried again. A first frame never replaces a copy that already plays.
+                if held.side == side && (over || held.copy.is_none()) {
                     if let Some(pixels) = pixels {
                         held.bytes = pixels.rgba.len() + pixels.film.as_ref().map_or(0, film::Film::bytes);
                         held.copy = Some(keep(pixels));
