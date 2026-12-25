@@ -259,7 +259,12 @@ impl App {
     }
 
     /// Autosave into `store` from now on. What is shown counts as already saved.
-    fn start_saving(&mut self, ctx: &egui::Context, store: Store) {
+    fn start_saving(&mut self, ctx: &egui::Context, mut store: Store) {
+        if store.damaged > 0 {
+            message(format!("Shapes that could not be read and were left out: {}\n\nThey are still in the database, and are tried again each time it is opened.", store.damaged));
+            // said once: the same store is started again if a change of folder fails
+            store.damaged = 0;
+        }
         let ctx = ctx.clone();
         self.files.saver = Some(Saver::new(store, move || ctx.request_repaint()));
         self.files.sent = Some(self.state());

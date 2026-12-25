@@ -97,6 +97,9 @@ pub struct Store {
     written: HashMap<u64, Snapshot>,
     /// The pictures on disk. Their bytes are written once.
     stored: HashSet<u64>,
+    /// Shapes that could not be read at `open`. Their rows are set aside, not removed: under
+    /// the drawing's number made negative.
+    pub damaged: usize,
 }
 
 fn said(e: rusqlite::Error) -> String {
@@ -353,10 +356,17 @@ impl Store {
         }
         db.execute_batch("PRAGMA user_version = 27; COMMIT").map_err(said)?;
         give_back_free_space(&db);
-        let mut store = Self { db, written: HashMap::new(), stored: HashSet::new() };
+        let mut store = Self { db, written: HashMap::new(), stored: HashSet::new(), damaged: 0 };
         let pictures = store.pictures()?;
         store.stored = pictures.keys().copied().collect();
-        let mut sheets = store.sheets(&pictures)?;
+        let change = store.db.unchecked_transaction().map_err(said)?;
+        store.bring_back().map_err(said)?;
+        let (mut sheets, damaged) = store.sheets(&pictures)?;
+        // a picture that only a shape set aside still shows must stay on disk
+        let aside = store.pictures_aside().map_err(said)?;
+        change.commit().map_err(said)?;
+        store.stored.retain(|id| !aside.contains(id));
+        store.damaged = damaged;
         if (1..=21).contains(&layout) {
             store.assume_frames(&mut sheets)?;
         }
@@ -364,6 +374,44 @@ impl Store {
         let (settings, current) = store.settings().map_err(said)?;
         store.jxl_modes(&mut sheets);
         Ok((store, Book::new(sheets, current), settings))
+    }
+
+    /// Shapes set aside at an earlier start go back on top of their drawing, to be tried
+    /// again: this version may be able to read them.
+    fn bring_back(&self) -> rusqlite::Result<()> {
+        self.db.execute(
+            "UPDATE element SET drawing = -drawing,
+                place = place + 1 + COALESCE((SELECT MAX(o.place) FROM element AS o WHERE o.drawing = -element.drawing), -1)
+             WHERE drawing < 0 AND -drawing IN (SELECT id FROM drawing)",
+            [],
+        )?;
+        Ok(())
+    }
+
+    /// Move the rows at `bad` out of the drawing, then close the gaps: a save goes by place, so
+    /// the rows left must be at the places of the list. `good`: their places, in order.
+    fn set_aside(&self, drawing: u64, good: &[i64], bad: &[i64]) -> rusqlite::Result<()> {
+        let drawing = drawing as i64;
+        for place in bad {
+            self.db.execute(
+                "UPDATE element SET drawing = -?1, place = (SELECT COALESCE(MAX(place), -1) + 1 FROM element WHERE drawing = -?1)
+                 WHERE drawing = ?1 AND place = ?2",
+                [drawing, *place],
+            )?;
+        }
+        for (to, &from) in good.iter().enumerate() {
+            if to as i64 != from {
+                self.db.execute("UPDATE element SET place = ?3 WHERE drawing = ?1 AND place = ?2", [drawing, from, to as i64])?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The pictures of the shapes set aside.
+    fn pictures_aside(&self) -> rusqlite::Result<HashSet<u64>> {
+        let mut query = self.db.prepare("SELECT picture FROM element WHERE drawing < 0")?;
+        let rows = query.query_map([], |r| Ok(r.get::<_, i64>(0).ok()))?;
+        rows.filter_map(|row| row.map(|id| id.map(|id| id as u64)).transpose()).collect()
     }
 
     /// Drawings from before frames were stored get their members, written at once.
@@ -381,23 +429,31 @@ impl Store {
         Ok(())
     }
 
+    /// A picture that cannot be read is left out, its row untouched; the shapes that show it
+    /// are then set aside.
     fn pictures(&self) -> Result<HashMap<u64, Arc<Picture>>, String> {
         let mut query = self.db.prepare("SELECT id, bytes, name, modified, created FROM picture").map_err(said)?;
         let rows = query
             .query_map([], |r| {
-                let origin = Origin { name: r.get(2)?, modified: r.get::<_, i64>(3)? as u64, created: r.get::<_, i64>(4)? as u64 };
-                Ok((r.get::<_, i64>(0)? as u64, r.get::<_, Vec<u8>>(1)?, origin))
+                let read = || -> rusqlite::Result<_> {
+                    let origin = Origin { name: r.get(2)?, modified: r.get::<_, i64>(3)? as u64, created: r.get::<_, i64>(4)? as u64 };
+                    Ok((r.get::<_, i64>(0)? as u64, r.get::<_, Vec<u8>>(1)?, origin))
+                };
+                Ok(read().ok())
             })
             .map_err(said)?;
-        rows.map(|row| {
-            let (id, bytes, origin) = row.map_err(said)?;
-            let picture = Picture::new(bytes).map_err(|e| format!("A saved picture is damaged: {e}"))?;
-            Ok((id, Arc::new(picture.from_file(origin))))
-        })
-        .collect()
+        let mut pictures = HashMap::new();
+        for row in rows {
+            let Some((id, bytes, origin)) = row.map_err(said)? else { continue };
+            if let Ok(picture) = Picture::new(bytes) {
+                pictures.insert(id, Arc::new(picture.from_file(origin)));
+            }
+        }
+        Ok(pictures)
     }
 
-    fn sheets(&self, pictures: &HashMap<u64, Arc<Picture>>) -> Result<Vec<Sheet>, String> {
+    /// The drawings, and how many of their shapes were set aside.
+    fn sheets(&self, pictures: &HashMap<u64, Arc<Picture>>) -> Result<(Vec<Sheet>, usize), String> {
         let mut query = self.db.prepare("SELECT id, name, open, zoom, x, y FROM drawing ORDER BY place").map_err(said)?;
         let rows = query
             .query_map([], |r| {
@@ -409,67 +465,87 @@ impl Store {
             })
             .map_err(said)?;
         let mut sheets = rows.collect::<rusqlite::Result<Vec<_>>>().map_err(said)?;
+        let mut damaged = 0;
         for sheet in &mut sheets {
-            sheet.elements = Arc::new(self.elements(sheet.id, pictures)?.into_iter().map(Arc::new).collect());
+            let (elements, good, bad) = self.elements(sheet.id, pictures)?;
+            if !bad.is_empty() {
+                self.set_aside(sheet.id, &good, &bad).map_err(said)?;
+                damaged += bad.len();
+            }
+            sheet.elements = Arc::new(elements.into_iter().map(Arc::new).collect());
         }
-        Ok(sheets)
+        Ok((sheets, damaged))
     }
 
-    /// A row that cannot be read is an error: saving over it would lose it.
-    fn elements(&self, drawing: u64, pictures: &HashMap<u64, Arc<Picture>>) -> Result<Vec<Element>, String> {
+    /// The shapes of a drawing, their places, and the places of the rows that cannot be read:
+    /// those must be set aside before a save, which would write over them.
+    fn elements(&self, drawing: u64, pictures: &HashMap<u64, Arc<Picture>>) -> Result<(Vec<Element>, Vec<i64>, Vec<i64>), String> {
         let mut query = self
             .db
-            .prepare("SELECT id, shape, x0, y0, x1, y1, angle, stroke, fill_color, fill, width, look, seed, round, dash, opacity, tail, head, mid, curved, text, face, size, bind, pins, picture, mirror, pressure, link, grouped, locked, text_align, text_valign, ink, note_day, note_base, crop, frame, date_face, date_size, date_form, outline, wrap, force FROM element WHERE drawing = ?1 ORDER BY place")
+            .prepare("SELECT id, shape, x0, y0, x1, y1, angle, stroke, fill_color, fill, width, look, seed, round, dash, opacity, tail, head, mid, curved, text, face, size, bind, pins, picture, mirror, pressure, link, grouped, locked, text_align, text_valign, ink, note_day, note_base, crop, frame, date_face, date_size, date_form, outline, wrap, force, place FROM element WHERE drawing = ?1 ORDER BY place")
             .map_err(said)?;
         let rows = query
             .query_map([drawing as i64], |r| {
-                let shape: String = r.get(1)?;
-                let fill: String = r.get(9)?;
-                let look: String = r.get(11)?;
-                let dash: String = r.get(14)?;
-                let (tail, head): (String, String) = (r.get(16)?, r.get(17)?);
-                let (round, opacity): (bool, u8) = (r.get(13)?, r.get(15)?);
-                let (stroke, fill_color): ([u8; 3], [u8; 3]) = (r.get(7)?, r.get(8)?);
-                let (id, seed): (i64, i64) = (r.get(0)?, r.get(12)?);
-                let (from, to) = (Point::new(r.get(2)?, r.get(3)?), Point::new(r.get(4)?, r.get(5)?));
-                let (angle, width): (f64, f64) = (r.get(6)?, r.get(10)?);
-                let names = format::shape_named(&shape).zip(format::fill_named(&fill)).zip(format::look_named(&look).zip(format::dash_named(&dash)));
-                let heads = format::head_named(&tail).zip(format::head_named(&head));
-                let (mid, line): (String, i64) = (r.get(18)?, r.get(19)?);
-                let (text, face, size): (String, String, f64) = (r.get(20)?, r.get(21)?, r.get(22)?);
-                let bind: String = r.get(23)?;
-                let held: String = r.get(24)?;
-                let picture = pictures.get(&(r.get::<_, i64>(25)? as u64)).cloned();
-                let mirror: u8 = r.get(26)?;
-                let pressure: bool = r.get(27)?;
-                let link: String = r.get(28)?;
-                let grouped: String = r.get(29)?;
-                let locked: bool = r.get(30)?;
-                let (day, base): (i64, f64) = (r.get(34)?, r.get(35)?);
-                let note = (base > 0.0).then(|| Note { day: day as u32, base });
-                let parts: Vec<f64> = r.get::<_, String>(36)?.split(',').filter_map(|p| p.parse().ok()).collect();
-                let crop = <[f64; 4]>::try_from(parts).ok();
-                let frame = Some(r.get::<_, i64>(37)? as u64).filter(|&f| f != 0);
-                let (align, valign): (String, String) = (r.get(31)?, r.get(32)?);
-                let ink: String = r.get(33)?;
-                let (date_face, date_size): (String, f64) = (r.get(38)?, r.get(39)?);
-                let date_form = DateForm::from_code(u64::from(r.get::<_, u8>(40)?));
-                // a damaged outline leaves a path without one, and `sound` then drops the row
-                let outline = serde_json::from_str(&r.get::<_, String>(41)?).ok().and_then(|v| crate::vector::Outline::from_json(&v)).map(std::sync::Arc::new);
-                let wrap = Some(r.get::<_, f64>(42)?).filter(|&w| w != 0.0);
-                let force: Vec<u8> = r.get(43)?;
-                // a name that is not one of ours is a damaged row, like the others
-                let aligned = format::align_named(&align).zip(format::valign_named(&valign));
-                let groups: Vec<u64> = grouped.split_terminator(',').map_while(|g| g.parse().ok()).take(MOST_GROUPS).collect();
-                let mirror = [mirror & 1 != 0, mirror & 2 != 0];
-                Ok(names.zip(heads).zip(bends(&mid)).zip(format::face_named(&face)).zip(binds(&bind)).zip(pins(&held)).zip(aligned).zip(format::face_named(&date_face)).zip(date_form).map(|((((((((((shape, fill), (look, dash)), (tail, head)), mid), face), bind), pins), (align, valign)), date_face), date_form)| {
-                    let style = Style { stroke, ink: colour(&ink), fill_color, fill, width, look, round, pressure, dash, opacity, tail, head, line: line_numbered(line), face, size, align, valign, date_face, date_size, date_form };
-                    Element { id: id as u64, shape, from, to, mid, angle, style, seed: seed as u64, text, bind, pins, picture, mirror, link, groups, locked, note, crop, frame, outline, wrap, force }
-                }))
+                let read = || -> rusqlite::Result<Option<Element>> {
+                    let shape: String = r.get(1)?;
+                    let fill: String = r.get(9)?;
+                    let look: String = r.get(11)?;
+                    let dash: String = r.get(14)?;
+                    let (tail, head): (String, String) = (r.get(16)?, r.get(17)?);
+                    let (round, opacity): (bool, u8) = (r.get(13)?, r.get(15)?);
+                    let (stroke, fill_color): ([u8; 3], [u8; 3]) = (r.get(7)?, r.get(8)?);
+                    let (id, seed): (i64, i64) = (r.get(0)?, r.get(12)?);
+                    let (from, to) = (Point::new(r.get(2)?, r.get(3)?), Point::new(r.get(4)?, r.get(5)?));
+                    let (angle, width): (f64, f64) = (r.get(6)?, r.get(10)?);
+                    let names = format::shape_named(&shape).zip(format::fill_named(&fill)).zip(format::look_named(&look).zip(format::dash_named(&dash)));
+                    let heads = format::head_named(&tail).zip(format::head_named(&head));
+                    let (mid, line): (String, i64) = (r.get(18)?, r.get(19)?);
+                    let (text, face, size): (String, String, f64) = (r.get(20)?, r.get(21)?, r.get(22)?);
+                    let bind: String = r.get(23)?;
+                    let held: String = r.get(24)?;
+                    let picture = pictures.get(&(r.get::<_, i64>(25)? as u64)).cloned();
+                    let mirror: u8 = r.get(26)?;
+                    let pressure: bool = r.get(27)?;
+                    let link: String = r.get(28)?;
+                    let grouped: String = r.get(29)?;
+                    let locked: bool = r.get(30)?;
+                    let (day, base): (i64, f64) = (r.get(34)?, r.get(35)?);
+                    let note = (base > 0.0).then(|| Note { day: day as u32, base });
+                    let parts: Vec<f64> = r.get::<_, String>(36)?.split(',').filter_map(|p| p.parse().ok()).collect();
+                    let crop = <[f64; 4]>::try_from(parts).ok();
+                    let frame = Some(r.get::<_, i64>(37)? as u64).filter(|&f| f != 0);
+                    let (align, valign): (String, String) = (r.get(31)?, r.get(32)?);
+                    let ink: String = r.get(33)?;
+                    let (date_face, date_size): (String, f64) = (r.get(38)?, r.get(39)?);
+                    let date_form = DateForm::from_code(u64::from(r.get::<_, u8>(40)?));
+                    // a damaged outline leaves a path without one, and `sound` then drops the row
+                    let outline = serde_json::from_str(&r.get::<_, String>(41)?).ok().and_then(|v| crate::vector::Outline::from_json(&v)).map(std::sync::Arc::new);
+                    let wrap = Some(r.get::<_, f64>(42)?).filter(|&w| w != 0.0);
+                    let force: Vec<u8> = r.get(43)?;
+                    // a name that is not one of ours is a damaged row, like the others
+                    let aligned = format::align_named(&align).zip(format::valign_named(&valign));
+                    let groups: Vec<u64> = grouped.split_terminator(',').map_while(|g| g.parse().ok()).take(MOST_GROUPS).collect();
+                    let mirror = [mirror & 1 != 0, mirror & 2 != 0];
+                    Ok(names.zip(heads).zip(bends(&mid)).zip(format::face_named(&face)).zip(binds(&bind)).zip(pins(&held)).zip(aligned).zip(format::face_named(&date_face)).zip(date_form).map(|((((((((((shape, fill), (look, dash)), (tail, head)), mid), face), bind), pins), (align, valign)), date_face), date_form)| {
+                        let style = Style { stroke, ink: colour(&ink), fill_color, fill, width, look, round, pressure, dash, opacity, tail, head, line: line_numbered(line), face, size, align, valign, date_face, date_size, date_form };
+                        Element { id: id as u64, shape, from, to, mid, angle, style, seed: seed as u64, text, bind, pins, picture, mirror, link, groups, locked, note, crop, frame, outline, wrap, force }
+                    }))
+                };
+                Ok((r.get::<_, i64>(44)?, read().ok().flatten().filter(format::sound).map(fitted)))
             })
             .map_err(said)?;
-        rows.map(|row| row.map_err(said)?.filter(format::sound).map(fitted).ok_or_else(|| "A saved drawing has a damaged shape".to_string()))
-            .collect()
+        let (mut elements, mut good, mut bad) = (Vec::new(), Vec::new(), Vec::new());
+        for row in rows {
+            let (place, element) = row.map_err(said)?;
+            match element {
+                Some(element) => {
+                    elements.push(element);
+                    good.push(place);
+                }
+                None => bad.push(place),
+            }
+        }
+        Ok((elements, good, bad))
     }
 
     /// The setting `jxl`: `drawing:mode,` for each drawing that re-encodes. A row, not a column,
@@ -545,7 +621,8 @@ impl Store {
             change.execute("DELETE FROM picture WHERE id = ?1", [*id as i64])?;
         }
         for id in self.written.keys().filter(|id| book.sheet(**id).is_none()) {
-            change.execute("DELETE FROM element WHERE drawing = ?1", [*id as i64])?;
+            // with what was set aside: a deleted drawing is gone
+            change.execute("DELETE FROM element WHERE drawing = ?1 OR drawing = -?1", [*id as i64])?;
         }
         change.execute("DELETE FROM drawing", [])?;
         {

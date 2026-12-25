@@ -1,8 +1,6 @@
 //! Copied spreadsheet cells as a bar, line or radar chart made of ordinary shapes, all in one group.
 //! Reading the cells and the sizes follow Excalidraw's `charts/`.
 
-use std::sync::Arc;
-
 use vello_common::kurbo::{Point, Vec2};
 
 mod radar;
@@ -352,11 +350,15 @@ impl crate::app::App {
         let text: Result<String, _> = clipboard_win::get_clipboard(clipboard_win::formats::Unicode);
         let made = text.map_err(|_| "the clipboard holds no text").and_then(|t| shapes(&t, kind, self.style));
         match made {
-            Ok((made, note)) => {
-                let made: Vec<Arc<Element>> = made.into_iter().map(Arc::new).collect();
-                self.place_copies(made.iter().map(|e| Element::clone(e)).collect(), Some(at));
+            Ok((mut made, note)) => {
+                let count = made.len();
+                // a shape that could not be read back (text too long, say) is not taken in
+                made.retain(crate::format::sound);
+                let cut = made.len() < count;
+                self.place_copies(made, Some(at));
                 self.files.note = match note {
                     Some(note) => format!("Chart pasted; {note}").into(),
+                    None if cut => "Chart pasted; some of it was left out".into(),
                     None => "Chart pasted".into(),
                 };
             }

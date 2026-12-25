@@ -430,8 +430,11 @@ impl crate::app::App {
         let text: Result<String, _> = clipboard_win::get_clipboard(clipboard_win::formats::Unicode);
         let made = text.map_err(|_| "the clipboard holds no text").and_then(|t| shapes(&t, self.style));
         match made {
-            Ok((made, lost)) => {
-                let mut made: Vec<Arc<Element>> = made.into_iter().map(Arc::new).collect();
+            Ok((made, mut lost)) => {
+                let count = made.len();
+                // a shape that could not be read back (text too long, say) is not taken in
+                let mut made: Vec<Arc<Element>> = made.into_iter().filter(crate::format::sound).map(Arc::new).collect();
+                lost |= made.len() < count;
                 // the ends of the arrows go from the middles to the outlines
                 crate::links::update(&mut made);
                 self.place_copies(made.iter().map(|e| Element::clone(e)).collect(), Some(at));
