@@ -22,7 +22,12 @@ impl Picture {
         // a JXL made from a JPEG holds all that the JPEG did
         let jpeg = if jxl::is_jxl(&self.bytes) { jxl::rebuilt_jpeg(&self.bytes) } else { None };
         let source = jpeg.as_deref().unwrap_or(&self.bytes);
-        let bytes = bare(source).map_or_else(|| self.bytes.clone(), Cow::into_owned);
+        let bytes = match bare(source) {
+            Some(bytes) => bytes.into_owned(),
+            // one that cannot be walked through would take its metadata along: pixels only
+            None if jpeg.is_some() || matches!(self.kind(), "JPG" | "PNG") => self.cut([0.0, 0.0, 1.0, 1.0])?,
+            None => self.bytes.clone(),
+        };
         Ok((Self::new(bytes)?, false))
     }
 }
