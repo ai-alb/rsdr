@@ -153,7 +153,7 @@ impl App {
         let ctx = ctx.clone();
         std::thread::spawn(move || {
             // a broken picture must end as a message, not as silence
-            let made = std::panic::catch_unwind(|| pixels(&elements, area, choice.clear, choice.dark, f64::from(choice.scale)))
+            let made = crate::picture::caught(|| pixels(&elements, area, choice.clear, choice.dark, f64::from(choice.scale)))
                 .unwrap_or_else(|_| Err("the picture could not be drawn".into()));
             let _ = done.send(made);
             ctx.request_repaint();

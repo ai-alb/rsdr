@@ -81,11 +81,10 @@ fn text(items: &[Item]) -> String {
     json!({ "app": APP, "items": scenes, "names": names }).to_string()
 }
 
-/// Write beside the file, then swap, so a failed write never leaves half a file.
+/// Replace the library file; a failed write leaves the old one.
 pub fn save(folder: &Path, items: &[Item]) -> Result<(), String> {
     let path = path(folder)?;
-    let beside = path.with_extension("json.tmp");
-    std::fs::write(&beside, text(items)).and_then(|()| std::fs::rename(&beside, &path)).map_err(|e| format!("Cannot write {FILE}: {e}"))
+    crate::files::write_file(&path, text(items).as_bytes()).map_err(|e| format!("Cannot write {FILE}: {e}"))
 }
 
 /// Keep the new name of `item`, which is number `at`. The file is read again, and nothing is

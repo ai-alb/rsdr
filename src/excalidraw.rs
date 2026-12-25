@@ -453,9 +453,10 @@ pub fn read(text: &str) -> Result<Scene, String> {
     }
     // ends attached to what was left out let go
     let kept: std::collections::HashSet<u64> = elements.iter().map(|e| e.id).collect();
+    let frames: std::collections::HashSet<u64> = elements.iter().filter(|e| e.shape == Shape::Frame).map(|e| e.id).collect();
     for e in &mut elements {
         e.bind = e.bind.map(|b| b.filter(|b| kept.contains(&b.id)));
-        e.frame = e.frame.filter(|f| kept.contains(f));
+        e.frame = e.frame.filter(|f| frames.contains(f));
     }
     Ok(Scene { elements, left_out })
 }

@@ -1,5 +1,6 @@
 //! The drawing on disk as the app sees it: opening, autosave, folder choice, import, export.
 
+use std::io::Write as _;
 use std::sync::Arc;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver};
@@ -39,7 +40,7 @@ pub(crate) fn file_bytes(elements: &[Arc<Element>], area: Option<vello_common::k
     let (bytes, more) = match kind {
         Ask::Svg | Ask::Word => (crate::svg::write(elements, area, matches!(kind, Ask::Word), choice.clear, choice.dark)?.into_bytes(), String::new()),
         // a broken picture must end as a message, not as silence
-        Ask::Png => std::panic::catch_unwind(|| crate::png::write(elements, area, choice.clear, choice.dark, f64::from(choice.scale)))
+        Ask::Png => crate::picture::caught(|| crate::png::write(elements, area, choice.clear, choice.dark, f64::from(choice.scale)))
             .unwrap_or_else(|_| Err("the picture could not be drawn".into()))
             .map(|(bytes, w, h)| (bytes, format!(" ({w} x {h})")))?,
         _ => (format::write(elements).into_bytes(), String::new()),
@@ -134,13 +135,21 @@ fn chosen_folder() -> Result<PathBuf, String> {
     }
 }
 
-/// Write beside the file, then swap, so a failed write never leaves half a file.
-fn write_file(path: &Path, data: &[u8]) -> std::io::Result<()> {
+/// Write beside the file, then swap, so a failed write never leaves half a file. The data is on
+/// the disk before the swap, so a power loss cannot leave an empty file either.
+pub(crate) fn write_file(path: &Path, data: &[u8]) -> std::io::Result<()> {
+    // a name of our own: `<name>.tmp` may be a file of the user
     let mut beside = path.as_os_str().to_owned();
-    beside.push(".tmp");
+    beside.push(format!(".rsdraw-{}.tmp", std::process::id()));
     let beside = PathBuf::from(beside);
-    std::fs::write(&beside, data)?;
-    std::fs::rename(&beside, path)
+    let written = std::fs::File::create(&beside)
+        .and_then(|mut file| file.write_all(data).and_then(|()| file.sync_all()))
+        .and_then(|()| std::fs::rename(&beside, path));
+    if written.is_err() {
+        // best effort: the error to report is the one of the write
+        let _ = std::fs::remove_file(&beside);
+    }
+    written
 }
 
 fn open_store(folder: &Path) -> Result<(Store, Book, Settings), String> {
@@ -184,6 +193,10 @@ impl App {
             Ok((store, book, settings)) => {
                 self.load(ctx, book, settings);
                 self.start_saving(ctx, store);
+                // Pictures put out by earlier runs. Only with the database ours: a second window
+                // would take away what the first one put on the clipboard. Off the UI thread, the
+                // temporary folder may be slow.
+                std::thread::spawn(|| crate::dnd::out::sweep(None));
             }
             Err(e) => self.files.problem = e,
         }
@@ -274,9 +287,17 @@ impl App {
     /// Once a frame: hand a change to the saver (not in the middle of a drag) and pick up the
     /// outcome of an export.
     pub(crate) fn autosave(&mut self) {
-        if let Some(done) = self.files.export.as_ref().and_then(|r| r.try_recv().ok()) {
-            self.files.note = done;
-            self.files.export = None;
+        match self.files.export.as_ref().map(mpsc::Receiver::try_recv) {
+            Some(Ok(done)) => {
+                self.files.note = done;
+                self.files.export = None;
+            }
+            // the writing thread panicked
+            Some(Err(mpsc::TryRecvError::Disconnected)) => {
+                self.files.note = "Export failed".into();
+                self.files.export = None;
+            }
+            Some(Err(mpsc::TryRecvError::Empty)) | None => {}
         }
         if self.files.saver.is_none() || self.dragging() {
             return;
@@ -346,6 +367,11 @@ impl App {
 
     /// A copy as a `.rsdraw` file (`Ask::Export`), or as an SVG (for Word or not) or PNG picture.
     fn export(&mut self, ctx: &egui::Context, window: &eframe::Frame, kind: Ask) {
+        // one at a time: closing waits for the one that runs
+        if self.files.export.is_some() {
+            self.files.note = "Still exporting\u{2026} try again when it is done".into();
+            return;
+        }
         let choice = self.files.choice;
         // the .rsdraw copy always holds the whole drawing
         let taken = if matches!(kind, Ask::Export) { Area::Drawing } else { choice.area };
@@ -370,7 +396,6 @@ impl App {
                 Ok(more) => format!("Exported to {}{more}", path.display()),
                 Err(e) => format!("Export failed: {e}"),
             };
-            // nobody is listening if the app has closed
             let _ = done.send(said);
             ctx.request_repaint();
         });
@@ -423,6 +448,13 @@ impl App {
     /// The window is closing: one last save. If that cannot be done, say so and offer a file.
     pub(crate) fn close(&mut self) {
         self.finish_gesture();
+        // the process ends after this, and would take a running export with it
+        if let Some(export) = self.files.export.take() {
+            let said = export.recv().unwrap_or_else(|_| "Export failed".into());
+            if said.starts_with("Export failed") {
+                message(said);
+            }
+        }
         let state = self.state();
         if let Some(mut store) = self.files.saver.take().and_then(Saver::stop) {
             loop {

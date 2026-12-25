@@ -37,6 +37,23 @@ pub const THREAD: &str = "picture";
 /// place where the reason can be seen.
 static CRASH: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 
+thread_local! {
+    /// How many `caught` calls this thread is inside.
+    static CATCHING: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// `catch_unwind` that tells the panic hook the app goes on.
+pub fn caught<T>(run: impl FnOnce() -> T + std::panic::UnwindSafe) -> std::thread::Result<T> {
+    CATCHING.set(CATCHING.get() + 1);
+    let done = std::panic::catch_unwind(run);
+    CATCHING.set(CATCHING.get() - 1);
+    done
+}
+
+pub fn catching() -> bool {
+    CATCHING.get() > 0
+}
+
 pub fn note_crash(text: String) {
     if let Ok(mut last) = CRASH.lock() {
         *last = text;
@@ -366,7 +383,7 @@ impl<T: Clone> Copies<T> {
             let (picture, sent, wake) = (picture.clone(), self.sent.clone(), self.wake.clone());
             let work = move || {
                 // a decoder that panics on a bad file must still answer
-                let pixels = std::panic::catch_unwind(|| picture.copy(side)).ok().and_then(Result::ok);
+                let pixels = caught(|| picture.copy(side)).ok().and_then(Result::ok);
                 // nobody is listening if the app has closed
                 let _ = sent.send((picture.id, side, pixels));
                 wake();

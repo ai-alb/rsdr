@@ -61,7 +61,7 @@ pub fn smaller(picture: &Picture, mode: Jxl, would: &mut usize) -> Result<(Pictu
         let pool = pool().ok_or("the encoder could not start")?;
         pool.install(|| encoded(&picture.bytes, mode, would))
     };
-    let bytes = std::panic::catch_unwind(std::panic::AssertUnwindSafe(run)).map_err(|_| CRASHED)??;
+    let bytes = crate::picture::caught(std::panic::AssertUnwindSafe(run)).map_err(|_| CRASHED)??;
     let mut new = Picture::new(bytes).map_err(|_| "the result could not be shown")?;
     if (new.width, new.height) != (picture.width, picture.height) {
         return Err("the result had another size");

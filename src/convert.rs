@@ -20,7 +20,7 @@ fn is_svg(e: &Element) -> bool {
 /// The paths of a picture, and whether anything was lost.
 fn read(picture: &Picture) -> Result<vector::Outlines, &'static str> {
     // the parser gets a file from anywhere
-    let tree = std::panic::catch_unwind(|| svg::parsed(&picture.bytes)).ok().and_then(Result::ok).ok_or("the SVG cannot be read")?;
+    let tree = crate::picture::caught(|| svg::parsed(&picture.bytes)).ok().and_then(Result::ok).ok_or("the SVG cannot be read")?;
     let found = vector::outlines(&tree).filter(|f| f.paths.len() <= MOST_PATHS).ok_or("there is too much in it")?;
     if found.paths.is_empty() {
         return Err("there is nothing to draw in it");

@@ -95,8 +95,8 @@ fn device(adapter: &eframe::wgpu::Adapter) -> eframe::wgpu::DeviceDescriptor<'st
 
 fn main() -> eframe::Result {
     std::panic::set_hook(Box::new(|p| {
-        // a picture that breaks its decoder is caught there, and the app goes on
-        if std::thread::current().name() == Some(picture::THREAD) {
+        // a panic that is caught, or on a picture thread, leaves the app running
+        if picture::catching() || std::thread::current().name() == Some(picture::THREAD) {
             picture::note_crash(p.to_string());
         } else {
             message(format!("rsdraw crashed.\n\n{p}"));

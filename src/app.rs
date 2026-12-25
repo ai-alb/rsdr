@@ -115,8 +115,6 @@ impl App {
         cc.egui_ctx.set_theme(egui::Theme::Dark);
         // Ctrl with plus, minus and 0 belong to the drawing, not to the size of the interface
         cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
-        // pictures put out by earlier runs: off the UI thread, the temporary folder may be slow
-        std::thread::spawn(|| crate::dnd::out::sweep(None));
         let mut app = Self {
             canvas: Canvas::default(),
             view: View::default(),

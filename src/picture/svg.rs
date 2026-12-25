@@ -38,7 +38,7 @@ pub fn parsed(bytes: &[u8]) -> Result<usvg::Tree, String> {
 
 /// The size it states, made smaller if a side is over `LARGEST`. No fonts are needed for it.
 pub fn size(bytes: &[u8]) -> Result<(u32, u32), String> {
-    let size = std::panic::catch_unwind(|| tree(bytes, false).map(|t| t.size())).map_err(|_| "the SVG cannot be read")??;
+    let size = crate::picture::caught(|| tree(bytes, false).map(|t| t.size())).map_err(|_| "the SVG cannot be read")??;
     let (w, h) = (f64::from(size.width()), f64::from(size.height()));
     let scale = (f64::from(LARGEST) / w.max(h)).min(1.0);
     let side = |v: f64| (v * scale).round().clamp(1.0, f64::from(LARGEST)) as u32;
@@ -82,7 +82,7 @@ fn element(bytes: &[u8], width: &str, height: &str, prefix: &str, depth: u8) -> 
         };
         Ok::<_, String>((tree.size(), tree.to_string(&options)))
     };
-    let (size, written) = std::panic::catch_unwind(write).map_err(|_| "the SVG cannot be written")??;
+    let (size, written) = crate::picture::caught(write).map_err(|_| "the SVG cannot be written")??;
     let inner = unpack(inside_root(&written).ok_or("the SVG cannot be written")?, prefix, depth);
     let xlink = if inner.contains("xlink:") { " xmlns:xlink=\"http://www.w3.org/1999/xlink\"" } else { "" };
     Ok(format!("<svg{xlink} width=\"{width}\" height=\"{height}\" viewBox=\"0 0 {} {}\" preserveAspectRatio=\"none\">{inner}</svg>", size.width(), size.height()))

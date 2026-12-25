@@ -99,7 +99,7 @@ impl App {
             let ctx = ctx.clone();
             std::thread::spawn(move || {
                 // a broken picture must end as a message, not as silence
-                let made = std::panic::catch_unwind(|| png::preview(&elements, area, choice.clear, choice.dark, f64::from(box_of.x), f64::from(box_of.y)))
+                let made = crate::picture::caught(|| png::preview(&elements, area, choice.clear, choice.dark, f64::from(box_of.x), f64::from(box_of.y)))
                     .unwrap_or_else(|_| Err("the picture could not be drawn".into()));
                 // nobody is listening if the window was closed
                 let _ = done.send(made);

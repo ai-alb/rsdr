@@ -52,7 +52,7 @@ impl LibraryWindow {
         std::thread::spawn(move || {
             for (at, elements) in all.into_iter().enumerate() {
                 // one item that cannot be drawn stays an empty box
-                let made = std::panic::catch_unwind(|| png::preview(&elements, None, true, dark, f64::from(size.x), f64::from(size.y)));
+                let made = crate::picture::caught(|| png::preview(&elements, None, true, dark, f64::from(size.x), f64::from(size.y)));
                 if let Ok(Ok(picture)) = made {
                     // the window was closed, or its items changed
                     if done.send((at, picture)).is_err() {
@@ -118,7 +118,7 @@ impl App {
     pub(crate) fn add_library_file(&mut self, read: impl FnOnce() -> Result<String, String> + std::panic::UnwindSafe) -> String {
         let folder = self.files.folder().to_path_buf();
         // an untrusted file: a panic while it is read must not take the app down
-        let done = std::panic::catch_unwind(|| -> Result<library::Brought, String> {
+        let done = crate::picture::caught(|| -> Result<library::Brought, String> {
             let text = read()?;
             let mut items = library::load(&folder)?;
             let brought = library::add_excalidraw(&mut items, &text)?;
