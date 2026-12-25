@@ -7,7 +7,8 @@ use vello_common::kurbo::{Point, Vec2};
 
 mod radar;
 
-use crate::doc::{Dash, Element, Fill, Head, LineShape, Rgb, Shape, Style, VAlign};
+use crate::doc::{Dash, Element, Fill, Head, LineShape, Shape, Style, VAlign};
+use crate::shapes::Rgb;
 
 const MOST_ROWS: usize = 200;
 const MOST_SERIES: usize = 12;
