@@ -58,7 +58,8 @@ fn larger(now: usize, would: usize) -> String {
 }
 
 fn kept_line(mode: Jxl, now: usize, why: &str, would: usize) -> String {
-    let what = if mode == Jxl::Lossless { "JXL lossless" } else { "JXL" };
+    // a moving GIF may have been tried as WebP too, so the mode is named, not the file kind
+    let what = if mode == Jxl::Lossless { "Lossless" } else { "Visually lossless" };
     if would > 0 {
         format!("{what}: would be {}", larger(now, would))
     } else {

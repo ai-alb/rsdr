@@ -99,7 +99,7 @@ fn encoded(bytes: &[u8], mode: Jxl, would: &mut usize) -> Result<Vec<u8>, &'stat
     match image::guess_format(bytes) {
         Ok(ImageFormat::Jpeg) => repacked(bytes, would),
         Ok(ImageFormat::Png) if animated_png(bytes) => Err(MOVES),
-        Ok(ImageFormat::WebP) if animated_webp(bytes) => Err(MOVES),
+        Ok(ImageFormat::WebP) if animated_webp(bytes) => Err("animated WebP, left as it is"),
         Ok(ImageFormat::Png | ImageFormat::WebP) => from_pixels(bytes, mode, would),
         Ok(ImageFormat::Gif) => match moving::from_gif(bytes, &Limits::new().with_max_memory_bytes(MOST_MEMORY), would)? {
             Some(out) => Ok(out),
