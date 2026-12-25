@@ -340,9 +340,12 @@ impl App {
         }
         // above the zoom card in a narrow window
         let mut lift = if ctx.content_rect().width() < 900.0 { UNDER } else { GAP };
+        // a long message is wrapped within the window
+        let width = (ctx.content_rect().width() - 2.0 * GAP - 32.0).max(120.0);
         if let Some(failed) = self.files.failure() {
             let area = card(ctx, "status", Align2::CENTER_BOTTOM, vec2(0.0, -lift), self.dark, 8.0, |ui| {
-                ui.colored_label(widgets::RED, failed);
+                let words = ui.painter().layout(failed.to_string(), egui::FontId::proportional(13.0), widgets::RED, width);
+                ui.label(words);
             });
             lift += area[3] - area[1] + APART;
         }
@@ -353,7 +356,8 @@ impl App {
                 let (fill, ink) = widgets::notice(self.dark);
                 let frame = widgets::frame(self.dark, 0.0).fill(fill).inner_margin(egui::Margin::symmetric(16, 10));
                 frame.show(ui, |ui| {
-                    ui.label(egui::RichText::new(self.files.note.as_str()).size(13.0).color(ink));
+                    let words = ui.painter().layout(self.files.note.to_string(), egui::FontId::proportional(13.0), ink, width);
+                    ui.label(words);
                 });
             });
         }

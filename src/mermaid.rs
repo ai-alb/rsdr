@@ -428,7 +428,13 @@ impl crate::app::App {
             return;
         }
         let text: Result<String, _> = clipboard_win::get_clipboard(clipboard_win::formats::Unicode);
-        let made = text.map_err(|_| "the clipboard holds no text").and_then(|t| shapes(&t, self.style));
+        let made = text.map_err(|_| "the clipboard holds no text").and_then(|t| {
+            // reading runs on the window's thread and some kinds grow with the square of the length
+            if t.len() > crate::format::MOST_TEXT {
+                return Err("the text is too long");
+            }
+            shapes(&t, self.style)
+        });
         match made {
             Ok((made, mut lost)) => {
                 let count = made.len();

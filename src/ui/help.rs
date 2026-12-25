@@ -80,12 +80,12 @@ pub(super) fn caps(painter: &egui::Painter, words: &[&str], right: f32, y: f32, 
 }
 
 /// A small button ending at `right`. Returns its left edge and whether it was clicked.
-fn small(ui: &mut egui::Ui, p: &Paint, id: egui::Id, text: &str, right: f32, y: f32, tip: &str) -> (f32, bool) {
+fn small(ui: &mut egui::Ui, p: &Paint, id: egui::Id, text: &str, ink: Color32, right: f32, y: f32, tip: &str) -> (f32, bool) {
     let width = cap_width(ui.painter(), text) + 4.0;
     let at = Rect::from_min_max(pos2(right - width, y - CAP / 2.0), pos2(right, y + CAP / 2.0));
     let resp = ui.interact(at, id, Sense::click());
     ui.painter().rect_filled(at, 6.0, if resp.hovered() { p.hover } else { p.button });
-    ui.painter().text(at.center(), Align2::CENTER_CENTER, text, FontId::proportional(11.0), p.text);
+    ui.painter().text(at.center(), Align2::CENTER_CENTER, text, FontId::proportional(11.0), ink);
     resp.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, text));
     (at.left(), resp.on_hover_text(tip).clicked())
 }
@@ -97,9 +97,9 @@ fn act_row(ui: &mut egui::Ui, p: &Paint, map: &Keymap, waiting: Option<(Act, usi
     let mut right = row.right() - 10.0;
     ui.painter().text(row.left_center() + vec2(12.0, 0.0), Align2::LEFT_CENTER, bindings::ACTS[act as usize].2, FontId::proportional(14.0), p.text);
     if let Some((_, slot)) = waiting.filter(|w| w.0 == act) {
-        let (left, cancel) = small(ui, p, id.with("cancel"), "Cancel", right, y, "Leave it as it was (Esc)");
-        let (left, remove) = small(ui, p, id.with("remove"), "Remove", left - 4.0, y, "No key here");
-        let (left, first) = small(ui, p, id.with("default"), "Default", left - 4.0, y, "The keys it had at first");
+        let (left, cancel) = small(ui, p, id.with("cancel"), "Cancel", p.text, right, y, "Leave it as it was (Esc)");
+        let (left, remove) = small(ui, p, id.with("remove"), "Remove", p.text, left - 4.0, y, "No key here");
+        let (left, first) = small(ui, p, id.with("default"), "Default", p.text, left - 4.0, y, "The keys it had at first");
         ui.painter().text(pos2(left - 8.0, y), Align2::RIGHT_CENTER, "Press keys\u{2026}", FontId::proportional(12.0), p.accent);
         if cancel {
             *ask = Some(Ask::Cancel);
@@ -114,7 +114,7 @@ fn act_row(ui: &mut egui::Ui, p: &Paint, map: &Keymap, waiting: Option<(Act, usi
     let count = keys.iter().flatten().count();
     // the place for a second key shows under the pointer; an action without any key always has it
     if count == 0 || (count == 1 && ui.rect_contains_pointer(row)) {
-        let (left, add) = small(ui, p, id.with("add"), "+", right, y, if count == 0 { "Give it a key" } else { "Add a second key" });
+        let (left, add) = small(ui, p, id.with("add"), "+", p.text, right, y, if count == 0 { "Give it a key" } else { "Add a second key" });
         if add {
             *ask = Some(Ask::Wait(act, count));
         }
@@ -245,8 +245,8 @@ impl App {
             ui.painter().text(bar.left_center(), Align2::LEFT_CENTER, said, FontId::proportional(12.0), ink);
             let right = bar.right() - 8.0;
             if sure {
-                let (left, keep) = small(ui, &p, egui::Id::unique("keys keep"), "Keep mine", right, y, "Change nothing");
-                let (_, yes) = small(ui, &p, egui::Id::unique("keys yes"), "Yes, reset", left - 6.0, y, "Every key as it was at first");
+                let (left, keep) = small(ui, &p, egui::Id::unique("keys keep"), "Keep mine", p.text, right, y, "Change nothing");
+                let (_, yes) = small(ui, &p, egui::Id::unique("keys yes"), "Yes, reset", RED, left - 6.0, y, "Every key as it was at first");
                 reset = yes;
                 sure = !(keep || yes);
             } else if self.keymap != Keymap::default() {

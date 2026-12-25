@@ -24,10 +24,23 @@ const WRITTEN: [(&str, Act); 16] = [
 impl App {
     /// Each marked key replaced by the one in use now.
     fn with_own_keys(&self, text: &str) -> String {
-        WRITTEN.iter().fold(text.to_string(), |text, &(mark, act)| {
-            let now = self.keymap.label(act);
-            text.replace(mark, &format!("{{{}}}", if now.is_empty() { "no key" } else { &now }))
-        })
+        // one pass, so a key that reads like another mark is not replaced again
+        let mut out = String::with_capacity(text.len());
+        for (i, part) in text.split(['{', '}']).enumerate() {
+            if i % 2 == 0 {
+                out.push_str(part);
+                continue;
+            }
+            let written = WRITTEN.iter().find(|(mark, _)| mark.trim_matches(['{', '}']) == part);
+            let now = written.map(|&(_, act)| self.keymap.label(act));
+            let key = match &now {
+                Some(now) if now.is_empty() => "no key",
+                Some(now) => now,
+                None => part,
+            };
+            out.extend(["{", key, "}"]);
+        }
+        out
     }
 
     fn hint_text(&self) -> Option<&'static str> {

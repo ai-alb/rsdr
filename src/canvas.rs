@@ -213,7 +213,8 @@ impl Canvas {
         let Some(t) = self.target.as_mut() else { return Times::default() };
         let start = Instant::now();
         let shown = visible(&self.elements, view, t.size.0.into(), t.size.1.into());
-        build(&mut t.scene, self.dark, view, lines, shown.iter().map(|&i| (crate::frames::cut(&self.sources, &self.sources[i]), &self.elements[i])));
+        let cuts = crate::frames::cuts(&self.sources);
+        build(&mut t.scene, self.dark, view, lines, shown.iter().map(|&i| (cuts(&self.sources[i]), &self.elements[i])));
         let mut encoder = rs.device.create_command_encoder(&Default::default());
         let done = t.renderer.render(
             &t.scene,
@@ -256,9 +257,10 @@ impl Canvas {
         let sides = self.pictures.sides(&pictures);
         self.players.begin();
         self.players.keep_only(renderer, &sides);
+        let cuts = crate::frames::cuts(&self.sources);
         for &i in &shown {
             let at = self.elements[i].transform(view);
-            let cut = crate::frames::cut(&self.sources, &self.sources[i]);
+            let cut = cuts(&self.sources[i]);
             if let Some(path) = &cut {
                 self.frame.push_clip_layer(vello::peniko::Fill::NonZero, view, path);
             }

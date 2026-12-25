@@ -29,6 +29,8 @@ pub(crate) struct Search {
     at: usize,
     /// The box takes the keyboard on the next frame.
     grab: bool,
+    /// The last search: the drawing and words it was for, and the matches.
+    last: Option<(Arc<Vec<Arc<Element>>>, String, Vec<u64>)>,
 }
 
 /// One case and single spaces, so that a wrapped line is found too.
@@ -73,7 +75,10 @@ impl App {
     /// Once a frame.
     pub(crate) fn search_box(&mut self, ctx: &egui::Context) {
         let Some(mut search) = self.search.take() else { return };
-        let mut ids = found(&self.drawing.elements, &search.text);
+        let mut ids = match &search.last {
+            Some((of, text, ids)) if Arc::ptr_eq(of, &self.drawing.elements) && *text == search.text => ids.clone(),
+            _ => found(&self.drawing.elements, &search.text),
+        };
         let mut go = false;
         let mut close = false;
         let dark = self.dark;
@@ -141,6 +146,8 @@ impl App {
         if search.grab {
             ctx.request_repaint();
         }
+        // kept until the words or the drawing change: a changed drawing is a new `Arc`
+        search.last = Some((self.drawing.elements.clone(), search.text.clone(), ids));
         if close {
             ctx.request_repaint();
         } else {

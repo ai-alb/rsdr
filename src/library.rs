@@ -96,6 +96,17 @@ pub fn rename(folder: &Path, at: usize, item: &Item) -> Result<(), String> {
     save(folder, &items)
 }
 
+/// Take out `item`, which is number `at`. The file is read again, and nothing is removed if
+/// another item is at that place by now.
+pub fn remove(folder: &Path, at: usize, item: &Item) -> Result<(), String> {
+    let mut items = load(folder)?;
+    if items.get(at).is_none_or(|i| i.scene != item.scene) {
+        return Err("The library has changed".into());
+    }
+    items.remove(at);
+    save(folder, &items)
+}
+
 /// The text of a library file that was picked.
 pub fn read_file(path: &Path) -> Result<String, String> {
     let size = std::fs::metadata(path).map_err(|e| e.to_string())?.len();

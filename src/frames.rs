@@ -1,6 +1,7 @@
 //! Which frame an element is in, as stored in `Element.frame`. An element in a frame is drawn,
 //! picked and exported cut to it. No `egui` here.
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use vello_common::kurbo::{BezPath, Point, Rect, Shape as _};
@@ -27,12 +28,21 @@ pub fn shows(elements: &[Arc<Element>], e: &Element, p: Point) -> bool {
     e.frame.and_then(|id| frame_of(elements, id)).is_none_or(|f| covers(f, p))
 }
 
-/// The outline `e` is cut to, in drawing coordinates. `None`: it is not cut.
-pub fn cut(elements: &[Arc<Element>], e: &Element) -> Option<BezPath> {
-    let frame = frame_of(elements, e.frame?)?;
+fn outline(frame: &Element) -> BezPath {
     let mut path = frame.rect().to_path(0.1);
     path.apply_affine(frame.turn());
-    Some(path)
+    path
+}
+
+/// The outline `e` is cut to, in drawing coordinates. `None`: it is not cut.
+pub fn cut(elements: &[Arc<Element>], e: &Element) -> Option<BezPath> {
+    frame_of(elements, e.frame?).map(|f| outline(f))
+}
+
+/// `cut` for many elements: the frames are looked up once, not once for each.
+pub fn cuts(elements: &[Arc<Element>]) -> impl Fn(&Element) -> Option<BezPath> + '_ {
+    let frames: HashMap<u64, &Arc<Element>> = elements.iter().filter(|e| e.shape == Shape::Frame).map(|e| (e.id, e)).collect();
+    move |e| frames.get(&e.frame?).map(|f| outline(f))
 }
 
 /// Forget frames that are gone.

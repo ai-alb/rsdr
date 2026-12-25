@@ -67,16 +67,25 @@ jobs:
         run: |
           ver="$(tr -d '[:space:]' < "$RUNNER_TEMP/VERSION")"
           [ -n "$ver" ] || ver=latest
-          # one build is kept (the new one); the new release comes first: if it fails, the older releases stay (the updater needs one)
-          old="$(gh release list --limit 100 --json tagName --jq '.[].tagName')"
-          # same version built again: its old release must go first (a tag holds one release)
-          if echo "$old" | grep -qx "$ver"; then gh release delete "$ver" --yes --cleanup-tag || true; fi
+          # one build is kept (the new one). It is made as a draft with its file first: if that fails, the
+          # releases there are stay (the updater needs one), also when this version is built again
+          api="repos/${GITHUB_REPOSITORY}/releases"
+          # drafts left by a failed run
+          for id in $(gh api "$api?per_page=100" --jq '.[] | select(.draft) | .id'); do
+            gh api -X DELETE "$api/$id" || true
+          done
           assets=(target/x86_64-pc-windows-msvc/release/rsdraw.exe)
-          gh release create "$ver" "${assets[@]}" --target "$GITHUB_SHA" --latest --title "rsdraw $ver" --notes ""
+          gh release create "$ver" "${assets[@]}" --draft --target "$GITHUB_SHA" --title "rsdraw $ver" --notes ""
+          new="$(gh api "$api?per_page=100" --jq "[.[] | select(.draft and .tag_name == \"$ver\")][0].id")"
+          # the same version built again: its old release and tag go now (a tag holds one release)
+          if old="$(gh api "$api/tags/$ver" --jq .id)"; then
+            gh api -X DELETE "$api/$old"
+            gh api -X DELETE "repos/${GITHUB_REPOSITORY}/git/refs/tags/$ver" || true
+          fi
+          gh api -X PATCH "$api/$new" -F draft=false -f make_latest=true
           # the new release is up: remove every other release and its tag
-          n=0
-          for t in $(gh release list --limit 100 --json tagName,createdAt --jq 'sort_by(.createdAt) | reverse | .[].tagName'); do
-            n=$((n+1)); [ "$n" -le 1 ] && continue
+          for t in $(gh release list --limit 100 --json tagName --jq '.[].tagName'); do
+            [ "$t" = "$ver" ] && continue
             gh release delete "$t" --yes --cleanup-tag || true
           done
       - name: Keep one run (this one)

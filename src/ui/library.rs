@@ -248,13 +248,7 @@ impl App {
         }
         if let Some(at) = remove {
             // read again: the file is the truth, and the item must still be the one shown
-            let folder = window.folder.clone();
-            let removed = library::load(&folder).and_then(|mut items| {
-                if at < items.len() {
-                    items.remove(at);
-                }
-                library::save(&folder, &items)
-            });
+            let removed = library::remove(&window.folder, at, &window.items[at]);
             match removed {
                 Ok(()) => {
                     window.items.remove(at);

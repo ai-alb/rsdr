@@ -114,26 +114,27 @@ pub fn step_text(selection: &Selection, drawing: &mut Document, larger: bool) ->
 /// Give the selected shapes a setting, where it means something for them.
 pub fn restyle(selection: &Selection, drawing: &mut Document, prop: Prop) -> bool {
     let ids = chosen(selection, drawing);
+    // `None`: unchanged. Only chosen shapes are copied
     let restyled = |e: &Element| {
-        let mut new = e.clone();
-        if ids.contains(&e.id) && prop.applies(e.shape) {
-            prop.apply(&mut new.style);
-            // a route's corners mean nothing to a line that is no longer routed
-            if e.style.line == LineShape::Elbow && new.style.line != LineShape::Elbow {
-                new.mid.clear();
-                new.pins.clear();
-            }
-            // another font or size gives text another box
-            new.fit();
+        if !ids.contains(&e.id) || !prop.applies(e.shape) {
+            return None;
         }
-        new
+        let mut new = e.clone();
+        prop.apply(&mut new.style);
+        // a route's corners mean nothing to a line that is no longer routed
+        if e.style.line == LineShape::Elbow && new.style.line != LineShape::Elbow {
+            new.mid.clear();
+            new.pins.clear();
+        }
+        // another font or size gives text another box
+        new.fit();
+        (new != *e).then_some(new)
     };
-    if drawing.elements.iter().all(|e| restyled(e) == **e) {
+    if !drawing.elements.iter().any(|e| restyled(e).is_some()) {
         return false;
     }
     for slot in Arc::make_mut(&mut drawing.elements) {
-        let new = restyled(slot);
-        if new != **slot {
+        if let Some(new) = restyled(slot) {
             *slot = Arc::new(new);
         }
     }

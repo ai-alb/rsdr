@@ -60,7 +60,8 @@ impl App {
             let boxed = e.shape.is_box() && e.shape != Shape::Frame && links::inside(e, at);
             // a stroke keeps its turn apart from its points
             let looped = e.loops() && crate::closed::holds(e, if e.angle == 0.0 { at } else { e.turn().inverse() * at });
-            !e.locked && (boxed || looped)
+            // not where its frame has cut it away
+            !e.locked && (boxed || looped) && crate::frames::shows(&self.drawing.elements, e, at)
         });
         let Some(i) = under else {
             self.files.note = "Bucket fill: click inside a shape".into();
