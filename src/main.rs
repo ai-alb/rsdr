@@ -9,6 +9,7 @@ mod arrange;
 mod bindings;
 mod book;
 mod canvas;
+mod chart;
 mod clip;
 mod convert;
 mod copy;

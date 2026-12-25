@@ -7,6 +7,7 @@ use vello_common::kurbo::Point;
 
 use crate::app::App;
 use crate::arrange::Order;
+use crate::chart::Kind;
 use crate::dnd;
 use crate::geom;
 use crate::select::{any_locked, locked_at};
@@ -145,6 +146,12 @@ impl App {
         self.paste_line(ui, at);
         if line(ui, "Paste Mermaid as shapes", "") {
             self.paste_mermaid(at);
+        }
+        if line(ui, "Paste as bar chart", "") {
+            self.paste_chart(at, Kind::Bar);
+        }
+        if line(ui, "Paste as line chart", "") {
+            self.paste_chart(at, Kind::Line);
         }
         if line(ui, "Select all", &self.keymap.label(Act::SelectAll)) {
             self.select_all();

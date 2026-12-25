@@ -126,7 +126,7 @@ fn level(sizes: &[Vec2], edges: &[(usize, usize)], labels: &[Vec2], (across, bac
     (centres, room)
 }
 
-pub(super) fn blank(shape: Shape, from: Point, to: Point, style: Style) -> Element {
+pub(crate) fn blank(shape: Shape, from: Point, to: Point, style: Style) -> Element {
     Element {
         id: 0,
         shape,

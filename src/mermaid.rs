@@ -16,6 +16,8 @@ mod look;
 mod sequence;
 mod state;
 
+pub(crate) use layout::blank;
+
 use crate::doc::{Element, Head, Style};
 
 const MOST_NODES: usize = 500;
