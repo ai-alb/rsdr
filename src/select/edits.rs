@@ -1,5 +1,5 @@
 //! Changes to the whole of the selected shapes, asked for by keys and buttons.
-//! No `egui` here, so it can be tested on its own.
+//! No `egui` here.
 
 use std::sync::Arc;
 

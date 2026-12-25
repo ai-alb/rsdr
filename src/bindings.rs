@@ -1,5 +1,5 @@
 //! Which key does what. The user may change it, so nothing else spells a key out.
-//! Only the key types of `egui`, so it compiles on its own.
+//! Only the key types of `egui`.
 
 use eframe::egui::{Event, Key, Modifiers};
 

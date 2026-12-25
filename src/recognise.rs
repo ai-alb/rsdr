@@ -1,7 +1,7 @@
 //! `Draw to shape`: which shape a freehand stroke was meant to be. A closed stroke is measured
 //! against the rectangle, diamond and ellipse of its box, a triangle and a five-pointed star, an open one against a straight line
 //! and an arrow drawn in one go. Nothing near enough: the stroke stays as it is. Shapes come
-//! out upright, but a triangle keeps its corners. No `egui` here, so it can be tested on its own.
+//! out upright, but a triangle keeps its corners. No `egui` here.
 
 use std::sync::Arc;
 

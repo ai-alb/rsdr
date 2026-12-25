@@ -1,5 +1,5 @@
 //! The database the drawings live in. One window holds it at a time.
-//! No `egui` here, so it can be tested on its own.
+//! No `egui` here.
 //! Over 500 lines: the table, its upgrades, reading and writing name the same columns in order.
 
 use crate::note::{DateForm, Note};

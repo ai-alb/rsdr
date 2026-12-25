@@ -1,5 +1,5 @@
 //! The interface's own icons, drawn as lines so no icon font or picture file is needed.
-//! Coordinates are on a 20 x 20 grid. Only `egui`, so it compiles on its own.
+//! Coordinates are on a 20 x 20 grid. Only `egui`.
 
 use eframe::egui::{self, pos2, Color32, Pos2, Rect, Shape, Stroke};
 

@@ -1,5 +1,4 @@
-//! The look of the floating cards and everything on them. Only `egui` and the icons, so it
-//! compiles on its own.
+//! The look of the floating cards and everything on them. Only `egui` and the icons.
 
 use eframe::egui::{self, pos2, vec2, Align2, Color32, FontId, Rect, Sense, Stroke, StrokeKind, Vec2};
 

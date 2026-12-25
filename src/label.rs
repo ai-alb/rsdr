@@ -1,7 +1,6 @@
 //! The text written inside a box shape or on a line: how much room it has. In a shape it is
 //! centred, wraps to that room and turns with the shape. On a line it is level, its middle on the
-//! middle of the line, and the line leaves a gap for it. No `egui` here, so it can be tested on
-//! its own.
+//! middle of the line, and the line leaves a gap for it. No `egui` here.
 
 use vello_common::kurbo::{self, BezPath, ParamCurve as _, ParamCurveArclen as _, PathEl, Point, Rect};
 

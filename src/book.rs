@@ -1,5 +1,5 @@
 //! All the drawings: which there are, which are open in a tab and which one is shown.
-//! No `egui` here, so it can be tested on its own.
+//! No `egui` here.
 
 use std::sync::Arc;
 

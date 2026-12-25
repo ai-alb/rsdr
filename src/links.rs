@@ -1,7 +1,7 @@
 //! Lines and arrows attached to box shapes and texts: which shape is meant, and where an attached end lies.
 //! The rules follow Excalidraw's: an end dropped well inside a shape stays there, any other
 //! (at or near an outline, or on a text) aims at a spot on the shape's diagonals and stops at the outline.
-//! No `egui` here, so it can be tested on its own.
+//! No `egui` here.
 
 use std::collections::HashMap;
 use std::sync::Arc;

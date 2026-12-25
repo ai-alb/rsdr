@@ -1,7 +1,7 @@
 //! Elbow arrows: a route of level and upright pieces between the two ends, going round the
 //! shapes they are attached to. The router follows Excalidraw's (`elbowArrow.ts`): an L or Z
 //! when one fits, otherwise a search on a grid laid out from boxes round the two shapes.
-//! No `egui` here, so it can be tested on its own.
+//! No `egui` here.
 
 use vello_common::kurbo::{Point, Rect, Vec2};
 

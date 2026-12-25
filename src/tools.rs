@@ -1,5 +1,5 @@
 //! The drawing tools: which one is chosen, and the shape being dragged out.
-//! No `egui` here, so it can be tested on its own.
+//! No `egui` here.
 
 use vello_common::kurbo::{Point, Vec2};
 

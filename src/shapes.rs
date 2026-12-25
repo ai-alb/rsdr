@@ -1,5 +1,5 @@
 //! What the renderers draw.
-//! No `egui` here, so it can be tested on its own.
+//! No `egui` here.
 
 use std::sync::Arc;
 

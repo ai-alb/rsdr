@@ -1,5 +1,5 @@
 //! Saves on its own thread, so a slow disk never stops the drawing.
-//! No `egui` here, so it can be tested on its own.
+//! No `egui` here.
 
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};

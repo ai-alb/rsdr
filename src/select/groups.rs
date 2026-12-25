@@ -1,6 +1,6 @@
 //! Groups: shapes that are selected, moved and erased as one. A shape lists the groups it is
 //! in, innermost first, so that grouped shapes can be grouped again.
-//! No `egui` here, so it can be tested on its own.
+//! No `egui` here.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;

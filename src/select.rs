@@ -1,6 +1,6 @@
 //! The selection and what a drag does to it: move, resize, turn, move a line's end, marquee.
 //! All points are drawing coordinates; `zoom` turns screen distances into drawing distances.
-//! No `egui` here, so it can be tested on its own.
+//! No `egui` here.
 //! Over 500 lines: a drag is one state machine (`press`, `drag`, `release`) and is kept in one place.
 
 use std::collections::{BTreeSet, HashMap};

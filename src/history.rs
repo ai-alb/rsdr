@@ -1,6 +1,6 @@
 //! Undo and redo. A step is the list of elements as it was; elements are shared with the
 //! drawing, so a step costs little.
-//! No `egui` here, so it can be tested on its own.
+//! No `egui` here.
 
 use std::collections::VecDeque;
 use std::sync::Arc;

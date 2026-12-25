@@ -1,6 +1,5 @@
 //! Flowcharts by keyboard, as in Excalidraw (`flowchart.ts`): boxes linked to the selected one,
-//! shown while `Ctrl` is held, and walking the chart. No `egui` here, so it can be tested on its
-//! own.
+//! shown while `Ctrl` is held, and walking the chart. No `egui` here.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;

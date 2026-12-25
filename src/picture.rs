@@ -1,5 +1,5 @@
 //! Pictures: the bytes as they came in, and the smaller copies that are drawn.
-//! No `egui` here, so it can be tested on its own.
+//! No `egui` here.
 
 use std::collections::{HashMap, HashSet};
 use std::io::Cursor;

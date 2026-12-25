@@ -1,6 +1,6 @@
 //! Snapping what is moved or drawn to the other shapes: to their corners, centres and line
 //! points, and to gaps of equal size between them, with the guides that show what was met.
-//! No `egui` here, so it can be tested on its own.
+//! No `egui` here.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;

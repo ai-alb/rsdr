@@ -1,5 +1,5 @@
 //! Locked shapes: left where they are. They cannot be picked, marked or erased until unlocked.
-//! No `egui` here, so it can be tested on its own.
+//! No `egui` here.
 
 use std::sync::Arc;
 

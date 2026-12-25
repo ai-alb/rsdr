@@ -1,6 +1,6 @@
 //! Point mode of a single line, arrow or path: choose several of its points, then move, remove
 //! or copy them together. What a path's points are: `curve`.
-//! No `egui` here, so it can be tested on its own.
+//! No `egui` here.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;

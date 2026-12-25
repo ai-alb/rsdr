@@ -1,6 +1,6 @@
 //! What is drawn for each element of the drawing: outline, fill, hachure, arrowhead, and the
-//! hand-drawn wobble. No `egui` here, so it can be tested on its own.
-//! Over 500 lines: a third of it is tests of the functions here.
+//! hand-drawn wobble. No `egui` here.
+//! A little over 500 lines: every part of a drawn shape shares the same wobble and helpers.
 
 mod diamond;
 mod freehand;

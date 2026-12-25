@@ -2,7 +2,7 @@
 //! that bend it, remove points, add points.
 //!
 //! Points are numbered subpath by subpath: first the points the curve runs through, then the
-//! control points of its pieces. No `egui` here, so it can be tested on its own.
+//! control points of its pieces. No `egui` here.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;

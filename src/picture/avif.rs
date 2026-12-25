@@ -1,5 +1,5 @@
 //! AVIF pictures: size and turn from the file's boxes, pixels from `avif-decode`.
-//! No `egui` here, so it can be tested on its own.
+//! No `egui` here.
 
 use image::metadata::Orientation;
 use image::{DynamicImage, ImageBuffer};

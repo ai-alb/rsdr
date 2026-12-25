@@ -1,5 +1,5 @@
 //! The eraser: a drag marks every shape the pointer passes over, the release removes them as one
-//! step. Holding Alt takes marks off again. No `egui` here, so it can be tested on its own.
+//! step. Holding Alt takes marks off again. No `egui` here.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;

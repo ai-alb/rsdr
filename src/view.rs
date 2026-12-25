@@ -1,5 +1,5 @@
 //! Which part of the drawing is on screen: pan, zoom, fit, and the background grid.
-//! No `egui` here, so it can be tested on its own.
+//! No `egui` here.
 
 use vello_common::kurbo::{Affine, BezPath, Point, Rect, Size, Vec2};
 

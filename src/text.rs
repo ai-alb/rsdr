@@ -1,5 +1,5 @@
 //! Lays text out with the system's fonts and turns its letters into outlines, so text is drawn
-//! like any other shape. No `egui` here, so it can be tested on its own.
+//! like any other shape. No `egui` here.
 
 use std::borrow::Cow;
 use std::cell::RefCell;

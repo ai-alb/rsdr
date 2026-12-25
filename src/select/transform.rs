@@ -1,5 +1,5 @@
 //! What a move, turn or resize does to one element, and where the turn handle rests.
-//! No `egui` here, so it can be tested on its own.
+//! No `egui` here.
 
 use std::f64::consts::{FRAC_PI_2, TAU};
 use std::sync::Arc;

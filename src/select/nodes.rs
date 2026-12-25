@@ -1,5 +1,5 @@
 //! The points of a line or arrow: moving, removing and straightening.
-//! No `egui` here, so it can be tested on its own.
+//! No `egui` here.
 
 use vello_common::kurbo::{Point, Vec2};
 

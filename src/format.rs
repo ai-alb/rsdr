@@ -1,5 +1,5 @@
 //! The `.rsdraw` file (JSON) for import and export, and the names elements are stored under.
-//! No `egui` here, so it can be tested on its own.
+//! No `egui` here.
 
 use crate::note::{DateForm, Note};
 use std::collections::HashMap;

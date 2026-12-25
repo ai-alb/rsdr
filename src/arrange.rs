@@ -1,5 +1,5 @@
 //! Duplicate, layer order, flip and restyle, for the selected elements.
-//! No `egui` here, so it can be tested on its own.
+//! No `egui` here.
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;

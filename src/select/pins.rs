@@ -1,5 +1,5 @@
 //! Pinning a piece of an elbow arrow's route where it is dragged, and releasing it again.
-//! No `egui` here, so it can be tested on its own.
+//! No `egui` here.
 
 use vello_common::kurbo::{Point, Vec2};
 

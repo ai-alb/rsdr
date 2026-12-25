@@ -1,5 +1,5 @@
 //! Line selected shapes up, or space them evenly. A group counts as one shape.
-//! No `egui` here, so it can be tested on its own.
+//! No `egui` here.
 
 use std::collections::{BTreeMap, HashMap};
 

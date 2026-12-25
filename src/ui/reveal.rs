@@ -1,5 +1,4 @@
-//! Auto-hide: which sides of the window have their cards shown. No `egui` here, so it can be
-//! tested on its own.
+//! Auto-hide: which sides of the window have their cards shown. No `egui` here.
 
 /// Sides of the window, as bits.
 pub const TOP: u8 = 1;

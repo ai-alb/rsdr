@@ -1,6 +1,6 @@
 //! Cut a path down to what matters for one view, so a huge path does not fill the renderer's
 //! buffers with work that is off screen. Both functions look at the box around a segment's
-//! points, which holds the whole curve. No `egui` here, so it can be tested on its own.
+//! points, which holds the whole curve. No `egui` here.
 
 use vello_common::kurbo::{BezPath, CubicBez, PathEl, PathSeg, Point, QuadBez, Rect};
 

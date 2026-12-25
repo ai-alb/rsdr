@@ -1,6 +1,6 @@
 //! The drawing itself. An element is never changed in place (a change makes a new one), so a
 //! clone of the document is a cheap snapshot that a worker thread can keep.
-//! No `egui` here, so it can be tested on its own.
+//! No `egui` here.
 
 use std::sync::Arc;
 

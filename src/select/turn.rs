@@ -1,6 +1,6 @@
 //! Turning and resizing without a handle: by a held key and the pointer's movement. Also
 //! turning by a set angle.
-//! No `egui` here, so it can be tested on its own.
+//! No `egui` here.
 
 use vello_common::kurbo::Point;
 

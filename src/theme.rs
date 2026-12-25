@@ -1,6 +1,6 @@
 //! Canvas colours. Stored colours never change: on a dark canvas each one is mapped as it is drawn.
 //! Images are not to go through this; they keep their own colours.
-//! No `egui` here, so it can be tested on its own.
+//! No `egui` here.
 
 use std::sync::atomic::{AtomicU8, Ordering};
 

@@ -1,5 +1,5 @@
 //! The small map of the whole drawing: how drawing points land on it and back.
-//! No `egui` here, so it can be tested on its own.
+//! No `egui` here.
 
 use vello_common::kurbo::{Point, Rect, Size, Vec2};
 

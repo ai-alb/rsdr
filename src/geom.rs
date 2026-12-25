@@ -1,5 +1,5 @@
 //! Where elements are: boxes around them and what the pointer is on.
-//! No `egui` here, so it can be tested on its own.
+//! No `egui` here.
 
 use std::sync::Arc;
 
