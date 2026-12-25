@@ -88,6 +88,10 @@ fn encoded(bytes: &[u8], mode: Jxl, would: &mut usize) -> Result<Vec<u8>, &'stat
     if super::jxl::is_jxl(bytes) {
         return Err("already JXL");
     }
+    // re-encoding would drop it, and the drawing in it
+    if crate::embed::find(bytes).is_some() {
+        return Err("it carries a drawing");
+    }
     match image::guess_format(bytes) {
         Ok(ImageFormat::Jpeg) => repacked(bytes, would),
         Ok(ImageFormat::Png) if animated_png(bytes) => Err(MOVES),

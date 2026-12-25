@@ -21,6 +21,19 @@ pub(super) fn hundredths(numerator: u32, denominator: u32) -> u32 {
     if time <= 1 { 10 } else { time }
 }
 
+/// Times a GIF is played, 0 for ever. A GIF without a loop block is played once, though the
+/// decoder reports that the same way as for ever.
+pub(super) fn plays(bytes: &[u8], count: LoopCount) -> u32 {
+    if !bytes.windows(11).any(|w| w == b"NETSCAPE2.0" || w == b"ANIMEXTS1.0") {
+        return 1;
+    }
+    // a GIF counts the repeats, a JXL or WebP the plays
+    match count {
+        LoopCount::Infinite => 0,
+        LoopCount::Finite(repeats) => repeats.get().saturating_add(1),
+    }
+}
+
 /// Whether a GIF has more than one frame.
 pub fn moves(bytes: &[u8]) -> bool {
     GifDecoder::new(Cursor::new(bytes)).is_ok_and(|d| d.into_frames().take(2).filter(Result::is_ok).count() == 2)
@@ -32,11 +45,7 @@ pub fn from_gif(bytes: &[u8], limits: &Limits, would: &mut usize) -> Result<Opti
     const UNREADABLE: &str = "the picture could not be read";
     let decoder = GifDecoder::new(Cursor::new(bytes)).map_err(|_| UNREADABLE)?;
     let (width, height) = decoder.dimensions();
-    // a GIF counts the repeats, a JXL the plays; 0 is for ever
-    let plays = match decoder.loop_count() {
-        LoopCount::Infinite => 0,
-        LoopCount::Finite(repeats) => repeats.get().saturating_add(1),
-    };
+    let plays = plays(bytes, decoder.loop_count());
     let mut frames: Vec<(Vec<u8>, u32)> = Vec::new();
     let mut held = 0u64;
     let mut opaque = true;

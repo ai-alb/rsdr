@@ -13,6 +13,7 @@ use crate::dnd::{self, out};
 use crate::doc::{Element, Prop, Style};
 use crate::geom;
 use crate::links;
+use crate::picture::encode::Jxl;
 use crate::picture::Picture;
 
 #[derive(Default)]
@@ -264,6 +265,8 @@ impl App {
         let mut next = self.next_seed;
         links::renumber(&mut copies, &mut next);
         self.next_seed = next;
+        let mode = self.book.sheet(self.book.current).map_or(Jxl::Original, |s| s.jxl);
+        self.chrome.to_jxl.current(mode, &mut copies);
         self.edit(|s, d| {
             s.choose(copies.iter().map(|e| e.id).collect::<Vec<_>>());
             let ids: Vec<u64> = copies.iter().map(|e| e.id).collect();

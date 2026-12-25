@@ -124,7 +124,7 @@ pub fn frames(bytes: &[u8], take: &mut dyn FnMut(DynamicImage, u64) -> bool) -> 
     for at in 0..count {
         let Ok((frame, ticks)) = draw(&image, at, false) else { break };
         // as for a GIF, a time of next to nothing is a tenth of a second
-        let ms = u64::from(ticks) * 1000 * over / per_second;
+        let ms = u64::from(ticks).saturating_mul(1000).saturating_mul(over) / per_second;
         if !take(frame, if ms <= 10 { 100 } else { ms }) {
             break;
         }

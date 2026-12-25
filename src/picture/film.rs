@@ -87,7 +87,7 @@ impl Reel {
         }
         let image = image.into_rgba8();
         (self.film.width, self.film.height) = image.dimensions();
-        self.film.ends.push(self.film.ends.last().copied().unwrap_or(0) + ms);
+        self.film.ends.push(self.film.ends.last().copied().unwrap_or(0).saturating_add(ms));
         self.film.frames.push(image.into_raw());
         true
     }
@@ -97,10 +97,7 @@ impl Reel {
 fn gif(bytes: &[u8], reel: &mut Reel) -> Option<u32> {
     let decoder = GifDecoder::new(Cursor::new(bytes)).ok()?;
     let (width, height) = decoder.dimensions();
-    let plays = match decoder.loop_count() {
-        LoopCount::Infinite => 0,
-        LoopCount::Finite(repeats) => repeats.get().saturating_add(1),
-    };
+    let plays = moving::plays(bytes, decoder.loop_count());
     for frame in decoder.into_frames() {
         // a damaged end: what came before still plays
         let Ok(frame) = frame else { break };

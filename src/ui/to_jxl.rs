@@ -10,6 +10,7 @@ use eframe::egui;
 
 use super::reencode::swapped;
 use crate::app::App;
+use crate::doc::Element;
 use crate::mode::Mode;
 use crate::picture::encode::{self, Jxl};
 use crate::picture::{self, size_text, Picture};
@@ -25,6 +26,10 @@ pub(crate) struct ToJxl {
     ready: Vec<(u64, Jxl, Vec<Outcome>)>,
     /// What was said of a picture that was kept, by its id: for `Lossy`, then `Lossless`.
     kept: HashMap<u64, [Option<String>; 2]>,
+    /// Pictures a conversion was asked for by hand: what comes from behind for them is dropped.
+    taken: HashSet<u64>,
+    /// What was put in place from behind, by the id of the original, for a copy made before.
+    swaps: HashMap<u64, (Jxl, Arc<Picture>)>,
 }
 
 impl ToJxl {
@@ -34,6 +39,8 @@ impl ToJxl {
         self.waiting.clear();
         self.behind = None;
         self.ready.clear();
+        self.taken.clear();
+        self.swaps.clear();
     }
 
     /// Keep what is said of the pictures left as they are; gives back the converted ones.
@@ -53,8 +60,31 @@ impl ToJxl {
 
     /// Convert these new pictures of `drawing` when their turn comes.
     pub(crate) fn later(&mut self, drawing: u64, mode: Jxl, pictures: Vec<Arc<Picture>>) {
+        for picture in &pictures {
+            self.taken.remove(&picture.id);
+        }
         if mode != Jxl::Original && !pictures.is_empty() {
             self.waiting.push_back(Lot { drawing, mode, pictures });
+        }
+    }
+
+    /// A conversion by hand takes over from the one behind.
+    fn take_over(&mut self, pictures: &[Arc<Picture>]) {
+        self.taken.extend(pictures.iter().map(|p| p.id));
+        for lot in &mut self.waiting {
+            lot.pictures.retain(|p| !self.taken.contains(&p.id));
+        }
+        self.waiting.retain(|lot| !lot.pictures.is_empty());
+    }
+
+    /// Put in shapes about to be pasted what has since replaced their pictures.
+    pub(crate) fn current(&self, mode: Jxl, shapes: &mut [Element]) {
+        for shape in shapes {
+            if let Some((made, new)) = shape.picture.as_ref().and_then(|p| self.swaps.get(&p.id)) {
+                if *made == mode {
+                    shape.picture = Some(new.clone());
+                }
+            }
         }
     }
 
@@ -183,8 +213,10 @@ impl App {
         if pictures.is_empty() {
             return;
         }
+        let chosen = pictures.clone();
         match start(ctx, mode, pictures) {
             Ok(from) => {
+                self.chrome.to_jxl.take_over(&chosen);
                 self.files.note = "Converting to JXL\u{2026}".into();
                 self.chrome.to_jxl.running = Some(Running { drawing: self.book.current, mode, from, done: None });
             }
@@ -205,7 +237,9 @@ impl App {
                 }
             }
         }
-        if running.done.is_none() || self.busy() || self.typing.is_some() || self.mode == Mode::View {
+        // a cut or the re-encode window under way looks for the picture it started from
+        let held = self.chrome.cropping.is_some() || self.chrome.reencode.is_some();
+        if running.done.is_none() || held || self.busy() || self.typing.is_some() || self.mode == Mode::View {
             self.chrome.to_jxl.running = Some(running);
             return;
         }
@@ -250,18 +284,25 @@ impl App {
         }
         let current = self.book.current;
         let Some(at) = self.chrome.to_jxl.ready.iter().position(|(drawing, ..)| *drawing == current) else { return };
-        let (_, mode, outcomes) = self.chrome.to_jxl.ready.remove(at);
+        let (_, mode, mut outcomes) = self.chrome.to_jxl.ready.remove(at);
+        outcomes.retain(|o| !self.chrome.to_jxl.taken.contains(&o.old));
         let new = self.chrome.to_jxl.note_kept(mode, &outcomes);
         if new.is_empty() {
             return;
         }
-        let saved: usize = outcomes.iter().filter_map(|o| o.result.as_ref().ok().map(|p| o.now.saturating_sub(p.bytes.len()))).sum();
+        // only what is on screen now is reported: the rest may have been removed since
+        let present: HashSet<u64> = self.drawing.elements.iter().filter_map(|e| e.picture.as_ref().map(|p| p.id)).collect();
+        let saved: usize = outcomes.iter().filter(|o| present.contains(&o.old)).filter_map(|o| o.result.as_ref().ok().map(|p| o.now.saturating_sub(p.bytes.len()))).sum();
+        let shown = outcomes.iter().any(|o| present.contains(&o.old) && o.result.is_ok());
+        self.chrome.to_jxl.swaps.extend(new.iter().map(|(&old, picture)| (old, (mode, picture.clone()))));
         self.history.rewrite(|elements| swapped(elements, &new));
         self.drawing.elements = Arc::new(swapped(&self.drawing.elements, &new));
         self.revision += 1;
-        // after what is still shown, which may say that a file was not added
-        let said = format!("Re-encoding saved {}", size_text(saved));
-        self.files.note = if self.files.note.is_empty() { said } else { format!("{}; {said}", self.files.note) };
+        if shown {
+            // after what is still shown, which may say that a file was not added
+            let said = format!("Re-encoding saved {}", size_text(saved));
+            self.files.note = if self.files.note.is_empty() { said } else { format!("{}; {said}", self.files.note) };
+        }
         ctx.request_repaint();
     }
 }
