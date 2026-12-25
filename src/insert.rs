@@ -267,13 +267,13 @@ fn clipboard_png() -> Option<Vec<u8>> {
 /// which loses precision where the picture is see-through. `None` if they are not those of `image`.
 fn clipboard_pixels(image: &egui::ColorImage) -> Option<Vec<u8>> {
     let read = arboard::Clipboard::new().ok()?.get_image().ok()?;
-    ([read.width, read.height] == image.size).then(|| read.bytes.into_owned())
+    ([read.width, read.height] == image.resolution()).then(|| read.bytes.into_owned())
 }
 
 /// Pixels from the clipboard as a PNG file.
 fn encode(image: &egui::ColorImage, straight: Option<Vec<u8>>) -> Result<Vec<u8>, String> {
-    let [width, height] = image.size.map(|side| u32::try_from(side).unwrap_or(0));
-    let rgba = straight.unwrap_or_else(|| image.pixels.iter().flat_map(|p| p.to_srgba_unmultiplied()).collect());
+    let [width, height] = image.resolution().map(|side| u32::try_from(side).unwrap_or(0));
+    let rgba = straight.unwrap_or_else(|| image.pixels().iter().flat_map(|p| p.to_srgba_unmultiplied()).collect());
     let rgba = image::RgbaImage::from_raw(width, height, rgba).ok_or("the pasted picture is damaged")?;
     let mut bytes = Cursor::new(Vec::new());
     rgba.write_to(&mut bytes, image::ImageFormat::Png).map_err(|e| e.to_string())?;

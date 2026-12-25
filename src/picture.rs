@@ -227,8 +227,8 @@ impl Picture {
     }
 
     /// What the canvas draws: every frame of an animation, else the pixels.
-    fn copy(&self, side: u32) -> Result<Pixels, String> {
-        if let Some(film) = film::read(&self.bytes, side) {
+    fn copy(&self, side: u32, most: usize) -> Result<Pixels, String> {
+        if let Some(film) = film::read(&self.bytes, side, most) {
             return Ok(Pixels { width: film.width, height: film.height, rgba: Vec::new(), film: Some(film) });
         }
         let (width, height, rgba) = self.pixels(side)?;
@@ -332,6 +332,8 @@ struct Held<T> {
     busy: bool,
     /// Bytes of `copy`.
     bytes: usize,
+    /// `copy` is an animation.
+    film: bool,
     /// The frame the copy was last asked for.
     used: u64,
 }
@@ -413,7 +415,15 @@ impl<T: Clone> Copies<T> {
     /// The copy of `picture`, if there is one yet. Starts a decode if there is none of this
     /// size; a copy of another size serves until then.
     pub fn get(&mut self, picture: &Arc<Picture>, side: u32) -> Option<T> {
-        let held = self.held.entry(picture.id).or_insert(Held { side: 0, copy: None, busy: false, bytes: 0, used: 0 });
+        // what the other animations on screen (this frame or the one before) leave over
+        let most = if self.held.get(&picture.id).is_some_and(|h| h.side == side || h.busy) {
+            // nothing is decoded now
+            0
+        } else {
+            let others: usize = self.held.iter().filter(|(id, h)| **id != picture.id && h.film && h.used + 1 >= self.frame).map(|(_, h)| h.bytes).sum();
+            film::ALL_BYTES.saturating_sub(others).clamp(film::LEAST_BYTES, film::MOST_BYTES)
+        };
+        let held = self.held.entry(picture.id).or_insert(Held { side: 0, copy: None, busy: false, bytes: 0, film: false, used: 0 });
         held.used = self.frame;
         if held.side != side && !held.busy && self.running < most_running() {
             (held.side, held.busy) = (side, true);
@@ -426,7 +436,7 @@ impl<T: Clone> Copies<T> {
                     wake();
                 }
                 // a decoder that panics on a bad file must still answer
-                let pixels = caught(|| picture.copy(side)).ok().and_then(Result::ok);
+                let pixels = caught(|| picture.copy(side, most)).ok().and_then(Result::ok);
                 // nobody is listening if the app has closed
                 let _ = sent.send((picture.id, side, pixels, true));
                 wake();
@@ -470,6 +480,7 @@ impl<T: Clone> Copies<T> {
                 if held.side == side && (over || held.copy.is_none()) {
                     if let Some(pixels) = pixels {
                         held.bytes = pixels.rgba.len() + pixels.film.as_ref().map_or(0, film::Film::bytes);
+                        held.film = pixels.film.is_some();
                         held.copy = Some(keep(pixels));
                     }
                 }

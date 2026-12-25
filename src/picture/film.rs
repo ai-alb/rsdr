@@ -11,7 +11,11 @@ use image::{AnimationDecoder, DynamicImage, ImageDecoder, ImageFormat, RgbaImage
 use super::{encode, jxl, moving};
 
 /// Most bytes of the frames of one animation. A longer one gets smaller frames.
-const MOST_BYTES: usize = 256 * 1024 * 1024;
+pub const MOST_BYTES: usize = 256 * 1024 * 1024;
+/// Bytes that the animations on screen share; one that comes after it is used up still gets
+/// `LEAST_BYTES`.
+pub const ALL_BYTES: usize = 3 * MOST_BYTES;
+pub const LEAST_BYTES: usize = 32 * 1024 * 1024;
 /// Frames are not made smaller than this; one still too large shows its first frame only.
 const SMALLEST: u32 = 128;
 
@@ -48,6 +52,8 @@ impl Film {
 /// The frames gathered so far.
 struct Reel {
     side: u32,
+    /// Most bytes of its frames.
+    most: usize,
     film: Film,
     /// The frames do not fit even at the smallest size.
     full: bool,
@@ -68,7 +74,7 @@ impl Reel {
         };
         loop {
             let size = image.width() as usize * image.height() as usize * 4;
-            if self.film.bytes().saturating_add(size) <= MOST_BYTES {
+            if self.film.bytes().saturating_add(size) <= self.most {
                 break;
             }
             let side = image.width().max(image.height()) / 2;
@@ -132,14 +138,15 @@ fn webp(bytes: &[u8], reel: &mut Reel) -> Option<u32> {
     Some(plays)
 }
 
-/// The animation in `bytes` with no side of a frame over `side`. `None` for a still picture.
-pub fn read(bytes: &[u8], side: u32) -> Option<Film> {
+/// The animation in `bytes` with no side of a frame over `side`, and about `most` bytes of
+/// frames at most. `None` for a still picture.
+pub fn read(bytes: &[u8], side: u32, most: usize) -> Option<Film> {
     let is_gif = matches!(image::guess_format(bytes), Ok(ImageFormat::Gif));
     let is_webp = matches!(image::guess_format(bytes), Ok(ImageFormat::WebP)) && encode::animated_webp(bytes);
     if !is_gif && !is_webp && !jxl::is_jxl(bytes) {
         return None;
     }
-    let mut reel = Reel { side, film: Film { width: 0, height: 0, frames: Vec::new(), ends: Vec::new(), plays: 0 }, full: false };
+    let mut reel = Reel { side, most, film: Film { width: 0, height: 0, frames: Vec::new(), ends: Vec::new(), plays: 0 }, full: false };
     let plays = if is_gif {
         gif(bytes, &mut reel)
     } else if is_webp {
